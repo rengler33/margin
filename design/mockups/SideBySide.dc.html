@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Margin side-by-side diff</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#0A64D8}a:hover{color:#084FA8}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: #FFFFFF; color: #1D1D1F; font-size: 13px; overflow: hidden; border-radius: 12px; box-sizing: border-box; border: 1px solid rgba(0,0,0,0.12)">
+
+  <!-- Toolbar -->
+  <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 16px; background: #F7F6F4; border-bottom: 1px solid rgba(0,0,0,0.08)">
+    <div style="display: flex; gap: 8px; align-items: center">
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.15)"></span>
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.15)"></span>
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #28C840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.15)"></span>
+    </div>
+    <button aria-label="Show sidebar" style="width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; color: #6E6E73; display: flex; align-items: center; justify-content: center; padding: 0; margin-left: 8px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg>
+    </button>
+    <div style="display: flex; flex-direction: column; min-width: 0">
+      <span style="font-weight: 600">auth-redesign.md</span>
+      <span style="font-size: 11px; color: #6E6E73">Reviewing changes</span>
+    </div>
+
+    <div style="flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px">
+      <div role="group" aria-label="Diff style" style="display: flex; background: rgba(0,0,0,0.06); border-radius: 8px; padding: 2px; gap: 2px">
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #1D1D1F; font-size: 12px">Redline</button>
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.14); color: #1D1D1F; font-size: 12px; font-weight: 500">Side by side</button>
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #1D1D1F; font-size: 12px">Source</button>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 6px">
+      <button aria-label="Previous change" style="width: 28px; height: 28px; border: 1px solid rgba(0,0,0,0.12); background: #FFFFFF; border-radius: 7px; color: #1D1D1F; display: flex; align-items: center; justify-content: center; padding: 0">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5-5 5 5"/></svg>
+      </button>
+      <span style="font-size: 12px; color: #6E6E73; min-width: 64px; text-align: center">Change 2 of 4</span>
+      <button aria-label="Next change" style="width: 28px; height: 28px; border: 1px solid rgba(0,0,0,0.12); background: #FFFFFF; border-radius: 7px; color: #1D1D1F; display: flex; align-items: center; justify-content: center; padding: 0">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5l5 5 5-5"/></svg>
+      </button>
+      <span style="width: 1px; height: 20px; background: rgba(0,0,0,0.12); margin: 0 6px"></span>
+      <button aria-label="Reading font and size" style="height: 28px; padding: 0 10px; border: 0; background: transparent; border-radius: 6px; color: #1D1D1F; font-family: Newsreader, Georgia, serif; font-size: 16px">Aa</button>
+      <a href="Main.dc.html" style="height: 28px; display: flex; align-items: center; padding: 0 14px; border-radius: 7px; background: #0A64D8; color: #FFFFFF; text-decoration: none; font-size: 12px; font-weight: 500">Mark as read</a>
+    </div>
+  </header>
+
+  <!-- Column headers -->
+  <div style="display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); border-bottom: 1px solid rgba(0,0,0,0.08); flex-shrink: 0">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 40px; background: #FBFAF9">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="#6E6E73" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>
+      <span style="font-weight: 600">Last read</span>
+      <span style="color: #6E6E73">2:04 PM</span>
+      <span style="flex: 1"></span>
+      <button style="height: 24px; padding: 0 8px; border: 1px solid rgba(0,0,0,0.12); border-radius: 6px; background: #FFFFFF; font-size: 12px; color: #1D1D1F">Change…</button>
+    </div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06)"></div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 40px">
+      <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 2px #1D1D1F"></span>
+      <span style="font-weight: 600">Now</span>
+      <span style="color: #6E6E73">working copy</span>
+      <span style="flex: 1"></span>
+      <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px"><span style="color: #0B6B2E">+46</span> <span style="color: #B42318">−19</span> words</span>
+    </div>
+  </div>
+
+  <!-- Body -->
+  <div style="flex: 1; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); grid-auto-rows: min-content; align-content: start; font-family: Newsreader, 'New York', Georgia, serif; font-size: 17px; line-height: 1.6">
+
+    <!-- collapsed unchanged -->
+    <div style="grid-column: 1 / 4; display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; background: #FBFAF9; border-bottom: 1px solid rgba(0,0,0,0.06); font-family: -apple-system, Inter, sans-serif; font-size: 12px; color: #6E6E73">
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4-4 4 4M6 12l4 4 4-4"/></svg>
+      Title and Summary unchanged · 9 lines
+    </div>
+
+    <!-- Row: Goals heading -->
+    <div style="padding: 20px 40px 4px; background: #FBFAF9; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Goals</h2></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06)"></div>
+    <div style="padding: 20px 40px 4px; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Goals</h2></div>
+
+    <!-- Hunk 1 (You) -->
+    <div style="padding: 6px 40px; background: #FBFAF9"><p style="margin: 0">• No change to the sign-in flow for <del style="color: #B42318; background: #FDECEA; text-decoration-thickness: 1.5px">current</del> users.</p></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px">
+      <span aria-label="Edited by you" style="width: 22px; height: 22px; border-radius: 50%; background: #0A64D8; color: #FFFFFF; font-family: -apple-system, Inter, sans-serif; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center">Y</span>
+    </div>
+    <div style="padding: 6px 40px; background: rgba(10,100,216,0.04)"><p style="margin: 0">• No change to the sign-in flow for <ins style="color: #0B6B2E; background: #E3F6E8; text-decoration: none; border-bottom: 1.5px solid #2E9E55">existing</ins> users.</p></div>
+
+    <!-- Row: Token refresh heading -->
+    <div style="padding: 24px 40px 4px; background: #FBFAF9; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Token refresh</h2></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06)"></div>
+    <div style="padding: 24px 40px 4px; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Token refresh</h2></div>
+
+    <!-- Hunk 2 (Claude, focused) -->
+    <div style="padding: 10px 40px; background: #FBFAF9; box-shadow: inset 0 1px 0 rgba(217,115,13,0.35), inset 0 -1px 0 rgba(217,115,13,0.35)"><p style="margin: 0">The client refreshes silently when an API call returns <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; background: #EFEEEC; border-radius: 4px; padding: 1px 5px">401</code> with <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; background: #EFEEEC; border-radius: 4px; padding: 1px 5px">token_expired</code>. Refresh tokens are stored in an httpOnly cookie <del style="color: #B42318; background: #FDECEA; text-decoration-thickness: 1.5px">on the main domain.</del></p></div>
+    <div style="background: #FFF4E8; box-shadow: inset 0 1px 0 rgba(217,115,13,0.35), inset 0 -1px 0 rgba(217,115,13,0.35); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 0">
+      <span aria-label="Edited by Claude, turn 14" style="width: 22px; height: 22px; border-radius: 50%; background: #FCE7D2; color: #B54708; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.5l1.9 6.6 6.6 1.9-6.6 1.9-1.9 6.6-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg>
+      </span>
+      <button aria-label="Revert this change" style="width: 26px; height: 26px; border: 1px solid rgba(0,0,0,0.14); border-radius: 50%; background: #FFFFFF; color: #1D1D1F; display: flex; align-items: center; justify-content: center; padding: 0">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg>
+      </button>
+    </div>
+    <div style="padding: 10px 40px; background: #FFFBF6; box-shadow: inset 0 1px 0 rgba(217,115,13,0.35), inset 0 -1px 0 rgba(217,115,13,0.35); position: relative">
+      <p style="margin: 0">The client refreshes silently when an API call returns <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; background: #EFEEEC; border-radius: 4px; padding: 1px 5px">401</code> with <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; background: #EFEEEC; border-radius: 4px; padding: 1px 5px">token_expired</code>. Refresh tokens are stored in an httpOnly cookie <ins style="color: #0B6B2E; background: #E3F6E8; text-decoration: none; border-bottom: 1.5px solid #2E9E55">scoped to /auth, so ordinary page requests never carry them.</ins></p>
+      <div style="margin-top: 8px; font-family: -apple-system, Inter, sans-serif; font-size: 11px; color: #B54708; font-weight: 500">Claude · Turn 14 · 2:16 PM · from thread “Why scope it to /auth…”</div>
+    </div>
+
+    <!-- Hunk 3 (Claude, insertion) -->
+    <div style="padding: 10px 40px; background: repeating-linear-gradient(135deg, #FBFAF9 0 6px, #F1F0EE 6px 7px)"></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06); display: flex; align-items: center; justify-content: center">
+      <span aria-label="Added by Claude" style="width: 22px; height: 22px; border-radius: 50%; background: #FCE7D2; color: #B54708; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.5l1.9 6.6 6.6 1.9-6.6 1.9-1.9 6.6-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg>
+      </span>
+    </div>
+    <div style="padding: 10px 40px"><p style="margin: 0"><ins style="color: #0B6B2E; background: #E3F6E8; text-decoration: none; border-bottom: 1.5px solid #2E9E55">If two tabs refresh at once, the second request reuses the first response instead of rotating again.</ins></p></div>
+
+    <!-- Row: Open questions -->
+    <div style="padding: 24px 40px 4px; background: #FBFAF9; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Open questions</h2></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06)"></div>
+    <div style="padding: 24px 40px 4px; color: #6E6E73"><h2 style="margin: 0; font-size: 21px; font-weight: 600">Open questions</h2></div>
+
+    <div style="padding: 6px 40px; background: #FBFAF9; color: #6E6E73"><p style="margin: 0">• Do mobile clients share the refresh endpoint, or get their own?</p></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06)"></div>
+    <div style="padding: 6px 40px; color: #6E6E73"><p style="margin: 0">• Do mobile clients share the refresh endpoint, or get their own?</p></div>
+
+    <!-- Hunk 4 -->
+    <div style="padding: 6px 40px; background: repeating-linear-gradient(135deg, #FBFAF9 0 6px, #F1F0EE 6px 7px)"></div>
+    <div style="background: #F3F2F0; border-left: 1px solid rgba(0,0,0,0.06); border-right: 1px solid rgba(0,0,0,0.06); display: flex; align-items: center; justify-content: center">
+      <span aria-label="Added by Claude" style="width: 22px; height: 22px; border-radius: 50%; background: #FCE7D2; color: #B54708; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.5l1.9 6.6 6.6 1.9-6.6 1.9-1.9 6.6-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg>
+      </span>
+    </div>
+    <div style="padding: 6px 40px 24px"><p style="margin: 0">• <ins style="color: #0B6B2E; background: #E3F6E8; text-decoration: none; border-bottom: 1.5px solid #2E9E55">How long do we keep revoked token IDs?</ins></p></div>
+  </div>
+
+  <!-- Footer -->
+  <footer style="height: 36px; flex-shrink: 0; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-top: 1px solid rgba(0,0,0,0.08); background: #F7F6F4; font-size: 12px; color: #6E6E73">
+    <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #D9730D"></span>Claude · 3 changes</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #0A64D8"></span>You · 1 change</span>
+    <span style="flex: 1"></span>
+    <span>Scrolling is linked · Unchanged sections collapse</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

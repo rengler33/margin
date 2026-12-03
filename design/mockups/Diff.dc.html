@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Margin changes since last read</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#4C9AFF}a:hover{color:#7AB4FF}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: #1C1C1E; color: #ECECEE; font-size: 13px; overflow: hidden; border-radius: 12px; box-sizing: border-box; border: 1px solid rgba(255,255,255,0.12)">
+
+  <!-- Toolbar -->
+  <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 16px; background: #232325; border-bottom: 1px solid rgba(255,255,255,0.08)">
+    <div style="display: flex; gap: 8px; align-items: center">
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57"></span>
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E"></span>
+      <span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #28C840"></span>
+    </div>
+    <button aria-label="Show sidebar" style="width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; color: #A1A1A6; display: flex; align-items: center; justify-content: center; padding: 0; margin-left: 8px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg>
+    </button>
+    <div style="display: flex; flex-direction: column; min-width: 0">
+      <span style="font-weight: 600">auth-redesign.md</span>
+      <span style="font-size: 11px; color: #A1A1A6">Reviewing changes</span>
+    </div>
+
+    <div style="flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px">
+      <span style="font-size: 12px; color: #A1A1A6">Compare</span>
+      <button style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.12); background: #2C2C2E; border-radius: 7px; color: #ECECEE; font-size: 12px">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>
+        Last read · 2:04 PM
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="#A1A1A6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l5 5 5-5"/></svg>
+      </button>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#A1A1A6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M12 6l4 4-4 4"/></svg>
+      <button style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.12); background: #2C2C2E; border-radius: 7px; color: #ECECEE; font-size: 12px">
+        Now
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="#A1A1A6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l5 5 5-5"/></svg>
+      </button>
+      <span style="width: 1px; height: 20px; background: rgba(255,255,255,0.12); margin: 0 6px"></span>
+      <div role="group" aria-label="Diff style" style="display: flex; background: rgba(255,255,255,0.08); border-radius: 8px; padding: 2px; gap: 2px">
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: #48484A; color: #FFFFFF; font-size: 12px; font-weight: 500">Redline</button>
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #ECECEE; font-size: 12px">Side by side</button>
+        <button style="height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #ECECEE; font-size: 12px">Source</button>
+      </div>
+    </div>
+
+    <a href="Main.dc.html" style="height: 28px; display: flex; align-items: center; padding: 0 14px; border-radius: 7px; background: #0A64D8; color: #FFFFFF; text-decoration: none; font-size: 12px; font-weight: 500">Mark as read</a>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: flex">
+    <!-- Redline document -->
+    <main style="flex: 1; min-width: 0; overflow: hidden; position: relative">
+      <div style="max-width: 720px; margin: 0 auto; padding: 28px 40px 40px">
+        <div style="display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: #2A2A2C; border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; font-size: 12px; color: #C7C7CC; margin-bottom: 32px">
+          <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #F5A35C"></span><strong style="color: #ECECEE; font-weight: 600">Claude</strong> 2 turns</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #4C9AFF"></span><strong style="color: #ECECEE; font-weight: 600">You</strong> 1 edit session</span>
+          <span style="flex: 1"></span>
+          <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px"><span style="color: #6FD08C">+46</span> <span style="color: #FF8A80">−19</span> words</span>
+          <span style="color: #A1A1A6">3 of 3 changes</span>
+        </div>
+
+        <article style="font-family: Newsreader, 'New York', Georgia, serif; font-size: 18px; line-height: 1.6; color: #E5E5EA">
+          <h1 style="font-size: 34px; line-height: 1.15; font-weight: 600; margin: 0 0 24px; color: #F5F5F7">Auth Redesign</h1>
+
+          <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 8px; color: #F5F5F7">Goals</h2>
+          <div style="position: relative">
+            <span aria-hidden="true" style="position: absolute; left: -24px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: #4C9AFF"></span>
+            <ul style="margin: 0 0 8px; padding-left: 22px">
+              <li style="margin-bottom: 4px">Access tokens expire after <strong>15 minutes</strong>.</li>
+              <li style="margin-bottom: 4px">Refresh tokens rotate on every use and are <strong>revoked on reuse</strong>.</li>
+              <li>No change to the sign-in flow for <del style="color: #FF8A80; background: rgba(255,69,58,0.14); text-decoration-thickness: 1.5px">current</del><ins style="color: #A6EBB8; background: rgba(48,209,88,0.16); text-decoration: none; border-bottom: 1.5px solid #30D158">existing</ins> users.</li>
+            </ul>
+            <div style="font-family: -apple-system, Inter, sans-serif; font-size: 11px; color: #A1A1A6; margin: 0 0 28px">You · 2:11 PM</div>
+          </div>
+
+          <!-- Focused hunk -->
+          <div style="position: relative; margin: 0 -20px 28px; padding: 16px 20px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px">
+            <span aria-hidden="true" style="position: absolute; left: -4px; top: 20px; bottom: 20px; width: 3px; border-radius: 2px; background: #F5A35C"></span>
+            <div style="display: flex; align-items: center; gap: 8px; font-family: -apple-system, Inter, sans-serif; font-size: 12px; margin-bottom: 10px">
+              <span style="display: flex; align-items: center; gap: 5px; color: #F5A35C; font-weight: 600">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.5l1.9 6.6 6.6 1.9-6.6 1.9-1.9 6.6-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg>
+                Claude · Turn 14
+              </span>
+              <span style="color: #A1A1A6">2:16 PM · from thread “Why scope it to /auth…”</span>
+              <span style="flex: 1"></span>
+              <button style="height: 26px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 13px; background: transparent; color: #ECECEE; font-size: 12px; display: flex; align-items: center; gap: 5px">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg>
+                Revert
+              </button>
+              <button style="height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: #ECECEE; color: #1C1C1E; font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 5px">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>
+                Keep
+              </button>
+            </div>
+            <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 8px; color: #F5F5F7">Token refresh</h2>
+            <p style="margin: 0 0 12px">The client refreshes silently when an API call returns <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 15px; background: #2C2C2E; border-radius: 4px; padding: 1px 5px">401</code> with <code style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 15px; background: #2C2C2E; border-radius: 4px; padding: 1px 5px">token_expired</code>. Refresh tokens are stored in an httpOnly cookie <del style="color: #FF8A80; background: rgba(255,69,58,0.14); text-decoration-thickness: 1.5px">on the main domain.</del><ins style="color: #A6EBB8; background: rgba(48,209,88,0.16); text-decoration: none; border-bottom: 1.5px solid #30D158">scoped to /auth, so ordinary page requests never carry them.</ins></p>
+            <p style="margin: 0"><ins style="color: #A6EBB8; background: rgba(48,209,88,0.16); text-decoration: none; border-bottom: 1.5px solid #30D158">If two tabs refresh at once, the second request reuses the first response instead of rotating again.</ins></p>
+          </div>
+
+          <h2 style="font-size: 22px; font-weight: 600; margin: 0 0 8px; color: #F5F5F7">Open questions</h2>
+          <div style="position: relative">
+            <span aria-hidden="true" style="position: absolute; left: -24px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: #F5A35C"></span>
+            <ul style="margin: 0 0 8px; padding-left: 22px">
+              <li style="margin-bottom: 4px">Do mobile clients share the refresh endpoint, or get their own?</li>
+              <li><ins style="color: #A6EBB8; background: rgba(48,209,88,0.16); text-decoration: none; border-bottom: 1.5px solid #30D158">How long do we keep revoked token IDs?</ins></li>
+            </ul>
+            <div style="font-family: -apple-system, Inter, sans-serif; font-size: 11px; color: #A1A1A6">Claude · Turn 13 · 2:09 PM</div>
+          </div>
+        </article>
+      </div>
+    </main>
+
+    <!-- Timeline -->
+    <aside aria-label="History" style="width: 360px; flex-shrink: 0; background: #232325; border-left: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column">
+      <div style="padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center">
+          <span style="font-weight: 600; font-size: 13px; flex: 1">History</span>
+          <span style="font-size: 11px; color: #A1A1A6">412 revisions on this Mac</span>
+        </div>
+        <div role="group" aria-label="Filter history" style="display: flex; gap: 6px">
+          <button style="height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: #ECECEE; color: #1C1C1E; font-size: 12px; font-weight: 500">All</button>
+          <button style="height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; background: transparent; color: #ECECEE; font-size: 12px">You</button>
+          <button style="height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; background: transparent; color: #ECECEE; font-size: 12px">Claude</button>
+          <button style="height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; background: transparent; color: #ECECEE; font-size: 12px">Commits</button>
+        </div>
+      </div>
+
+      <div style="flex: 1; overflow: hidden; padding: 0 12px">
+        <div style="font-size: 11px; font-weight: 600; color: #A1A1A6; padding: 8px 8px 6px">Today</div>
+
+        <!-- selected range -->
+        <div style="background: rgba(76,154,255,0.1); border: 1px solid rgba(76,154,255,0.35); border-radius: 10px; padding: 4px 0">
+          <sc-for list="{{ inRange }}" as="t" hint-placeholder-count="5">
+            <div style="display: flex; gap: 12px; padding: 8px 12px; position: relative">
+              <div style="width: 14px; display: flex; flex-direction: column; align-items: center; flex-shrink: 0; padding-top: 3px">
+                <span aria-hidden="true" style="{{ t.dot }}"></span>
+              </div>
+              <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                <div style="display: flex; align-items: baseline; gap: 6px">
+                  <span style="{{ t.whoStyle }}">{{ t.who }}</span>
+                  <span style="font-size: 11px; color: #A1A1A6">{{ t.time }}</span>
+                  <span style="flex: 1"></span>
+                  <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px"><span style="color: #6FD08C">{{ t.add }}</span> <span style="color: #FF8A80">{{ t.del }}</span></span>
+                </div>
+                <span style="font-size: 12px; color: #C7C7CC; line-height: 1.4">{{ t.what }}</span>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+
+        <sc-for list="{{ earlier }}" as="t" hint-placeholder-count="4">
+          <div style="display: flex; gap: 12px; padding: 8px 12px">
+            <div style="width: 14px; display: flex; flex-direction: column; align-items: center; flex-shrink: 0; padding-top: 3px">
+              <span aria-hidden="true" style="{{ t.dot }}"></span>
+            </div>
+            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <div style="display: flex; align-items: baseline; gap: 6px">
+                <span style="{{ t.whoStyle }}">{{ t.who }}</span>
+                <span style="font-size: 11px; color: #A1A1A6">{{ t.time }}</span>
+                <span style="flex: 1"></span>
+                <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px"><span style="color: #6FD08C">{{ t.add }}</span> <span style="color: #FF8A80">{{ t.del }}</span></span>
+              </div>
+              <span style="font-size: 12px; color: #C7C7CC; line-height: 1.4">{{ t.what }}</span>
+            </div>
+          </div>
+        </sc-for>
+
+        <div style="font-size: 11px; font-weight: 600; color: #A1A1A6; padding: 14px 8px 6px">Yesterday</div>
+        <div style="display: flex; gap: 12px; padding: 8px 12px">
+          <div style="width: 14px; display: flex; justify-content: center; flex-shrink: 0; padding-top: 3px">
+            <span aria-hidden="true" style="width: 9px; height: 9px; background: #ECECEE; transform: rotate(45deg); border-radius: 1px"></span>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+            <div style="display: flex; align-items: baseline; gap: 6px">
+              <span style="font-weight: 600; font-size: 12px">Commit</span>
+              <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; color: #A1A1A6">7c02e4b</span>
+              <span style="font-size: 11px; color: #A1A1A6">5:48 PM</span>
+            </div>
+            <span style="font-size: 12px; color: #C7C7CC">Add auth spec skeleton</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding: 12px 16px 14px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 12px; color: #A1A1A6; line-height: 1.45">
+        Drag across the timeline to compare any two points. Only your markdown ever goes into git.
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dot = (c) => 'display: block; width: 10px; height: 10px; border-radius: 50%; background: ' + c;
+    const ring = 'display: block; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px #ECECEE';
+    const diamond = 'display: block; width: 9px; height: 9px; background: #ECECEE; transform: rotate(45deg); border-radius: 1px';
+    const who = (c) => 'font-weight: 600; font-size: 12px; color: ' + c;
+    const ai = '#F5A35C', you = '#4C9AFF', plain = '#ECECEE';
+    return {
+      inRange: [
+        { dot: ring, who: 'Now', whoStyle: who(plain), time: 'working copy', add: '', del: '', what: 'auth-redesign.md on disk' },
+        { dot: dot(ai), who: 'Claude · Turn 14', whoStyle: who(ai), time: '2:16 PM', add: '+31', del: '−12', what: 'Rewrote Token refresh after your question' },
+        { dot: dot(you), who: 'You', whoStyle: who(you), time: '2:11 PM', add: '+1', del: '−1', what: '1 edit in Goals' },
+        { dot: dot(ai), who: 'Claude · Turn 13', whoStyle: who(ai), time: '2:09 PM', add: '+14', del: '−6', what: 'Added an open question' },
+        { dot: ring, who: 'Last read', whoStyle: who(plain), time: '2:04 PM', add: '', del: '', what: 'You finished reading here' }
+      ],
+      earlier: [
+        { dot: dot(you), who: 'You', whoStyle: who(you), time: '1:58 PM', add: '+22', del: '−9', what: '6 edits in Summary and Goals' },
+        { dot: diamond, who: 'Commit a3f91c2', whoStyle: who(plain), time: '1:40 PM', add: '', del: '', what: 'Draft auth redesign spec' },
+        { dot: dot(ai), who: 'Claude · Turn 12', whoStyle: who(ai), time: '1:22 PM', add: '+412', del: '', what: 'First draft from the planning chat' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
