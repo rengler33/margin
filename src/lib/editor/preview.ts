@@ -1,0 +1,638 @@
+/**
+ * Live preview: render markdown in place without changing a character of it.
+ *
+ * Everything here is decoration. Syntax is hidden, styled or swapped for a
+ * widget on screen while the buffer keeps the exact source text, which is
+ * what makes Read, Live and Source three views of one document rather than
+ * three documents.
+ *
+ * - Read:   everything rendered, nothing revealed.
+ * - Live:   rendered, except where the selection is — there the source shows.
+ * - Source: no decorations from this file at all.
+ */
+
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  type DecorationSet,
+  type ViewUpdate,
+} from "@codemirror/view";
+import {
+  Facet,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+  type Range,
+} from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
+import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
+
+import type { Mode } from "../types";
+import { safeHref } from "../markdown/inline";
+import {
+  BulletWidget,
+  CheckboxWidget,
+  FenceWidget,
+  NumberWidget,
+  RuleWidget,
+  TableWidget,
+  type Align,
+  type TableData,
+} from "./widgets";
+
+/** Which of the three views the editor is showing. */
+export const modeFacet = Facet.define<Mode, Mode>({
+  combine: (values) => values[0] ?? "live",
+});
+
+const setFocused = StateEffect.define<boolean>();
+
+/** Whether the editor has focus. Source is only revealed while it does, so a
+ * freshly opened document reads cleanly instead of showing `# ` on line one. */
+export const focusField = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setFocused)) value = effect.value;
+    return value;
+  },
+});
+
+const hide = Decoration.replace({});
+const mark = (className: string, attributes?: Record<string, string>) =>
+  Decoration.mark({ class: className, attributes });
+
+const syntaxMark = mark("cm-md-syntax");
+
+/** Decides what the selection reveals. */
+class Reveal {
+  private readonly active: boolean;
+  constructor(private readonly state: EditorState) {
+    this.active = state.facet(modeFacet) === "live" && state.field(focusField);
+  }
+  /** The selection touches `[from, to]`. */
+  range(from: number, to: number): boolean {
+    if (!this.active) return false;
+    return this.state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  }
+  /** The selection touches the line containing `pos`. */
+  line(pos: number): boolean {
+    if (!this.active) return false;
+    const line = this.state.doc.lineAt(pos);
+    return this.range(line.from, line.to);
+  }
+}
+
+/** Per-line layout gathered during the walk and emitted once per line. */
+interface LineInfo {
+  classes: string[];
+  /** Nesting depth of the list item this line belongs to (0 = none). */
+  list: number;
+  /** First line of its list item: the marker hangs in the indent. */
+  hang: boolean;
+  /** Columns of source indentation the item's content starts at. */
+  indent: number;
+  quote: number;
+  code: boolean;
+}
+
+function isSpace(ch: string) {
+  return ch === " " || ch === "\t";
+}
+
+function listDepth(node: SyntaxNode): number {
+  let depth = 0;
+  for (let n: SyntaxNode | null = node; n; n = n.parent) {
+    if (n.name === "BulletList" || n.name === "OrderedList") depth++;
+  }
+  return depth;
+}
+
+function buildInline(view: EditorView): { decorations: DecorationSet; atomic: DecorationSet } {
+  const { state } = view;
+  const mode = state.facet(modeFacet);
+  if (mode === "source") return { decorations: Decoration.none, atomic: Decoration.none };
+
+  const doc = state.doc;
+  const reveal = new Reveal(state);
+  const editable = mode === "live";
+  const out: Range<Decoration>[] = [];
+  const hidden: Range<Decoration>[] = [];
+  const lines = new Map<number, LineInfo>();
+
+  const lineInfo = (from: number): LineInfo => {
+    let info = lines.get(from);
+    if (!info) {
+      info = { classes: [], list: 0, hang: false, indent: 0, quote: 0, code: false };
+      lines.set(from, info);
+    }
+    return info;
+  };
+  const addClass = (pos: number, className: string) => {
+    lineInfo(doc.lineAt(pos).from).classes.push(className);
+  };
+  const conceal = (from: number, to: number, decoration: Decoration = hide) => {
+    if (to <= from) return;
+    const range = decoration.range(from, to);
+    out.push(range);
+    hidden.push(range);
+  };
+  const style = (from: number, to: number, decoration: Decoration) => {
+    if (to > from) out.push(decoration.range(from, to));
+  };
+  const text = (from: number, to: number) => doc.sliceString(from, to);
+
+  for (const visible of view.visibleRanges) {
+    const eachLine = (from: number, to: number, f: (lineFrom: number, index: number) => void) => {
+      const first = doc.lineAt(from).number;
+      const start = Math.max(first, doc.lineAt(Math.max(from, visible.from)).number);
+      const end = doc.lineAt(Math.min(to, visible.to)).number;
+      for (let n = start; n <= end; n++) f(doc.line(n).from, n - first);
+    };
+
+    syntaxTree(state).iterate({
+      from: visible.from,
+      to: visible.to,
+      enter(node: SyntaxNodeRef) {
+        const { name, from, to } = node;
+
+        // ── Headings ───────────────────────────────────────────────────────
+        const atx = /^ATXHeading(\d)$/.exec(name);
+        if (atx) {
+          addClass(from, `cm-md-h cm-md-h${atx[1]}`);
+          return;
+        }
+        const setext = /^SetextHeading(\d)$/.exec(name);
+        if (setext) {
+          const underline = node.node.getChild("HeaderMark");
+          eachLine(from, to, (lineFrom) => {
+            if (!underline || lineFrom < doc.lineAt(underline.from).from) {
+              lineInfo(lineFrom).classes.push(`cm-md-h cm-md-h${setext[1]}`);
+            }
+          });
+          return;
+        }
+
+        switch (name) {
+          case "HeaderMark": {
+            const parent = node.node.parent;
+            if (!parent || !parent.name.startsWith("ATXHeading")) {
+              style(from, to, syntaxMark);
+              return;
+            }
+            if (reveal.line(from)) {
+              style(from, to, mark("cm-md-syntax cm-md-heading-mark"));
+            } else if (from === parent.from) {
+              // Opening run of #s, plus the space after it.
+              let end = to;
+              while (end < parent.to && isSpace(text(end, end + 1))) end++;
+              conceal(from, end);
+            } else {
+              // Closing run (`## Title ##`), plus the space before it.
+              let start = from;
+              while (start > parent.from && isSpace(text(start - 1, start))) start--;
+              conceal(start, to);
+            }
+            return;
+          }
+
+          // ── Block quotes ─────────────────────────────────────────────────
+          case "Blockquote": {
+            // A one-line quote straight under the title is the document's
+            // status line ("Draft · Target: Q1"); the designs set it as a
+            // quiet caption rather than a quotation.
+            const parent = node.node.parent;
+            const previous = node.node.prevSibling;
+            const lede =
+              parent?.name === "Document" &&
+              previous?.name === "ATXHeading1" &&
+              previous.prevSibling === null &&
+              doc.lineAt(from).number === doc.lineAt(to).number;
+            eachLine(from, to, (lineFrom) => {
+              const info = lineInfo(lineFrom);
+              if (lede) info.classes.push("cm-md-lede");
+              else info.quote++;
+            });
+            return;
+          }
+          case "QuoteMark": {
+            if (reveal.line(from)) style(from, to, syntaxMark);
+            else conceal(from, isSpace(text(to, to + 1)) ? to + 1 : to);
+            return;
+          }
+
+          // ── Lists ────────────────────────────────────────────────────────
+          case "ListItem": {
+            const depth = listDepth(node.node);
+            const listMark = node.node.getChild("ListMark");
+            let indent = 0;
+            if (listMark) {
+              const line = doc.lineAt(listMark.from);
+              let content = listMark.to;
+              while (content < line.to && isSpace(text(content, content + 1))) content++;
+              indent = content - line.from;
+            }
+            eachLine(from, to, (lineFrom) => {
+              const info = lineInfo(lineFrom);
+              // Nested items are entered later and overwrite their own lines.
+              info.list = depth;
+              info.indent = indent;
+              info.hang = false;
+            });
+            return;
+          }
+          case "ListMark": {
+            const item = node.node.parent;
+            if (!item || item.name !== "ListItem") return;
+            const line = doc.lineAt(from);
+            const depth = listDepth(item);
+            const ordered = item.parent?.name === "OrderedList";
+            const task = node.node.nextSibling?.name === "Task" ? node.node.nextSibling : null;
+            const taskMarker = task?.getChild("TaskMarker") ?? null;
+
+            let prefixFrom = from;
+            while (prefixFrom > line.from && isSpace(text(prefixFrom - 1, prefixFrom))) prefixFrom--;
+            let contentFrom = taskMarker ? taskMarker.to : to;
+            while (contentFrom < line.to && isSpace(text(contentFrom, contentFrom + 1))) contentFrom++;
+
+            const info = lineInfo(line.from);
+            info.list = depth;
+            info.hang = true;
+            info.classes.push("cm-md-li");
+
+            if (reveal.line(from)) {
+              // Keep the raw marker in a box as wide as the rendered one so
+              // the text doesn't shift sideways when the cursor arrives.
+              style(prefixFrom, contentFrom, mark("cm-md-marker-raw"));
+              style(from, to, syntaxMark);
+              if (taskMarker) style(taskMarker.from, taskMarker.to, syntaxMark);
+            } else if (taskMarker) {
+              const checked = /[xX]/.test(text(taskMarker.from + 1, taskMarker.to - 1));
+              if (checked) info.classes.push("cm-md-task-done");
+              conceal(
+                prefixFrom,
+                contentFrom,
+                Decoration.replace({
+                  widget: new CheckboxWidget(checked, taskMarker.from, editable),
+                }),
+              );
+            } else if (ordered) {
+              conceal(
+                prefixFrom,
+                contentFrom,
+                Decoration.replace({ widget: new NumberWidget(text(from, to)) }),
+              );
+            } else {
+              conceal(
+                prefixFrom,
+                contentFrom,
+                Decoration.replace({ widget: new BulletWidget(depth) }),
+              );
+            }
+            return;
+          }
+
+          // ── Code ─────────────────────────────────────────────────────────
+          case "FencedCode": {
+            const marks = node.node.getChildren("CodeMark");
+            const info = node.node.getChild("CodeInfo");
+            const open = marks[0];
+            const close = marks.length > 1 ? marks[marks.length - 1] : null;
+            const shown = reveal.range(from, to);
+            const firstLine = doc.lineAt(from).from;
+            const lastLine = doc.lineAt(to).from;
+
+            eachLine(from, to, (lineFrom) => {
+              const line = lineInfo(lineFrom);
+              line.code = true;
+              line.classes.push("cm-md-code");
+              if (lineFrom === firstLine) line.classes.push("cm-md-code-first");
+              if (lineFrom === lastLine) line.classes.push("cm-md-code-last");
+            });
+
+            if (shown) {
+              if (open) style(open.from, doc.lineAt(open.from).to, syntaxMark);
+              if (close) style(close.from, close.to, syntaxMark);
+            } else {
+              if (open) {
+                const lang = info ? text(info.from, info.to) : "";
+                addClass(open.from, "cm-md-fence");
+                conceal(
+                  open.from,
+                  doc.lineAt(open.from).to,
+                  Decoration.replace({ widget: new FenceWidget(lang) }),
+                );
+              }
+              if (close && close.from > (open?.to ?? from)) {
+                addClass(close.from, "cm-md-fence");
+                conceal(close.from, close.to);
+              }
+            }
+            return;
+          }
+          case "CodeBlock": {
+            eachLine(from, to, (lineFrom) => {
+              const line = lineInfo(lineFrom);
+              line.code = true;
+              line.classes.push("cm-md-code");
+            });
+            return;
+          }
+          case "InlineCode":
+            style(from, to, mark("cm-md-code-inline"));
+            return;
+          case "CodeMark": {
+            const parent = node.node.parent;
+            if (!parent || parent.name !== "InlineCode") return;
+            if (reveal.range(parent.from, parent.to)) style(from, to, syntaxMark);
+            else conceal(from, to);
+            return;
+          }
+
+          // ── Emphasis ─────────────────────────────────────────────────────
+          case "Emphasis":
+            style(from, to, mark("cm-md-em"));
+            return;
+          case "StrongEmphasis":
+            style(from, to, mark("cm-md-strong"));
+            return;
+          case "Strikethrough":
+            style(from, to, mark("cm-md-strike"));
+            return;
+          case "EmphasisMark":
+          case "StrikethroughMark": {
+            const parent = node.node.parent;
+            if (parent && reveal.range(parent.from, parent.to)) style(from, to, syntaxMark);
+            else conceal(from, to);
+            return;
+          }
+
+          // ── Links ────────────────────────────────────────────────────────
+          case "Link": {
+            const marks = node.node.getChildren("LinkMark");
+            const open = marks[0];
+            const close = marks[1];
+            if (!open || !close || close.from <= open.to) return;
+            const url = node.node.getChild("URL");
+            const href = url ? safeHref(text(url.from, url.to)) : null;
+            const attributes = href ? { "data-href": href } : undefined;
+            style(open.to, close.from, mark("cm-md-link", attributes));
+            if (!reveal.range(from, to)) {
+              conceal(from, open.to);
+              conceal(close.from, to);
+            }
+            return;
+          }
+          case "Autolink": {
+            if (reveal.range(from, to)) return;
+            for (const m of node.node.getChildren("LinkMark")) conceal(m.from, m.to);
+            return;
+          }
+          case "URL": {
+            const parent = node.node.parent?.name;
+            if (parent === "Link" || parent === "Image" || parent === "LinkReference") {
+              style(from, to, mark("cm-md-syntax cm-md-url"));
+            } else {
+              const href = safeHref(text(from, to));
+              style(from, to, mark("cm-md-link", href ? { "data-href": href } : undefined));
+            }
+            return;
+          }
+          case "LinkMark":
+          case "LinkTitle":
+          case "LinkLabel":
+            style(from, to, syntaxMark);
+            return;
+
+          // ── Everything else ──────────────────────────────────────────────
+          case "HorizontalRule": {
+            if (reveal.line(from)) style(from, to, syntaxMark);
+            else conceal(from, to, Decoration.replace({ widget: new RuleWidget() }));
+            return;
+          }
+          case "Escape": {
+            if (!reveal.range(from, to)) conceal(from, from + 1);
+            else style(from, from + 1, syntaxMark);
+            return;
+          }
+          case "HTMLTag":
+          case "HTMLBlock":
+          case "Comment":
+          case "CommentBlock":
+          case "ProcessingInstruction":
+          case "ProcessingInstructionBlock":
+            style(from, to, mark("cm-md-html"));
+            return false;
+          case "Table": {
+            // Rendered by `tableField` unless the cursor is inside, in which
+            // case the source rows show in a fixed-width face so they line up.
+            if (reveal.range(doc.lineAt(from).from, doc.lineAt(to).to)) {
+              eachLine(from, to, (lineFrom) => lineInfo(lineFrom).classes.push("cm-md-table-source"));
+            }
+            return false;
+          }
+        }
+        return;
+      },
+    });
+
+    // Blank lines carry the vertical rhythm: a full paragraph gap normally,
+    // a tighter one directly under a heading.
+    for (let pos = visible.from; pos <= visible.to; ) {
+      const line = doc.lineAt(pos);
+      if (line.length === 0 && !lines.get(line.from)?.code) {
+        const previous = line.number > 1 ? lines.get(doc.line(line.number - 1).from) : undefined;
+        const afterHeading = previous?.classes.some((c) => c.startsWith("cm-md-h "));
+        lineInfo(line.from).classes.push(afterHeading ? "cm-md-gap-tight" : "cm-md-gap");
+      }
+      pos = line.to + 1;
+    }
+  }
+
+  for (const [from, info] of lines) {
+    const line = doc.lineAt(from);
+    const vars: string[] = [];
+    const pad = info.list * LIST_INDENT + info.quote * QUOTE_INDENT;
+    if (pad) vars.push(`--md-pad:${pad}`);
+    if (info.hang) vars.push(`--md-hang:${LIST_INDENT}`);
+    if (info.quote) info.classes.push("cm-md-quote");
+
+    // Continuation lines of a list item: drop the source indentation that
+    // only exists to keep them inside the item. Code keeps anything beyond
+    // it, since that part is the code's own.
+    if (info.list && !info.hang && line.length && !reveal.line(from)) {
+      let end = line.from;
+      const limit = Math.min(line.to, line.from + info.indent);
+      while (end < limit && isSpace(text(end, end + 1))) end++;
+      conceal(line.from, end);
+    }
+
+    if (info.classes.length || vars.length) {
+      out.push(
+        Decoration.line({
+          class: info.classes.join(" ") || undefined,
+          attributes: vars.length ? { style: vars.join(";") } : undefined,
+        }).range(from),
+      );
+    }
+  }
+
+  return {
+    decorations: Decoration.set(out, true),
+    atomic: Decoration.set(hidden, true),
+  };
+}
+
+/** Indents, in multiples of the reading size. Mirrored in editor.css. */
+const LIST_INDENT = 1.3;
+const QUOTE_INDENT = 1.1;
+
+const inlinePlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    atomic: DecorationSet;
+
+    constructor(view: EditorView) {
+      ({ decorations: this.decorations, atomic: this.atomic } = buildInline(view));
+    }
+
+    update(update: ViewUpdate) {
+      const { state, startState } = update;
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.selectionSet ||
+        syntaxTree(startState) !== syntaxTree(state) ||
+        startState.facet(modeFacet) !== state.facet(modeFacet) ||
+        startState.field(focusField) !== state.field(focusField)
+      ) {
+        ({ decorations: this.decorations, atomic: this.atomic } = buildInline(update.view));
+      }
+    }
+  },
+  {
+    decorations: (plugin) => plugin.decorations,
+    // Let the cursor step over hidden syntax instead of into it.
+    provide: (plugin) =>
+      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
+  },
+);
+
+// ── Tables ──────────────────────────────────────────────────────────────────
+// Block widgets change the document's vertical layout, so CodeMirror requires
+// them to come from state rather than from a view plugin.
+
+function readTable(state: EditorState, table: SyntaxNode): TableData | null {
+  const doc = state.doc;
+  const cells = (row: SyntaxNode) =>
+    row.getChildren("TableCell").map((c) => doc.sliceString(c.from, c.to).trim());
+  const header = table.getChild("TableHeader");
+  if (!header) return null;
+
+  // The delimiter row (`|---|:-:|`) is the Table's own TableDelimiter child.
+  let align: Align[] = [];
+  for (let child = table.firstChild; child; child = child.nextSibling) {
+    if (child.name !== "TableDelimiter") continue;
+    align = doc
+      .sliceString(child.from, child.to)
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .map((s) => {
+        const left = s.startsWith(":");
+        const right = s.endsWith(":");
+        return left && right ? "center" : right ? "right" : left ? "left" : null;
+      });
+    break;
+  }
+
+  return {
+    source: doc.sliceString(table.from, table.to),
+    align,
+    header: cells(header),
+    rows: table.getChildren("TableRow").map(cells),
+  };
+}
+
+function buildTables(state: EditorState): DecorationSet {
+  if (state.facet(modeFacet) === "source") return Decoration.none;
+  const reveal = new Reveal(state);
+  const doc = state.doc;
+  const out: Range<Decoration>[] = [];
+
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name === "Table") {
+        const from = doc.lineAt(node.from).from;
+        const to = doc.lineAt(node.to).to;
+        const data = reveal.range(from, to) ? null : readTable(state, node.node);
+        if (data) {
+          out.push(
+            Decoration.replace({ widget: new TableWidget(data), block: true }).range(from, to),
+          );
+        }
+        return false;
+      }
+      // Tables only occur at block level; don't descend into inline content.
+      return (
+        node.name === "Document" ||
+        node.name === "Blockquote" ||
+        node.name === "BulletList" ||
+        node.name === "OrderedList" ||
+        node.name === "ListItem"
+      );
+    },
+  });
+  return Decoration.set(out, true);
+}
+
+const tableField = StateField.define<DecorationSet>({
+  create: buildTables,
+  update(value, tr) {
+    if (
+      tr.docChanged ||
+      tr.selection ||
+      syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
+      tr.startState.facet(modeFacet) !== tr.state.facet(modeFacet) ||
+      tr.startState.field(focusField) !== tr.state.field(focusField)
+    ) {
+      return buildTables(tr.state);
+    }
+    return value;
+  },
+  provide: (field) => [
+    EditorView.decorations.from(field),
+    EditorView.atomicRanges.of((view) => view.state.field(field)),
+  ],
+});
+
+// ── Links ───────────────────────────────────────────────────────────────────
+
+/** Called when the reader follows a link. */
+export const linkHandler = Facet.define<(href: string) => void>();
+
+const followLinks = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-href]");
+    const href = target?.dataset.href;
+    if (!href || event.button !== 0) return false;
+    // In Read mode a click follows the link. While editing, a plain click
+    // places the cursor and ⌘/Ctrl-click follows.
+    const reading = view.state.facet(modeFacet) === "read";
+    if (!reading && !(event.metaKey || event.ctrlKey)) return false;
+    event.preventDefault();
+    for (const handler of view.state.facet(linkHandler)) handler(href);
+    return true;
+  },
+});
+
+export function livePreview(): Extension {
+  return [
+    focusField,
+    EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
+    inlinePlugin,
+    tableField,
+    followLinks,
+  ];
+}

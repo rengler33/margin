@@ -1,0 +1,116 @@
+//! The open project and its watcher.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use margin_core::git::GitRepo;
+use margin_core::watch::{Batch, ProjectWatcher, Targets};
+use margin_core::{Engine, Project, ProjectState};
+use tauri::{AppHandle, Emitter, Manager};
+
+/// Emitted with the full [`ProjectState`] whenever anything in it may have
+/// changed: files, unread markers, git status.
+pub const PROJECT_UPDATED: &str = "project:updated";
+/// Emitted with a `FileChange` for each file that changed on disk.
+pub const FILE_CHANGED: &str = "file:changed";
+
+pub struct Session {
+    pub project: Arc<Project>,
+    watcher: ProjectWatcher,
+}
+
+pub struct AppState {
+    pub engine: Engine,
+    session: Mutex<Option<Session>>,
+}
+
+impl AppState {
+    pub fn new(engine: Engine) -> AppState {
+        AppState {
+            engine,
+            session: Mutex::new(None),
+        }
+    }
+
+    fn session(&self) -> MutexGuard<'_, Option<Session>> {
+        self.session.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The open project, if any.
+    pub fn project(&self) -> Option<Arc<Project>> {
+        self.session().as_ref().map(|s| s.project.clone())
+    }
+
+    /// Stop watching and forget the open project.
+    pub fn close(&self) {
+        self.session().take();
+    }
+
+    /// Open `path` as the current project and start watching it.
+    pub fn open(&self, app: &AppHandle, path: &Path) -> Result<ProjectState, margin_core::Error> {
+        let project = Arc::new(self.engine.open_project(path)?);
+        let state = project.state()?;
+
+        let git = GitRepo::discover(project.root());
+        let mut git_dirs = Vec::new();
+        if let Some(git) = &git {
+            git_dirs.push(git.git_dir());
+            let common = git.common_dir();
+            if !git_dirs.contains(&common) {
+                git_dirs.push(common);
+            }
+        }
+        let targets = Targets {
+            root: project.root().to_path_buf(),
+            single_file: project.single_file().map(str::to_string),
+            dirs: project.watch_dirs()?,
+            git_dirs,
+        };
+
+        let watcher = {
+            let app = app.clone();
+            let project = project.clone();
+            ProjectWatcher::start(targets, move |batch| on_batch(&app, &project, batch))?
+        };
+        *self.session() = Some(Session { project, watcher });
+        Ok(state)
+    }
+
+    fn sync_watched_dirs(&self, project: &Project) {
+        let mut session = self.session();
+        if let Some(session) = session.as_mut() {
+            if session.project.id() == project.id() {
+                if let Ok(dirs) = project.watch_dirs() {
+                    session.watcher.sync_dirs(&dirs);
+                }
+            }
+        }
+    }
+}
+
+/// Something changed on disk: record it, then tell the windows.
+fn on_batch(app: &AppHandle, project: &Arc<Project>, batch: Batch) {
+    let state = app.state::<AppState>();
+    if batch.rescan {
+        state.sync_watched_dirs(project);
+    }
+    match project.reconcile(&batch.paths) {
+        Ok(changes) => {
+            for change in &changes {
+                let _ = app.emit(FILE_CHANGED, change);
+            }
+        }
+        Err(e) => eprintln!("margin: reconcile failed: {e}"),
+    }
+    // Always refresh: a commit changes git status without touching a file.
+    emit_project(app, project);
+}
+
+pub fn emit_project(app: &AppHandle, project: &Project) {
+    match project.state() {
+        Ok(state) => {
+            let _ = app.emit(PROJECT_UPDATED, state);
+        }
+        Err(e) => eprintln!("margin: couldn't read project state: {e}"),
+    }
+}

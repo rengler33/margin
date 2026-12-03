@@ -1,0 +1,162 @@
+/* Design tokens, taken from design/mockups. Light is the default; dark
+   follows the system. Components use these, never raw colours. */
+
+:root {
+  color-scheme: light dark;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", "New York", "Iowan Old Style", Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono-system: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --bg: #ffffff;
+  --bg-sidebar: #f3f2f0;
+  --bg-inspector: #fafaf9;
+  --bg-bar: #f7f6f4;
+  --bg-raised: #ffffff;
+  --bg-code: #f3f2f0;
+
+  --text: #1d1d1f;
+  --text-2: #6e6e73;
+  --text-3: #8e8e93;
+  --text-4: #a1a1a6;
+  --text-body: #1d1d1f;
+  --text-heading: #1d1d1f;
+  --text-quiet: #48484a;
+
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.12);
+  --fill: rgba(0, 0, 0, 0.06);
+  --fill-quiet: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.04);
+  --fill-selected: rgba(0, 0, 0, 0.08);
+  --segment-on: #ffffff;
+  --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+
+  --accent: #0a64d8;
+  --accent-hover: #084fa8;
+  --accent-fill: #0a64d8;
+  --accent-soft: rgba(10, 100, 216, 0.18);
+  --on-accent: #ffffff;
+  --ink: #1d1d1f;
+  --on-ink: #ffffff;
+
+  /* Authors */
+  --you: #0a64d8;
+  --ai: #d9730d;
+  --ai-text: #b54708;
+  --ai-soft: #fce7d2;
+  --external: #8e8e93;
+  --git: #1d1d1f;
+  --unread: #d9730d;
+  --warning-text: #b54708;
+
+  --ins-text: #0b6b2e;
+  --ins-bg: #e3f6e8;
+  --ins-line: #2e9e55;
+  --del-text: #b42318;
+  --del-bg: #fdecea;
+
+  --syntax: #8e8e93;
+  --link: #0a64d8;
+  --selection: rgba(10, 100, 216, 0.22);
+  --quote-bar: rgba(0, 0, 0, 0.14);
+  --rule: rgba(0, 0, 0, 0.12);
+
+  --hl-keyword: #9b2393;
+  --hl-string: #c41a16;
+  --hl-number: #1c00cf;
+  --hl-comment: #6e7781;
+  --hl-function: #326d74;
+  --hl-type: #0b4f79;
+  --hl-property: #3a3a3c;
+
+  --shadow-pill: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --shadow-popover: 0 18px 48px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+
+  --toolbar-height: 52px;
+  --sidebar-width: 264px;
+  --inspector-width: 320px;
+  /* Room for the macOS traffic lights when a bar starts at the window edge. */
+  --traffic-inset: 78px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --bg-sidebar: #232325;
+    --bg-inspector: #232325;
+    --bg-bar: #232325;
+    --bg-raised: #2c2c2e;
+    --bg-code: #2c2c2e;
+
+    --text: #ececee;
+    --text-2: #a1a1a6;
+    --text-3: #8e8e93;
+    --text-4: #6e6e73;
+    --text-body: #e5e5ea;
+    --text-heading: #f5f5f7;
+    --text-quiet: #c7c7cc;
+
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --fill: rgba(255, 255, 255, 0.08);
+    --fill-quiet: rgba(255, 255, 255, 0.06);
+    --fill-hover: rgba(255, 255, 255, 0.05);
+    --fill-selected: rgba(255, 255, 255, 0.1);
+    --segment-on: #48484a;
+    --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+    --accent: #4c9aff;
+    --accent-hover: #7ab4ff;
+    --accent-fill: #0a64d8;
+    --accent-soft: rgba(76, 154, 255, 0.24);
+    --ink: #ececee;
+    --on-ink: #1c1c1e;
+
+    --you: #4c9aff;
+    --ai: #f5a35c;
+    --ai-text: #f5a35c;
+    --ai-soft: rgba(245, 163, 92, 0.18);
+    --external: #8e8e93;
+    --git: #ececee;
+    --unread: #f5a35c;
+    --warning-text: #f5a35c;
+
+    --ins-text: #a6ebb8;
+    --ins-bg: rgba(48, 209, 88, 0.16);
+    --ins-line: #30d158;
+    --del-text: #ff8a80;
+    --del-bg: rgba(255, 69, 58, 0.14);
+
+    --syntax: #8e8e93;
+    --link: #4c9aff;
+    --selection: rgba(76, 154, 255, 0.3);
+    --quote-bar: rgba(255, 255, 255, 0.18);
+    --rule: rgba(255, 255, 255, 0.14);
+
+    --hl-keyword: #ff7ab2;
+    --hl-string: #ff8170;
+    --hl-number: #d9c97c;
+    --hl-comment: #7f8c98;
+    --hl-function: #78c2b3;
+    --hl-type: #6bdfff;
+    --hl-property: #c7c7cc;
+
+    --shadow-pill: 0 4px 16px rgba(0, 0, 0, 0.4);
+    --shadow-popover: 0 18px 48px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* On macOS the window has sidebar vibrancy behind the web content; a
+   translucent tint lets it through. Elsewhere the sidebar is opaque. */
+:root[data-platform="macos"]:not([data-mock]) {
+  --bg-sidebar: rgba(243, 242, 240, 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-platform="macos"]:not([data-mock]) {
+    --bg-sidebar: rgba(35, 35, 37, 0.55);
+  }
+}

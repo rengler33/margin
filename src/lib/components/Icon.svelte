@@ -1,0 +1,56 @@
+<script lang="ts" module>
+  // Line icons drawn on a 20px grid, lifted from the design mockups.
+  const ICONS = {
+    sidebar: '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/>',
+    inspector: '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M12.5 3.5v13"/>',
+    file: '<path d="M5.5 2.5h6l3.5 3.5v11a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1v-13.5a1 1 0 0 1 1-1z"/><path d="M11.5 2.5v3.5h3.5"/>',
+    folder:
+      '<path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2h6.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    search: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>',
+    "chevron-down": '<path d="M6 8l4 4 4-4"/>',
+    "chevron-right": '<path d="M8 6l4 4-4 4"/>',
+    "chevron-up": '<path d="M5 12.5l5-5 5 5"/>',
+    updown: '<path d="M7 8l3-3 3 3M7 12l3 3 3-3"/>',
+    branch:
+      '<circle cx="6" cy="4.5" r="2"/><circle cx="6" cy="15.5" r="2"/><circle cx="14" cy="7" r="2"/><path d="M6 6.5v7M14 9c0 3-8 2-8 4.5"/>',
+    changes: '<path d="M10 3v8M6 7h8M5 15.5h10"/>',
+    history: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/>',
+    check: '<path d="M4 10.5l4 4 8-9"/>',
+    relink: '<path d="M10 4v8M6.5 8.5L10 12l3.5-3.5M4 15h12"/>',
+    close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
+    minus: '<path d="M5 10h10"/>',
+    plus: '<path d="M10 5v10M5 10h10"/>',
+  } as const;
+
+  export type IconName = keyof typeof ICONS;
+</script>
+
+<script lang="ts">
+  let {
+    name,
+    size = 16,
+    stroke = 1.5,
+  }: { name: IconName; size?: number; stroke?: number } = $props();
+</script>
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox="0 0 20 20"
+  fill="none"
+  stroke="currentColor"
+  stroke-width={stroke}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <!-- eslint-disable-next-line svelte/no-at-html-tags — static, trusted markup -->
+  {@html ICONS[name]}
+</svg>
+
+<style>
+  svg {
+    flex-shrink: 0;
+    display: block;
+  }
+</style>

@@ -1,0 +1,125 @@
+/**
+ * The bridge to the Rust core.
+ *
+ * Components talk to `backend`, never to Tauri directly. Outside Tauri (the
+ * Vite dev server in a browser, UI tests) an in-memory mock stands in so the
+ * whole interface can be exercised without the desktop shell.
+ */
+
+import type {
+  FileDoc,
+  Platform,
+  ProjectState,
+  RecentProject,
+  RevisionInfo,
+  SaveOutcome,
+} from "./types";
+
+export type Unlisten = () => void;
+
+export interface Backend {
+  /** Which window this is. */
+  readonly view: "welcome" | "main";
+  readonly platform: Platform;
+  /** True when running without the desktop shell. */
+  readonly mock: boolean;
+
+  recentProjects(): Promise<RecentProject[]>;
+  openProject(path: string): Promise<ProjectState>;
+  pickProjectFolder(): Promise<ProjectState | null>;
+  pickSingleFile(): Promise<ProjectState | null>;
+  currentProject(): Promise<ProjectState | null>;
+  closeProject(): Promise<void>;
+  relinkProject(id: string): Promise<boolean>;
+  forgetProject(id: string): Promise<void>;
+
+  readFile(fileId: number): Promise<FileDoc>;
+  saveFile(fileId: number, content: string, baseHash: string): Promise<SaveOutcome>;
+  markRead(fileId: number): Promise<void>;
+  fileHistory(fileId: number): Promise<RevisionInfo[]>;
+  revisionContent(revId: number): Promise<string>;
+
+  getSettings(): Promise<Record<string, string>>;
+  setSetting(key: string, value: string): Promise<void>;
+
+  on<T>(event: string, handler: (payload: T) => void): Promise<Unlisten>;
+  /** Files or folders dropped on the window. */
+  onDrop(handler: (paths: string[]) => void, onHover: (over: boolean) => void): Promise<Unlisten>;
+  /** Runs before the window closes; the close waits for it. */
+  onCloseRequested(handler: () => Promise<void>): Promise<Unlisten>;
+  openExternal(url: string): Promise<void>;
+  /** Record an unexpected error where a bug report can find it. */
+  reportError(message: string): void;
+}
+
+declare global {
+  interface Window {
+    __MARGIN__?: { platform: Platform };
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
+
+async function tauriBackend(): Promise<Backend> {
+  const [{ invoke }, { listen }, { getCurrentWindow }, { getCurrentWebview }, opener] =
+    await Promise.all([
+      import("@tauri-apps/api/core"),
+      import("@tauri-apps/api/event"),
+      import("@tauri-apps/api/window"),
+      import("@tauri-apps/api/webview"),
+      import("@tauri-apps/plugin-opener"),
+    ]);
+  const window_ = getCurrentWindow();
+
+  return {
+    view: window_.label === "welcome" ? "welcome" : "main",
+    platform: window.__MARGIN__?.platform ?? "macos",
+    mock: false,
+
+    recentProjects: () => invoke("recent_projects"),
+    openProject: (path) => invoke("open_project", { path }),
+    pickProjectFolder: () => invoke("pick_project_folder"),
+    pickSingleFile: () => invoke("pick_single_file"),
+    currentProject: () => invoke("current_project"),
+    closeProject: () => invoke("close_project"),
+    relinkProject: (id) => invoke("relink_project", { id }),
+    forgetProject: (id) => invoke("forget_project", { id }),
+
+    readFile: (fileId) => invoke("read_file", { fileId }),
+    saveFile: (fileId, content, baseHash) => invoke("save_file", { fileId, content, baseHash }),
+    markRead: (fileId) => invoke("mark_read", { fileId }),
+    fileHistory: (fileId) => invoke("file_history", { fileId }),
+    revisionContent: (revId) => invoke("revision_content", { revId }),
+
+    getSettings: () => invoke("get_settings"),
+    setSetting: (key, value) => invoke("set_setting", { key, value }),
+
+    on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
+    onDrop: (handler, onHover) =>
+      getCurrentWebview().onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") onHover(true);
+        else onHover(false);
+        if (payload.type === "drop" && payload.paths.length) handler(payload.paths);
+      }),
+    onCloseRequested: (handler) =>
+      window_.onCloseRequested(async () => {
+        // Never let a failed save trap the user in a window that won't close.
+        await Promise.race([handler().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+      }),
+    openExternal: (url) => opener.openUrl(url),
+    reportError: (message) => void invoke("report_error", { message }).catch(() => {}),
+  };
+}
+
+export let backend: Backend;
+
+/** Resolve the backend. Call once, before mounting the app. */
+export async function connect(): Promise<Backend> {
+  if (window.__TAURI_INTERNALS__) {
+    backend = await tauriBackend();
+  } else {
+    const { mockBackend } = await import("./mock");
+    backend = mockBackend();
+  }
+  return backend;
+}

@@ -1,0 +1,183 @@
+//! The native menu bar.
+//!
+//! Items that act on the document (view modes, save, panels) are forwarded to
+//! the main window as a `menu` event carrying the item id; the frontend owns
+//! what they do. Opening a project is handled here when there is no project
+//! window to ask, so it works from Welcome and with no windows at all.
+
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::commands::open_picked;
+use crate::windows;
+
+const OPEN_FOLDER: &str = "open-folder";
+const OPEN_FILE: &str = "open-file";
+const CLOSE_PROJECT: &str = "close-project";
+
+/// Ids forwarded to the frontend untouched.
+const FORWARDED: &[&str] = &[
+    "save",
+    "mode-read",
+    "mode-live",
+    "mode-source",
+    "toggle-sidebar",
+    "toggle-inspector",
+    "filter-files",
+    "reading-settings",
+    "mark-read",
+];
+
+/// Install the app-wide menu bar (macOS). Other platforms attach the menu to
+/// the main window instead; see [`windows`].
+pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    if cfg!(target_os = "macos") {
+        app.set_menu(build(app)?)?;
+    }
+    Ok(())
+}
+
+pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let item = |id: &str, text: &str, accelerator: Option<&str>| {
+        MenuItem::with_id(app, id, text, true, accelerator)
+    };
+    let separator = || PredefinedMenuItem::separator(app);
+    let mac = cfg!(target_os = "macos");
+
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item(OPEN_FOLDER, "Open Project Folder…", Some("CmdOrCtrl+O"))?,
+            &item(OPEN_FILE, "Open a Single File…", Some("CmdOrCtrl+Shift+O"))?,
+            &separator()?,
+            &item("save", "Save", Some("CmdOrCtrl+S"))?,
+            &separator()?,
+            &item(CLOSE_PROJECT, "Close Project", Some("CmdOrCtrl+Shift+W"))?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &item("mode-read", "Read", Some("CmdOrCtrl+1"))?,
+            &item("mode-live", "Live", Some("CmdOrCtrl+2"))?,
+            &item("mode-source", "Source", Some("CmdOrCtrl+3"))?,
+            &separator()?,
+            &item(
+                "toggle-sidebar",
+                "Toggle Sidebar",
+                Some(if mac { "Cmd+Ctrl+S" } else { "Ctrl+B" }),
+            )?,
+            &item(
+                "toggle-inspector",
+                "Toggle Inspector",
+                Some(if mac { "Cmd+Alt+0" } else { "Ctrl+Alt+0" }),
+            )?,
+            &item("filter-files", "Filter Files…", Some("CmdOrCtrl+P"))?,
+            &separator()?,
+            &item("reading-settings", "Reading Settings…", Some("CmdOrCtrl+,"))?,
+            &separator()?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+
+    let document = Submenu::with_items(
+        app,
+        "Document",
+        true,
+        &[&item("mark-read", "Mark as Read", Some("CmdOrCtrl+Shift+R"))?],
+    )?;
+
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+        ],
+    )?;
+
+    if mac {
+        let app_menu = Submenu::with_items(
+            app,
+            "Margin",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, None, None)?,
+                &separator()?,
+                &PredefinedMenuItem::services(app, None)?,
+                &separator()?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::hide_others(app, None)?,
+                &PredefinedMenuItem::show_all(app, None)?,
+                &separator()?,
+                &PredefinedMenuItem::quit(app, None)?,
+            ],
+        )?;
+        Menu::with_items(app, &[&app_menu, &file, &edit, &view, &document, &window])
+    } else {
+        Menu::with_items(app, &[&file, &edit, &view, &document, &window])
+    }
+}
+
+pub fn handle_event(app: &AppHandle, event: MenuEvent) {
+    let id = event.id().as_ref();
+    let forwarded = FORWARDED.contains(&id);
+    let project_action = matches!(id, OPEN_FOLDER | OPEN_FILE | CLOSE_PROJECT);
+    if !forwarded && !project_action {
+        return;
+    }
+    // With a project window up, it gets first say: it may have unsaved edits
+    // to flush before the project underneath it changes.
+    if app.get_webview_window(windows::MAIN).is_some() {
+        let _ = app.emit_to(windows::MAIN, "menu", id);
+        return;
+    }
+    match id {
+        OPEN_FOLDER => {
+            let handle = app.clone();
+            app.dialog()
+                .file()
+                .set_title("Open Project Folder")
+                .pick_folder(move |picked| report(&handle, open_picked(&handle, picked)));
+        }
+        OPEN_FILE => {
+            let handle = app.clone();
+            app.dialog()
+                .file()
+                .set_title("Open a Markdown File")
+                .add_filter("Markdown", &["md", "markdown"])
+                .pick_file(move |picked| report(&handle, open_picked(&handle, picked)));
+        }
+        _ => {}
+    }
+}
+
+/// Surface a failure from a menu-initiated open in whichever window is up.
+fn report<T>(app: &AppHandle, result: Result<T, String>) {
+    if let Err(message) = result {
+        let _ = app.emit("app:error", message);
+    }
+}
