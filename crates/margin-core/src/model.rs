@@ -1,0 +1,226 @@
+//! Types shared with the frontend. Everything serialises as camelCase JSON.
+
+use serde::{Deserialize, Serialize};
+
+/// Who made a change. Mirrors `author_kind` in the spec's data model.
+///
+/// `Ai` exists in the model from day one but nothing in v0 produces it: it
+/// requires a hook or MCP signal, never a guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthorKind {
+    User,
+    Ai,
+    Git,
+    External,
+}
+
+impl AuthorKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuthorKind::User => "user",
+            AuthorKind::Ai => "ai",
+            AuthorKind::Git => "git",
+            AuthorKind::External => "external",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "user" => AuthorKind::User,
+            "ai" => AuthorKind::Ai,
+            "git" => AuthorKind::Git,
+            _ => AuthorKind::External,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectKind {
+    Folder,
+    /// "Open a Single File…": the project is one markdown file.
+    File,
+}
+
+impl ProjectKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProjectKind::Folder => "folder",
+            ProjectKind::File => "file",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        if s == "file" {
+            ProjectKind::File
+        } else {
+            ProjectKind::Folder
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitStatus {
+    /// Tracked, and differs from the committed version.
+    Modified,
+    /// Not in the last commit at all.
+    Untracked,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitInfo {
+    /// Short branch name, or `None` when HEAD is detached.
+    pub branch: Option<String>,
+    /// Abbreviated HEAD commit, or `None` before the first commit.
+    pub head: Option<String>,
+    /// Markdown files in this project that differ from the last commit.
+    pub uncommitted: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub id: i64,
+    /// Path relative to the project root, always with `/` separators.
+    pub rel_path: String,
+    /// Changed since the read marker.
+    pub unread: bool,
+    pub open_threads: i64,
+    pub git_status: Option<GitStatus>,
+    pub last_author_kind: AuthorKind,
+    pub last_author_name: Option<String>,
+    pub last_changed_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectState {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// `path` with the home directory abbreviated to `~`.
+    pub display_path: String,
+    pub kind: ProjectKind,
+    pub files: Vec<FileEntry>,
+    pub git: Option<GitInfo>,
+    /// Revisions stored locally for this project.
+    pub revision_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub display_path: String,
+    pub kind: ProjectKind,
+    pub markdown_files: i64,
+    pub unread: i64,
+    pub last_opened_at: i64,
+    /// The folder is no longer at `path` — offer Relink.
+    pub missing: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionInfo {
+    pub id: i64,
+    pub file_id: i64,
+    pub parent_id: Option<i64>,
+    pub turn_id: i64,
+    pub blob_hash: String,
+    pub author_kind: AuthorKind,
+    pub author_name: Option<String>,
+    pub created_at: i64,
+    /// For `git` revisions: the commit that last changed the file.
+    pub git_commit: Option<String>,
+    /// For `git` revisions: a commit in the range carries a
+    /// `Co-Authored-By: Claude` trailer.
+    pub ai_assisted: bool,
+    /// The content was already there when the project was first opened. Its
+    /// author is unknown by definition, so the UI shows "First seen" rather
+    /// than a name.
+    pub baseline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthorSummary {
+    pub kind: AuthorKind,
+    pub name: Option<String>,
+    pub turns: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadInfo {
+    /// The revision the read marker points at; `None` for a file that has
+    /// never been read (it appeared after the project was first opened).
+    pub since_rev: Option<i64>,
+    pub since_at: Option<i64>,
+    /// Number of separate changed regions between the read marker and now.
+    pub changes: usize,
+    pub words_added: usize,
+    pub words_removed: usize,
+    /// Who changed the file since the marker, most recent first.
+    pub authors: Vec<AuthorSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDoc {
+    pub file_id: i64,
+    pub rel_path: String,
+    pub content: String,
+    /// blake3 of `content`; pass it back as `base_hash` when saving.
+    pub hash: String,
+    pub revision: RevisionInfo,
+    pub unread: Option<UnreadInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum SaveOutcome {
+    /// Written (or already identical on disk).
+    #[serde(rename_all = "camelCase")]
+    Saved { hash: String, revision: RevisionInfo },
+    /// The file changed on disk since `base_hash`. Nothing was written; the
+    /// caller should merge `disk` into its buffer and save again.
+    #[serde(rename_all = "camelCase")]
+    Conflict { disk: FileDoc },
+}
+
+/// A change picked up from disk by [`crate::Project::reconcile`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChange {
+    pub file_id: i64,
+    pub rel_path: String,
+    pub kind: FileChangeKind,
+    /// The new revision, when content changed.
+    pub revision: Option<RevisionInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum FileChangeKind {
+    Created,
+    Modified,
+    Deleted,
+    #[serde(rename_all = "camelCase")]
+    Renamed {
+        from: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffStats {
+    pub changes: usize,
+    pub words_added: usize,
+    pub words_removed: usize,
+}

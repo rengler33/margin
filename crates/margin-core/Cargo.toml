@@ -1,0 +1,23 @@
+[package]
+name = "margin-core"
+description = "Margin's engine: snapshot store, project scanning, attribution and diffs. No UI dependencies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+blake3 = "1.8.9"
+dirs = "7.0.0"
+gix = { version = "0.91.0", default-features = false, features = ["revision", "sha1"] }
+ignore = "0.4.35"
+notify = "9.0.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+similar = "3.2.1"
+thiserror = "2.0.21"
+uuid = { version = "1.29.3", features = ["v4"] }
+zstd = "0.14.5"
+
+[dev-dependencies]
+tempfile = "3.27.0"

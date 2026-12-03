@@ -1,0 +1,853 @@
+//! The app-level SQLite database: projects, files, blobs, revisions, turns,
+//! threads, read markers and settings.
+//!
+//! This layer only knows about rows. Policy (who authored a change, when a
+//! file counts as read) lives in [`crate::project`].
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+use crate::blob;
+use crate::error::{Error, Result};
+use crate::model::{AuthorKind, ProjectKind, RevisionInfo};
+
+/// A turn ends when the author changes or after this long without a change.
+pub const TURN_IDLE_GAP_MS: i64 = 10 * 60 * 1000;
+
+const MIGRATIONS: &[&str] = &[
+    // 1 — the v0 data model from docs/spec.md, plus the bookkeeping columns
+    // noted in docs/decisions.md.
+    r#"
+    CREATE TABLE projects (
+        id             TEXT PRIMARY KEY,
+        identity       TEXT NOT NULL,
+        path           TEXT NOT NULL,
+        name           TEXT NOT NULL,
+        kind           TEXT NOT NULL DEFAULT 'folder',
+        created_at     INTEGER NOT NULL,
+        last_opened_at INTEGER NOT NULL
+    );
+    CREATE INDEX projects_identity ON projects(identity);
+    CREATE INDEX projects_path ON projects(path);
+
+    CREATE TABLE files (
+        id           INTEGER PRIMARY KEY,
+        project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        rel_path     TEXT NOT NULL,
+        current_rev  INTEGER,
+        current_blob TEXT,
+        renamed_from TEXT,
+        deleted_at   INTEGER,
+        mtime_ns     INTEGER NOT NULL DEFAULT 0,
+        size         INTEGER NOT NULL DEFAULT 0,
+        git_oid      TEXT
+    );
+    -- Only one live file per path; deleted files keep their row and history.
+    CREATE UNIQUE INDEX files_live_path ON files(project_id, rel_path)
+        WHERE deleted_at IS NULL;
+    CREATE INDEX files_project ON files(project_id);
+
+    CREATE TABLE blobs (
+        hash    TEXT PRIMARY KEY,
+        content BLOB NOT NULL,
+        size    INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE turns (
+        id            INTEGER PRIMARY KEY,
+        file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        author_kind   TEXT NOT NULL,
+        author_name   TEXT,
+        agent_session TEXT,
+        started_at    INTEGER NOT NULL,
+        ended_at      INTEGER NOT NULL
+    );
+    CREATE INDEX turns_file ON turns(file_id, id);
+
+    CREATE TABLE revisions (
+        id          INTEGER PRIMARY KEY,
+        file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        blob_hash   TEXT NOT NULL REFERENCES blobs(hash),
+        parent_id   INTEGER REFERENCES revisions(id),
+        author_kind TEXT NOT NULL,
+        author_name TEXT,
+        turn_id     INTEGER NOT NULL REFERENCES turns(id),
+        created_at  INTEGER NOT NULL,
+        head_commit TEXT,
+        git_commit  TEXT,
+        ai_assisted INTEGER NOT NULL DEFAULT 0,
+        -- Content that was already there when the project was first opened.
+        baseline    INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX revisions_file ON revisions(file_id, id);
+
+    CREATE TABLE threads (
+        id          INTEGER PRIMARY KEY,
+        file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'open',
+        quote       TEXT NOT NULL,
+        prefix      TEXT NOT NULL DEFAULT '',
+        suffix      TEXT NOT NULL DEFAULT '',
+        offset_hint INTEGER NOT NULL DEFAULT 0,
+        created_rev INTEGER REFERENCES revisions(id),
+        created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX threads_file ON threads(file_id, status);
+
+    CREATE TABLE comments (
+        id          INTEGER PRIMARY KEY,
+        thread_id   INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+        author_kind TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX comments_thread ON comments(thread_id, id);
+
+    CREATE TABLE read_marks (
+        file_id    INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+        rev_id     INTEGER NOT NULL REFERENCES revisions(id),
+        updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+    "#,
+];
+
+#[derive(Debug, Clone)]
+pub struct ProjectRow {
+    pub id: String,
+    pub identity: String,
+    pub path: String,
+    pub name: String,
+    pub kind: ProjectKind,
+    pub created_at: i64,
+    pub last_opened_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileRow {
+    pub id: i64,
+    pub project_id: String,
+    pub rel_path: String,
+    pub current_rev: Option<i64>,
+    pub current_blob: Option<String>,
+    pub renamed_from: Option<String>,
+    pub deleted_at: Option<i64>,
+    pub mtime_ns: i64,
+    pub size: i64,
+    pub git_oid: Option<String>,
+}
+
+/// One row of the sidebar listing, before git status is layered on.
+#[derive(Debug, Clone)]
+pub struct FileListing {
+    pub file: FileRow,
+    pub author_kind: AuthorKind,
+    pub author_name: Option<String>,
+    pub changed_at: i64,
+    /// Blob the read marker points at; `None` if the file has never been read.
+    pub read_blob: Option<String>,
+    pub open_threads: i64,
+}
+
+pub struct NewRevision<'a> {
+    pub file_id: i64,
+    pub content: &'a [u8],
+    pub author_kind: AuthorKind,
+    pub author_name: Option<&'a str>,
+    /// HEAD at the time of recording, so a later change can tell whether a
+    /// ref moved in between.
+    pub head_commit: Option<&'a str>,
+    pub git_commit: Option<&'a str>,
+    pub ai_assisted: bool,
+    /// The content predates Margin's knowledge of the project.
+    pub baseline: bool,
+    pub at: i64,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Store> {
+        let conn = Connection::open(path)?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Store> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Store> {
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let mut store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let version: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Run `f` inside a transaction; roll back if it fails.
+    pub fn transaction<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        let out = f(self)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    // ── Projects ────────────────────────────────────────────────────────────
+
+    fn project_from(row: &Row<'_>) -> rusqlite::Result<ProjectRow> {
+        Ok(ProjectRow {
+            id: row.get(0)?,
+            identity: row.get(1)?,
+            path: row.get(2)?,
+            name: row.get(3)?,
+            kind: ProjectKind::parse(&row.get::<_, String>(4)?),
+            created_at: row.get(5)?,
+            last_opened_at: row.get(6)?,
+        })
+    }
+
+    const PROJECT_COLS: &'static str =
+        "id, identity, path, name, kind, created_at, last_opened_at";
+
+    pub fn project(&self, id: &str) -> Result<Option<ProjectRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {} FROM projects WHERE id = ?1", Self::PROJECT_COLS),
+                [id],
+                Self::project_from,
+            )
+            .optional()?)
+    }
+
+    pub fn project_by_path(&self, path: &str) -> Result<Option<ProjectRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM projects WHERE path = ?1
+                     ORDER BY last_opened_at DESC LIMIT 1",
+                    Self::PROJECT_COLS
+                ),
+                [path],
+                Self::project_from,
+            )
+            .optional()?)
+    }
+
+    pub fn projects_by_identity(&self, identity: &str) -> Result<Vec<ProjectRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM projects WHERE identity = ?1 ORDER BY last_opened_at DESC",
+            Self::PROJECT_COLS
+        ))?;
+        let rows = stmt.query_map([identity], Self::project_from)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn projects(&self) -> Result<Vec<ProjectRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM projects ORDER BY last_opened_at DESC",
+            Self::PROJECT_COLS
+        ))?;
+        let rows = stmt.query_map([], Self::project_from)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn insert_project(&self, p: &ProjectRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO projects (id, identity, path, name, kind, created_at, last_opened_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                p.id,
+                p.identity,
+                p.path,
+                p.name,
+                p.kind.as_str(),
+                p.created_at,
+                p.last_opened_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_project_location(&self, id: &str, path: &str, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET path = ?2, name = ?3 WHERE id = ?1",
+            params![id, path, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_project_identity(&self, id: &str, identity: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET identity = ?2 WHERE id = ?1",
+            params![id, identity],
+        )?;
+        Ok(())
+    }
+
+    pub fn touch_project(&self, id: &str, at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET last_opened_at = ?2 WHERE id = ?1",
+            params![id, at],
+        )?;
+        Ok(())
+    }
+
+    /// Remove a project and all of its history. Blobs no longer referenced by
+    /// any revision are dropped with it.
+    pub fn delete_project(&self, id: &str) -> Result<()> {
+        self.transaction(|s| {
+            // Revisions reference each other (parent_id) and are referenced by
+            // read marks and threads, so clear them in dependency order rather
+            // than leaning on cascade ordering.
+            let files = "SELECT id FROM files WHERE project_id = ?1";
+            for sql in [
+                format!("DELETE FROM read_marks WHERE file_id IN ({files})"),
+                format!("DELETE FROM threads WHERE file_id IN ({files})"),
+                format!("UPDATE revisions SET parent_id = NULL WHERE file_id IN ({files})"),
+                format!("DELETE FROM revisions WHERE file_id IN ({files})"),
+                format!("DELETE FROM turns WHERE file_id IN ({files})"),
+                "DELETE FROM files WHERE project_id = ?1".to_string(),
+                "DELETE FROM projects WHERE id = ?1".to_string(),
+            ] {
+                s.conn.execute(&sql, [id])?;
+            }
+            s.conn.execute(
+                "DELETE FROM blobs WHERE hash NOT IN (SELECT blob_hash FROM revisions)",
+                [],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// (live markdown files, unread files) for the welcome window.
+    pub fn project_counts(&self, id: &str) -> Result<(i64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(CASE WHEN rr.blob_hash IS NULL
+                                        OR rr.blob_hash <> f.current_blob
+                                      THEN 1 ELSE 0 END), 0)
+             FROM files f
+             LEFT JOIN read_marks rm ON rm.file_id = f.id
+             LEFT JOIN revisions rr ON rr.id = rm.rev_id
+             WHERE f.project_id = ?1 AND f.deleted_at IS NULL",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    pub fn revision_count(&self, project_id: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM revisions r JOIN files f ON f.id = r.file_id
+             WHERE f.project_id = ?1",
+            [project_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    // ── Files ───────────────────────────────────────────────────────────────
+
+    const FILE_COLS: &'static str = "f.id, f.project_id, f.rel_path, f.current_rev, \
+         f.current_blob, f.renamed_from, f.deleted_at, f.mtime_ns, f.size, f.git_oid";
+
+    fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRow> {
+        Ok(FileRow {
+            id: row.get(0)?,
+            project_id: row.get(1)?,
+            rel_path: row.get(2)?,
+            current_rev: row.get(3)?,
+            current_blob: row.get(4)?,
+            renamed_from: row.get(5)?,
+            deleted_at: row.get(6)?,
+            mtime_ns: row.get(7)?,
+            size: row.get(8)?,
+            git_oid: row.get(9)?,
+        })
+    }
+
+    pub fn file(&self, id: i64) -> Result<FileRow> {
+        self.conn
+            .query_row(
+                &format!("SELECT {} FROM files f WHERE f.id = ?1", Self::FILE_COLS),
+                [id],
+                Self::file_from,
+            )
+            .optional()?
+            .ok_or(Error::UnknownFile(id))
+    }
+
+    /// Live (not deleted) files of a project, by path.
+    pub fn live_files(&self, project_id: &str) -> Result<Vec<FileRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM files f
+             WHERE f.project_id = ?1 AND f.deleted_at IS NULL ORDER BY f.rel_path",
+            Self::FILE_COLS
+        ))?;
+        let rows = stmt.query_map([project_id], Self::file_from)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The most recently deleted file that used to live at `rel_path`.
+    pub fn deleted_file_at(&self, project_id: &str, rel_path: &str) -> Result<Option<FileRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM files f
+                     WHERE f.project_id = ?1 AND f.rel_path = ?2 AND f.deleted_at IS NOT NULL
+                     ORDER BY f.deleted_at DESC LIMIT 1",
+                    Self::FILE_COLS
+                ),
+                params![project_id, rel_path],
+                Self::file_from,
+            )
+            .optional()?)
+    }
+
+    pub fn insert_file(&self, project_id: &str, rel_path: &str) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO files (project_id, rel_path) VALUES (?1, ?2)",
+            params![project_id, rel_path],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_file(&self, id: i64, new_rel_path: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE files SET renamed_from = rel_path, rel_path = ?2 WHERE id = ?1",
+            params![id, new_rel_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_file_deleted(&self, id: i64, deleted_at: Option<i64>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE files SET deleted_at = ?2 WHERE id = ?1",
+            params![id, deleted_at],
+        )?;
+        Ok(())
+    }
+
+    /// Remember what we last saw on disk so unchanged files can be skipped.
+    pub fn set_file_stat(
+        &self,
+        id: i64,
+        mtime_ns: i64,
+        size: i64,
+        git_oid: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE files SET mtime_ns = ?2, size = ?3, git_oid = ?4 WHERE id = ?1",
+            params![id, mtime_ns, size, git_oid],
+        )?;
+        Ok(())
+    }
+
+    pub fn file_listings(&self, project_id: &str) -> Result<Vec<FileListing>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {}, r.author_kind, r.author_name, r.created_at, rr.blob_hash,
+                    (SELECT COUNT(*) FROM threads t
+                      WHERE t.file_id = f.id AND t.status = 'open')
+             FROM files f
+             JOIN revisions r ON r.id = f.current_rev
+             LEFT JOIN read_marks rm ON rm.file_id = f.id
+             LEFT JOIN revisions rr ON rr.id = rm.rev_id
+             WHERE f.project_id = ?1 AND f.deleted_at IS NULL
+             ORDER BY f.rel_path",
+            Self::FILE_COLS
+        ))?;
+        let rows = stmt.query_map([project_id], |row| {
+            Ok(FileListing {
+                file: Self::file_from(row)?,
+                author_kind: AuthorKind::parse(&row.get::<_, String>(10)?),
+                author_name: row.get(11)?,
+                changed_at: row.get(12)?,
+                read_blob: row.get(13)?,
+                open_threads: row.get(14)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // ── Blobs ───────────────────────────────────────────────────────────────
+
+    pub fn put_blob(&self, content: &[u8]) -> Result<String> {
+        let hash = blob::hash(content);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO blobs (hash, content, size) VALUES (?1, ?2, ?3)",
+            params![hash, blob::compress(content), content.len() as i64],
+        )?;
+        Ok(hash)
+    }
+
+    pub fn blob(&self, hash: &str) -> Result<Vec<u8>> {
+        let (compressed, size): (Vec<u8>, i64) = self
+            .conn
+            .query_row(
+                "SELECT content, size FROM blobs WHERE hash = ?1",
+                [hash],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| Error::CorruptBlob(hash.to_string()))?;
+        blob::decompress(hash, &compressed, size as usize)
+    }
+
+    pub fn blob_text(&self, hash: &str) -> Result<String> {
+        String::from_utf8(self.blob(hash)?).map_err(|_| Error::CorruptBlob(hash.to_string()))
+    }
+
+    // ── Revisions and turns ─────────────────────────────────────────────────
+
+    const REV_COLS: &'static str = "id, file_id, parent_id, turn_id, blob_hash, author_kind, \
+         author_name, created_at, git_commit, ai_assisted, baseline, head_commit";
+
+    fn revision_from(row: &Row<'_>) -> rusqlite::Result<(RevisionInfo, Option<String>)> {
+        Ok((
+            RevisionInfo {
+                id: row.get(0)?,
+                file_id: row.get(1)?,
+                parent_id: row.get(2)?,
+                turn_id: row.get(3)?,
+                blob_hash: row.get(4)?,
+                author_kind: AuthorKind::parse(&row.get::<_, String>(5)?),
+                author_name: row.get(6)?,
+                created_at: row.get(7)?,
+                git_commit: row.get(8)?,
+                ai_assisted: row.get::<_, i64>(9)? != 0,
+                baseline: row.get::<_, i64>(10)? != 0,
+            },
+            row.get(11)?,
+        ))
+    }
+
+    pub fn revision(&self, id: i64) -> Result<RevisionInfo> {
+        Ok(self.revision_with_head(id)?.0)
+    }
+
+    /// A revision plus the HEAD commit recorded alongside it.
+    pub fn revision_with_head(&self, id: i64) -> Result<(RevisionInfo, Option<String>)> {
+        self.conn
+            .query_row(
+                &format!("SELECT {} FROM revisions WHERE id = ?1", Self::REV_COLS),
+                [id],
+                Self::revision_from,
+            )
+            .optional()?
+            .ok_or(Error::UnknownRevision(id))
+    }
+
+    /// Revisions of a file, newest first. `after` limits the result to
+    /// revisions newer than that id.
+    pub fn revisions(&self, file_id: i64, after: Option<i64>) -> Result<Vec<RevisionInfo>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM revisions WHERE file_id = ?1 AND id > ?2 ORDER BY id DESC",
+            Self::REV_COLS
+        ))?;
+        let rows = stmt.query_map(params![file_id, after.unwrap_or(0)], |r| {
+            Self::revision_from(r).map(|(rev, _)| rev)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Store `content` as the file's new current revision, extending the
+    /// current turn when the author is unchanged and the idle gap is short.
+    pub fn record_revision(&self, new: NewRevision<'_>) -> Result<RevisionInfo> {
+        self.transaction(|s| {
+            let hash = s.put_blob(new.content)?;
+            let parent: Option<i64> = s.conn.query_row(
+                "SELECT current_rev FROM files WHERE id = ?1",
+                [new.file_id],
+                |r| r.get(0),
+            )?;
+
+            let last_turn: Option<(i64, String, Option<String>, i64)> = s
+                .conn
+                .query_row(
+                    "SELECT id, author_kind, author_name, ended_at FROM turns
+                     WHERE file_id = ?1 ORDER BY id DESC LIMIT 1",
+                    [new.file_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let turn_id = match last_turn {
+                // The baseline is its own turn: whatever comes next, even
+                // from the same kind of author, is the first real change.
+                Some((id, kind, name, ended_at))
+                    if !new.baseline
+                        && !s.is_baseline_turn(id)?
+                        && kind == new.author_kind.as_str()
+                        && name.as_deref() == new.author_name
+                        && new.at - ended_at <= TURN_IDLE_GAP_MS =>
+                {
+                    s.conn.execute(
+                        "UPDATE turns SET ended_at = ?2 WHERE id = ?1",
+                        params![id, new.at],
+                    )?;
+                    id
+                }
+                _ => {
+                    s.conn.execute(
+                        "INSERT INTO turns (file_id, author_kind, author_name, started_at, ended_at)
+                         VALUES (?1, ?2, ?3, ?4, ?4)",
+                        params![new.file_id, new.author_kind.as_str(), new.author_name, new.at],
+                    )?;
+                    s.conn.last_insert_rowid()
+                }
+            };
+
+            s.conn.execute(
+                "INSERT INTO revisions (file_id, blob_hash, parent_id, author_kind, author_name,
+                                        turn_id, created_at, head_commit, git_commit, ai_assisted,
+                                        baseline)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    new.file_id,
+                    hash,
+                    parent,
+                    new.author_kind.as_str(),
+                    new.author_name,
+                    turn_id,
+                    new.at,
+                    new.head_commit,
+                    new.git_commit,
+                    new.ai_assisted as i64,
+                    new.baseline as i64
+                ],
+            )?;
+            let id = s.conn.last_insert_rowid();
+            s.conn.execute(
+                "UPDATE files SET current_rev = ?2, current_blob = ?3 WHERE id = ?1",
+                params![new.file_id, id, hash],
+            )?;
+            s.revision(id)
+        })
+    }
+
+    fn is_baseline_turn(&self, turn_id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM revisions WHERE turn_id = ?1 AND baseline = 1)",
+            [turn_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    // ── Read markers ────────────────────────────────────────────────────────
+
+    pub fn read_mark(&self, file_id: i64) -> Result<Option<(i64, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rev_id, updated_at FROM read_marks WHERE file_id = ?1",
+                [file_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_read_mark(&self, file_id: i64, rev_id: i64, at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO read_marks (file_id, rev_id, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(file_id) DO UPDATE SET rev_id = ?2, updated_at = ?3",
+            params![file_id, rev_id, at],
+        )?;
+        Ok(())
+    }
+
+    // ── Settings ────────────────────────────────────────────────────────────
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = ?2",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn settings(&self) -> Result<HashMap<String, String>> {
+        let mut stmt = self.conn.prepare("SELECT key, value FROM settings")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store_with_file() -> (Store, i64) {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_project(&ProjectRow {
+                id: "p".into(),
+                identity: "uuid:p".into(),
+                path: "/tmp/p".into(),
+                name: "p".into(),
+                kind: ProjectKind::Folder,
+                created_at: 0,
+                last_opened_at: 0,
+            })
+            .unwrap();
+        let file = store.insert_file("p", "a.md").unwrap();
+        (store, file)
+    }
+
+    fn rev<'a>(file_id: i64, content: &'a str, kind: AuthorKind, at: i64) -> NewRevision<'a> {
+        NewRevision {
+            file_id,
+            content: content.as_bytes(),
+            author_kind: kind,
+            author_name: None,
+            head_commit: None,
+            git_commit: None,
+            ai_assisted: false,
+            baseline: false,
+            at,
+        }
+    }
+
+    fn baseline(file_id: i64, content: &str, at: i64) -> NewRevision<'_> {
+        NewRevision {
+            baseline: true,
+            ..rev(file_id, content, AuthorKind::External, at)
+        }
+    }
+
+    #[test]
+    fn migrations_are_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("margin.db");
+        drop(Store::open(&path).unwrap());
+        let store = Store::open(&path).unwrap();
+        let mode: String = store
+            .conn
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn revisions_chain_and_dedupe_blobs() {
+        let (store, file) = store_with_file();
+        let r1 = store.record_revision(baseline(file, "one", 1)).unwrap();
+        let r2 = store.record_revision(rev(file, "two", AuthorKind::User, 2)).unwrap();
+        let r3 = store.record_revision(rev(file, "one", AuthorKind::User, 3)).unwrap();
+
+        assert!(r1.baseline && r1.parent_id.is_none());
+        assert_eq!(r2.parent_id, Some(r1.id));
+        assert_eq!(r3.blob_hash, r1.blob_hash);
+        let blobs: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM blobs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blobs, 2);
+        assert_eq!(store.blob_text(&r2.blob_hash).unwrap(), "two");
+        assert_eq!(store.file(file).unwrap().current_rev, Some(r3.id));
+        assert_eq!(store.revisions(file, Some(r1.id)).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn turns_group_by_author_and_idle_gap() {
+        let (store, file) = store_with_file();
+        let min = 60_000;
+        let base = store.record_revision(baseline(file, "0", 0)).unwrap();
+        // Same author kind as the baseline, but the baseline stands alone.
+        let e1 = store.record_revision(rev(file, "1", AuthorKind::External, min)).unwrap();
+        let u1 = store.record_revision(rev(file, "2", AuthorKind::User, 2 * min)).unwrap();
+        let u2 = store.record_revision(rev(file, "3", AuthorKind::User, 5 * min)).unwrap();
+        // The gap is measured from the last change, not the start of the turn.
+        let u3 = store.record_revision(rev(file, "4", AuthorKind::User, 14 * min)).unwrap();
+        let u4 = store.record_revision(rev(file, "5", AuthorKind::User, 30 * min)).unwrap();
+
+        assert_ne!(base.turn_id, e1.turn_id);
+        assert_ne!(e1.turn_id, u1.turn_id);
+        assert_eq!(u1.turn_id, u2.turn_id);
+        assert_eq!(u2.turn_id, u3.turn_id);
+        assert_ne!(u3.turn_id, u4.turn_id, "more than 10 idle minutes starts a new turn");
+    }
+
+    #[test]
+    fn turns_split_on_author_name() {
+        let (store, file) = store_with_file();
+        store.record_revision(rev(file, "0", AuthorKind::External, 0)).unwrap();
+        let mut a = rev(file, "1", AuthorKind::Git, 1);
+        a.author_name = Some("Sam");
+        let mut b = rev(file, "2", AuthorKind::Git, 2);
+        b.author_name = Some("Alex");
+        let a = store.record_revision(a).unwrap();
+        let b = store.record_revision(b).unwrap();
+        assert_ne!(a.turn_id, b.turn_id);
+    }
+
+    #[test]
+    fn deleted_files_free_their_path() {
+        let (store, file) = store_with_file();
+        assert!(store.insert_file("p", "a.md").is_err(), "live paths are unique");
+        store.set_file_deleted(file, Some(10)).unwrap();
+        let again = store.insert_file("p", "a.md").unwrap();
+        assert_ne!(again, file);
+        assert_eq!(store.deleted_file_at("p", "a.md").unwrap().unwrap().id, file);
+        assert_eq!(store.live_files("p").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn delete_project_removes_history_and_orphan_blobs() {
+        let (store, file) = store_with_file();
+        let r = store.record_revision(rev(file, "one", AuthorKind::External, 1)).unwrap();
+        store.record_revision(rev(file, "two", AuthorKind::User, 2)).unwrap();
+        store.set_read_mark(file, r.id, 3).unwrap();
+        store.delete_project("p").unwrap();
+        for table in ["projects", "files", "revisions", "turns", "read_marks", "blobs"] {
+            let n: i64 = store
+                .conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0, "{table} should be empty");
+        }
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.setting("font").unwrap(), None);
+        store.set_setting("font", "serif").unwrap();
+        store.set_setting("font", "sans").unwrap();
+        assert_eq!(store.setting("font").unwrap().as_deref(), Some("sans"));
+        assert_eq!(store.settings().unwrap().len(), 1);
+    }
+}
