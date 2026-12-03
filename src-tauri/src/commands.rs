@@ -1,0 +1,170 @@
+//! Commands the frontend can invoke. Each is a direct call into
+//! `margin-core`; errors cross the bridge as display-ready strings.
+//!
+//! All commands are `async` so that file and database work stays off the
+//! main thread.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use margin_core::{FileDoc, Project, ProjectState, RecentProject, RevisionInfo, SaveOutcome};
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::session::{emit_project, AppState};
+use crate::windows;
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn project(state: &AppState) -> CmdResult<Arc<Project>> {
+    state.project().ok_or_else(|| "No project is open".to_string())
+}
+
+#[tauri::command(async)]
+pub fn recent_projects(state: State<'_, AppState>) -> CmdResult<Vec<RecentProject>> {
+    state.engine.recent_projects().map_err(err)
+}
+
+/// Open a folder or a single markdown file and switch to the main window.
+#[tauri::command(async)]
+pub fn open_project(app: AppHandle, path: PathBuf) -> CmdResult<ProjectState> {
+    windows::open_project(&app, &path).map_err(err)
+}
+
+/// Show the folder picker; `None` if the user cancelled.
+#[tauri::command(async)]
+pub fn pick_project_folder(app: AppHandle) -> CmdResult<Option<ProjectState>> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Open Project Folder")
+        .blocking_pick_folder();
+    open_picked(&app, picked)
+}
+
+/// Show the file picker for a single markdown file.
+#[tauri::command(async)]
+pub fn pick_single_file(app: AppHandle) -> CmdResult<Option<ProjectState>> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Open a Markdown File")
+        .add_filter("Markdown", &["md", "markdown"])
+        .blocking_pick_file();
+    open_picked(&app, picked)
+}
+
+pub fn open_picked(
+    app: &AppHandle,
+    picked: Option<tauri_plugin_dialog::FilePath>,
+) -> CmdResult<Option<ProjectState>> {
+    let Some(picked) = picked else { return Ok(None) };
+    let path = picked.into_path().map_err(err)?;
+    windows::open_project(app, &path).map(Some).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn current_project(state: State<'_, AppState>) -> CmdResult<Option<ProjectState>> {
+    match state.project() {
+        Some(project) => project.state().map(Some).map_err(err),
+        None => Ok(None),
+    }
+}
+
+/// Close the project and go back to the welcome window.
+#[tauri::command(async)]
+pub fn close_project(app: AppHandle) -> CmdResult<()> {
+    windows::close_project(&app).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn relink_project(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_title("Locate Project Folder")
+        .blocking_pick_folder()
+    else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(err)?;
+    state.engine.relink_project(&id, &path).map_err(err)?;
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn forget_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    if state.project().is_some_and(|p| p.id() == id) {
+        return Err("Close the project before removing it".into());
+    }
+    state.engine.forget_project(&id).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn read_file(state: State<'_, AppState>, file_id: i64) -> CmdResult<FileDoc> {
+    project(&state)?.read_file(file_id).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn save_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    content: String,
+    base_hash: String,
+) -> CmdResult<SaveOutcome> {
+    let project = project(&state)?;
+    let outcome = project
+        .save_file(file_id, &content, &base_hash)
+        .map_err(err)?;
+    emit_project(&app, &project);
+    Ok(outcome)
+}
+
+#[tauri::command(async)]
+pub fn mark_read(app: AppHandle, state: State<'_, AppState>, file_id: i64) -> CmdResult<()> {
+    let project = project(&state)?;
+    project.mark_read(file_id).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn file_history(state: State<'_, AppState>, file_id: i64) -> CmdResult<Vec<RevisionInfo>> {
+    project(&state)?.history(file_id).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn revision_content(state: State<'_, AppState>, rev_id: i64) -> CmdResult<String> {
+    project(&state)?.revision_content(rev_id).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn get_settings(state: State<'_, AppState>) -> CmdResult<HashMap<String, String>> {
+    state.engine.settings().map_err(err)
+}
+
+/// Persist a setting and tell every window, so they stay in step.
+#[tauri::command(async)]
+pub fn set_setting(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    value: String,
+) -> CmdResult<()> {
+    state.engine.set_setting(&key, &value).map_err(err)?;
+    let _ = app.emit("settings:changed", (key, value));
+    Ok(())
+}
+
+/// An uncaught error in the frontend. There is no console to look at in a
+/// shipped app, so these go to stderr where a bug report can pick them up.
+#[tauri::command(async)]
+pub fn report_error(message: String) {
+    eprintln!("margin: frontend error: {message}");
+}

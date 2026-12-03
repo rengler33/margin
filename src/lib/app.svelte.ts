@@ -1,0 +1,198 @@
+/** Window-level state for the main window. */
+
+import { backend } from "./ipc";
+import type {
+  FileDoc,
+  FileEntry,
+  Mode,
+  ProjectState,
+  ReadingSettings,
+  RevisionInfo,
+  UnreadInfo,
+} from "./types";
+
+/** What the chrome needs to know about the document in the editor. */
+export interface DocInfo {
+  fileId: number;
+  relPath: string;
+  revision: RevisionInfo;
+  unread: UnreadInfo | null;
+}
+
+export const docInfo = (doc: FileDoc): DocInfo => ({
+  fileId: doc.fileId,
+  relPath: doc.relPath,
+  revision: doc.revision,
+  unread: doc.unread,
+});
+
+export const DEFAULT_READING: ReadingSettings = {
+  font: "serif",
+  size: 18,
+  width: 680,
+  lineHeight: 1.6,
+  sourceFont: "jetbrains",
+  sourceSize: 13.5,
+};
+
+export const READING_LIMITS = {
+  size: { min: 14, max: 26, step: 1 },
+  sourceSize: { min: 11, max: 18, step: 0.5 },
+  widths: [
+    { label: "Narrow", value: 560 },
+    { label: "Medium", value: 680 },
+    { label: "Wide", value: 820 },
+  ],
+  lineHeights: [
+    { label: "Tight", value: 1.45 },
+    { label: "Normal", value: 1.6 },
+    { label: "Relaxed", value: 1.8 },
+  ],
+} as const;
+
+class App {
+  project = $state<ProjectState | null>(null);
+  selectedId = $state<number | null>(null);
+  mode = $state<Mode>("read");
+  sidebar = $state(true);
+  inspector = $state(false);
+  reading = $state<ReadingSettings>({ ...DEFAULT_READING });
+  filter = $state("");
+  /** The document currently loaded in the editor. */
+  doc = $state<DocInfo | null>(null);
+  /** The document is scrolled away from its top. */
+  scrolled = $state(false);
+  /** Why the selected file couldn't be shown, if it couldn't. */
+  loadError = $state<string | null>(null);
+  error = $state<string | null>(null);
+  /** Folder paths the user has collapsed in the sidebar. */
+  collapsed = $state<Set<string>>(new Set());
+
+  selected = $derived<FileEntry | null>(
+    this.project?.files.find((f) => f.id === this.selectedId) ?? null,
+  );
+  unread = $derived<FileEntry[]>(this.project?.files.filter((f) => f.unread) ?? []);
+
+  private errorTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Load persisted preferences. */
+  async loadSettings() {
+    const stored = await backend.getSettings();
+    this.applySetting("reading", stored.reading);
+    this.applySetting("mode", stored.mode);
+    this.applySetting("sidebar", stored.sidebar);
+    this.applySetting("inspector", stored.inspector);
+  }
+
+  /** Apply one stored setting; unknown or malformed values are ignored. */
+  applySetting(key: string, value: string | undefined) {
+    if (value === undefined) return;
+    try {
+      switch (key) {
+        case "reading":
+          this.reading = { ...DEFAULT_READING, ...JSON.parse(value) };
+          break;
+        case "mode":
+          if (value === "read" || value === "live" || value === "source") this.mode = value;
+          break;
+        case "sidebar":
+          this.sidebar = value === "true";
+          break;
+        case "inspector":
+          this.inspector = value === "true";
+          break;
+      }
+    } catch {
+      // A corrupt setting falls back to its default.
+    }
+  }
+
+  private persist(key: string, value: string) {
+    backend.setSetting(key, value).catch((e) => this.fail(e));
+  }
+
+  setMode(mode: Mode) {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.persist("mode", mode);
+  }
+
+  toggleSidebar() {
+    this.sidebar = !this.sidebar;
+    this.persist("sidebar", String(this.sidebar));
+  }
+
+  toggleInspector() {
+    this.inspector = !this.inspector;
+    this.persist("inspector", String(this.inspector));
+  }
+
+  setReading(patch: Partial<ReadingSettings>) {
+    this.reading = { ...this.reading, ...patch };
+    this.persist("reading", JSON.stringify(this.reading));
+  }
+
+  /** Adopt a project (newly opened, or refreshed after a change on disk). */
+  setProject(project: ProjectState | null, restoreSelection = false) {
+    const switched = project?.id !== this.project?.id;
+    this.project = project;
+    if (!project) {
+      this.selectedId = null;
+      return;
+    }
+    if (switched) {
+      this.filter = "";
+      this.collapsed = new Set();
+      this.selectedId = null;
+    }
+    if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
+    // Nothing selected (or the selected file is gone): pick somewhere sensible.
+    const files = project.files;
+    const remembered = restoreSelection ? this.lastFile(project.id) : null;
+    const pick =
+      files.find((f) => f.relPath === remembered) ??
+      files.find((f) => f.unread) ??
+      files.find((f) => /^readme\.(md|markdown)$/i.test(f.relPath)) ??
+      files[0];
+    this.selectedId = pick?.id ?? null;
+  }
+
+  select(id: number) {
+    this.selectedId = id;
+    const file = this.project?.files.find((f) => f.id === id);
+    if (this.project && file) {
+      try {
+        localStorage.setItem(`margin:last-file:${this.project.id}`, file.relPath);
+      } catch {
+        // Remembering the last file is a nicety, not a requirement.
+      }
+    }
+  }
+
+  private lastFile(projectId: string): string | null {
+    try {
+      return localStorage.getItem(`margin:last-file:${projectId}`);
+    } catch {
+      return null;
+    }
+  }
+
+  toggleFolder(path: string) {
+    const next = new Set(this.collapsed);
+    if (!next.delete(path)) next.add(path);
+    this.collapsed = next;
+  }
+
+  /** Show an error briefly. */
+  fail(error: unknown) {
+    this.error = error instanceof Error ? error.message : String(error);
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = setTimeout(() => (this.error = null), 6000);
+  }
+
+  dismissError() {
+    this.error = null;
+  }
+}
+
+export const app = new App();
