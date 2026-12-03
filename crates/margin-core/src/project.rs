@@ -1,0 +1,684 @@
+//! An open project: keeping the store in step with the files on disk.
+//!
+//! The file on disk is the source of truth. [`Project::reconcile`] is the one
+//! place where a disk change becomes a revision, and therefore the one place
+//! that decides who authored it.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::blob;
+use crate::diff;
+use crate::error::{Error, Result};
+use crate::fsutil::{self, stat_key};
+use crate::git::GitRepo;
+use crate::model::*;
+use crate::now_ms;
+use crate::scan::{self, Scan, ScannedFile};
+use crate::store::{FileRow, NewRevision, ProjectRow, Store};
+
+/// A new file is treated as a renamed-and-edited old one when this much of
+/// its content matches a file that just disappeared.
+const RENAME_SIMILARITY: f32 = 0.6;
+/// Don't compare content pairwise when many files vanished at once (a branch
+/// switch, say): exact matches still follow, fuzzy ones aren't worth the cost.
+const RENAME_FUZZY_LIMIT: usize = 8;
+
+pub struct Project {
+    store: Arc<Mutex<Store>>,
+    scratch: PathBuf,
+    id: String,
+    name: String,
+    /// What the user opened: a folder, or a single markdown file.
+    path: PathBuf,
+    /// The folder that is scanned and that relative paths are relative to.
+    root: PathBuf,
+    kind: ProjectKind,
+    /// For single-file projects, the file's name inside `root`.
+    single: Option<String>,
+}
+
+/// Who a change found on disk is attributed to.
+struct Attribution {
+    kind: AuthorKind,
+    name: Option<String>,
+    git_commit: Option<String>,
+    ai_assisted: bool,
+    baseline: bool,
+}
+
+impl Attribution {
+    fn external() -> Self {
+        Attribution {
+            kind: AuthorKind::External,
+            name: None,
+            git_commit: None,
+            ai_assisted: false,
+            baseline: false,
+        }
+    }
+
+    /// Content that was already there when the project was first opened.
+    fn baseline() -> Self {
+        Attribution {
+            baseline: true,
+            ..Self::external()
+        }
+    }
+}
+
+/// Everything one reconcile pass needs, gathered once.
+struct Pass<'a> {
+    store: &'a Store,
+    git: Option<&'a GitRepo>,
+    head: Option<&'a str>,
+    now: i64,
+}
+
+impl Project {
+    pub(crate) fn new(store: Arc<Mutex<Store>>, scratch: PathBuf, row: &ProjectRow) -> Project {
+        let path = PathBuf::from(&row.path);
+        let (root, single) = match row.kind {
+            ProjectKind::Folder => (path.clone(), None),
+            ProjectKind::File => (
+                path.parent().map(Path::to_path_buf).unwrap_or_default(),
+                path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            ),
+        };
+        Project {
+            store,
+            scratch,
+            id: row.id.clone(),
+            name: row.name.clone(),
+            path,
+            root,
+            kind: row.kind,
+            single,
+        }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn kind(&self) -> ProjectKind {
+        self.kind
+    }
+
+    /// The single markdown file of a "single file" project.
+    pub fn single_file(&self) -> Option<&str> {
+        self.single.as_deref()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Store> {
+        // A poisoned lock means a panic mid-operation; SQLite transactions
+        // have already rolled back, so the store itself is still consistent.
+        self.store.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn scan(&self) -> Result<Scan> {
+        match &self.single {
+            Some(name) => Ok(scan::scan_single(&self.root, name)),
+            None => scan::scan_folder(&self.root),
+        }
+    }
+
+    /// Directories the watcher should observe, as of now.
+    pub fn watch_dirs(&self) -> Result<Vec<PathBuf>> {
+        Ok(self.scan()?.dirs)
+    }
+
+    /// Project-relative `/`-separated path for an absolute path inside it.
+    pub fn rel_path(&self, abs: &Path) -> Option<String> {
+        abs.strip_prefix(&self.root).ok().map(fsutil::to_slash)
+    }
+
+    fn abs_path(&self, rel: &str) -> PathBuf {
+        self.root.join(rel)
+    }
+
+    // ── Reconcile ───────────────────────────────────────────────────────────
+
+    /// Bring the store in line with the disk and report what changed.
+    ///
+    /// `dirty` names files (absolute paths) that are known to have been
+    /// written, so they are re-read even if their size and timestamp look
+    /// unchanged. Everything else is checked by stat only.
+    pub fn reconcile(&self, dirty: &[PathBuf]) -> Result<Vec<FileChange>> {
+        let dirty: HashSet<String> = dirty.iter().filter_map(|p| self.rel_path(p)).collect();
+        let store = self.lock();
+        self.reconcile_locked(&store, &dirty, false)
+    }
+
+    /// The first scan of a newly registered project: every file becomes a
+    /// baseline revision and counts as read.
+    pub(crate) fn baseline(&self) -> Result<()> {
+        let store = self.lock();
+        self.reconcile_locked(&store, &HashSet::new(), true)?;
+        Ok(())
+    }
+
+    fn reconcile_locked(
+        &self,
+        store: &Store,
+        dirty: &HashSet<String>,
+        baseline: bool,
+    ) -> Result<Vec<FileChange>> {
+        let scan = self.scan()?;
+        let git = GitRepo::discover(&self.root);
+        let head = git.as_ref().and_then(|g| g.head_hex());
+        let pass = Pass {
+            store,
+            git: git.as_ref(),
+            head: head.as_deref(),
+            now: now_ms(),
+        };
+
+        let live: HashMap<String, FileRow> = store
+            .live_files(&self.id)?
+            .into_iter()
+            .map(|row| (row.rel_path.clone(), row))
+            .collect();
+
+        let mut changes = Vec::new();
+        let mut on_disk: HashSet<&str> = HashSet::new();
+        let mut fresh: Vec<(&ScannedFile, String)> = Vec::new();
+
+        // Files we already know: has the content changed?
+        for file in &scan.files {
+            on_disk.insert(&file.rel_path);
+            let Some(row) = live.get(&file.rel_path) else {
+                // Binary or unreadable files with a markdown name are ignored.
+                if let Ok(content) = fsutil::read_utf8(&file.abs_path) {
+                    fresh.push((file, content));
+                }
+                continue;
+            };
+            let (mtime, size) = stat_key(&file.meta);
+            let looks_unchanged = mtime != 0 && row.mtime_ns == mtime && row.size == size;
+            if looks_unchanged && !dirty.contains(&file.rel_path) {
+                continue;
+            }
+            let Ok(content) = fsutil::read_utf8(&file.abs_path) else {
+                continue;
+            };
+            if row.current_blob.as_deref() != Some(blob::hash(content.as_bytes()).as_str()) {
+                let revision = self.record_disk_change(&pass, row, &file.rel_path, &content)?;
+                changes.push(FileChange {
+                    file_id: row.id,
+                    rel_path: file.rel_path.clone(),
+                    kind: FileChangeKind::Modified,
+                    revision: Some(revision),
+                });
+            }
+            self.remember_stat(&pass, row.id, file, &content)?;
+        }
+
+        let mut missing: Vec<&FileRow> = live
+            .values()
+            .filter(|row| !on_disk.contains(row.rel_path.as_str()))
+            .collect();
+        missing.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+
+        // Paths we haven't seen before: a rename, a file coming back, or new.
+        for (file, content) in fresh {
+            let hash = blob::hash(content.as_bytes());
+            let rel = &file.rel_path;
+
+            if let Some(i) = self.find_renamed(&pass, &missing, &content, &hash)? {
+                let row = missing.remove(i);
+                store.rename_file(row.id, rel)?;
+                let revision = if row.current_blob.as_deref() != Some(hash.as_str()) {
+                    Some(self.record_disk_change(&pass, row, rel, &content)?)
+                } else {
+                    None
+                };
+                self.remember_stat(&pass, row.id, file, &content)?;
+                changes.push(FileChange {
+                    file_id: row.id,
+                    rel_path: rel.clone(),
+                    kind: FileChangeKind::Renamed {
+                        from: row.rel_path.clone(),
+                    },
+                    revision,
+                });
+                continue;
+            }
+
+            if let Some(row) = store.deleted_file_at(&self.id, rel)? {
+                // The file is back (a branch switch, an undo). Its history and
+                // read marker carry on from where they were.
+                store.set_file_deleted(row.id, None)?;
+                let revision = if row.current_blob.as_deref() != Some(hash.as_str()) {
+                    Some(self.record_disk_change(&pass, &row, rel, &content)?)
+                } else {
+                    None
+                };
+                self.remember_stat(&pass, row.id, file, &content)?;
+                changes.push(FileChange {
+                    file_id: row.id,
+                    rel_path: rel.clone(),
+                    kind: FileChangeKind::Created,
+                    revision,
+                });
+                continue;
+            }
+
+            let file_id = store.insert_file(&self.id, rel)?;
+            let revision = if baseline {
+                // Content that predates Margin has no author we can name.
+                let revision =
+                    self.record(&pass, file_id, &content, Attribution::baseline())?;
+                store.set_read_mark(file_id, revision.id, pass.now)?;
+                revision
+            } else {
+                // A file that appeared while we were watching (or away) is
+                // left without a read marker, which makes it unread.
+                let who = self.attribute(&pass, rel, content.as_bytes(), None);
+                self.record(&pass, file_id, &content, who)?
+            };
+            self.remember_stat(&pass, file_id, file, &content)?;
+            changes.push(FileChange {
+                file_id,
+                rel_path: rel.clone(),
+                kind: FileChangeKind::Created,
+                revision: Some(revision),
+            });
+        }
+
+        for row in missing {
+            store.set_file_deleted(row.id, Some(pass.now))?;
+            changes.push(FileChange {
+                file_id: row.id,
+                rel_path: row.rel_path.clone(),
+                kind: FileChangeKind::Deleted,
+                revision: None,
+            });
+        }
+
+        Ok(changes)
+    }
+
+    /// Which of the `missing` files, if any, turned into this new one.
+    fn find_renamed(
+        &self,
+        pass: &Pass<'_>,
+        missing: &[&FileRow],
+        content: &str,
+        hash: &str,
+    ) -> Result<Option<usize>> {
+        if content.trim().is_empty() {
+            // Empty files all look alike; that says nothing about identity.
+            return Ok(None);
+        }
+        if let Some(i) = missing
+            .iter()
+            .position(|row| row.current_blob.as_deref() == Some(hash))
+        {
+            return Ok(Some(i));
+        }
+        if missing.len() > RENAME_FUZZY_LIMIT {
+            return Ok(None);
+        }
+        let mut best: Option<(usize, f32)> = None;
+        for (i, row) in missing.iter().enumerate() {
+            let Some(blob) = &row.current_blob else { continue };
+            let old = pass.store.blob_text(blob)?;
+            let score = diff::similarity(&old, content);
+            if score >= RENAME_SIMILARITY && best.is_none_or(|(_, b)| score > b) {
+                best = Some((i, score));
+            }
+        }
+        Ok(best.map(|(i, _)| i))
+    }
+
+    /// Decide who made a change that arrived from disk.
+    ///
+    /// It is a git change only when a ref moved since the file's previous
+    /// revision *and* the new content is exactly what HEAD has committed.
+    /// Nothing else is provable from here, so everything else is External —
+    /// including an agent's edits, until a hook or MCP call says otherwise.
+    fn attribute(
+        &self,
+        pass: &Pass<'_>,
+        rel: &str,
+        content: &[u8],
+        previous_head: Option<&str>,
+    ) -> Attribution {
+        let (Some(git), Some(head)) = (pass.git, pass.head) else {
+            return Attribution::external();
+        };
+        if previous_head == Some(head) {
+            return Attribution::external();
+        }
+        let committed = git.blob_at_head(rel);
+        if committed.is_none() || committed != git.blob_oid(content) {
+            return Attribution::external();
+        }
+        match git
+            .last_change(rel, previous_head)
+            .or_else(|| git.last_change(rel, None))
+        {
+            Some(change) => Attribution {
+                kind: AuthorKind::Git,
+                name: Some(change.author).filter(|n| !n.is_empty()),
+                git_commit: Some(change.commit),
+                ai_assisted: change.ai_assisted,
+                baseline: false,
+            },
+            None => Attribution::external(),
+        }
+    }
+
+    fn record_disk_change(
+        &self,
+        pass: &Pass<'_>,
+        row: &FileRow,
+        rel: &str,
+        content: &str,
+    ) -> Result<RevisionInfo> {
+        let previous_head = match row.current_rev {
+            Some(rev) => pass.store.revision_with_head(rev)?.1,
+            None => None,
+        };
+        let who = self.attribute(pass, rel, content.as_bytes(), previous_head.as_deref());
+        self.record(pass, row.id, content, who)
+    }
+
+    fn record(
+        &self,
+        pass: &Pass<'_>,
+        file_id: i64,
+        content: &str,
+        who: Attribution,
+    ) -> Result<RevisionInfo> {
+        pass.store.record_revision(NewRevision {
+            file_id,
+            content: content.as_bytes(),
+            author_kind: who.kind,
+            author_name: who.name.as_deref(),
+            head_commit: pass.head,
+            git_commit: who.git_commit.as_deref(),
+            ai_assisted: who.ai_assisted,
+            baseline: who.baseline,
+            at: pass.now,
+        })
+    }
+
+    fn remember_stat(
+        &self,
+        pass: &Pass<'_>,
+        file_id: i64,
+        file: &ScannedFile,
+        content: &str,
+    ) -> Result<()> {
+        let (mtime, size) = stat_key(&file.meta);
+        let git_oid = pass
+            .git
+            .and_then(|g| g.blob_oid(content.as_bytes()))
+            .map(|id| id.to_hex().to_string());
+        pass.store
+            .set_file_stat(file_id, mtime, size, git_oid.as_deref())
+    }
+
+    // ── State for the UI ────────────────────────────────────────────────────
+
+    pub fn state(&self) -> Result<ProjectState> {
+        let store = self.lock();
+        let listings = store.file_listings(&self.id)?;
+        let git = GitRepo::discover(&self.root);
+        let committed = git
+            .as_ref()
+            .map(|g| g.blobs_at_head(listings.iter().map(|l| l.file.rel_path.as_str())))
+            .unwrap_or_default();
+
+        let mut uncommitted = 0;
+        let files = listings
+            .into_iter()
+            .map(|l| {
+                let git_status = git.as_ref().and_then(|_| {
+                    match committed.get(&l.file.rel_path) {
+                        None => Some(GitStatus::Untracked),
+                        Some(oid) if Some(oid.to_hex().to_string()) != l.file.git_oid => {
+                            Some(GitStatus::Modified)
+                        }
+                        Some(_) => None,
+                    }
+                });
+                if git_status.is_some() {
+                    uncommitted += 1;
+                }
+                FileEntry {
+                    id: l.file.id,
+                    unread: l.read_blob != l.file.current_blob,
+                    rel_path: l.file.rel_path,
+                    open_threads: l.open_threads,
+                    git_status,
+                    last_author_kind: l.author_kind,
+                    last_author_name: l.author_name,
+                    last_changed_at: l.changed_at,
+                }
+            })
+            .collect();
+
+        Ok(ProjectState {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            path: self.path.display().to_string(),
+            display_path: fsutil::display_path(&self.path),
+            kind: self.kind,
+            files,
+            git: git.as_ref().map(|g| GitInfo {
+                branch: g.branch(),
+                head: g.head_hex().map(|h| h[..7.min(h.len())].to_string()),
+                uncommitted,
+            }),
+            revision_count: store.revision_count(&self.id)?,
+        })
+    }
+
+    // ── Reading and saving ──────────────────────────────────────────────────
+
+    fn owned_file(&self, store: &Store, file_id: i64) -> Result<FileRow> {
+        let row = store.file(file_id)?;
+        if row.project_id != self.id {
+            return Err(Error::UnknownFile(file_id));
+        }
+        Ok(row)
+    }
+
+    /// Read a file from disk, first recording anything that changed there.
+    pub fn read_file(&self, file_id: i64) -> Result<FileDoc> {
+        let store = self.lock();
+        self.read_file_locked(&store, file_id)
+    }
+
+    fn read_file_locked(&self, store: &Store, file_id: i64) -> Result<FileDoc> {
+        let row = self.owned_file(store, file_id)?;
+        let abs = self.abs_path(&row.rel_path);
+        let content = fsutil::read_utf8(&abs)?;
+        let hash = blob::hash(content.as_bytes());
+        let row = if row.current_blob.as_deref() != Some(hash.as_str()) {
+            self.reconcile_locked(store, &HashSet::from([row.rel_path.clone()]), false)?;
+            store.file(file_id)?
+        } else {
+            row
+        };
+        let rev_id = row.current_rev.ok_or(Error::UnknownFile(file_id))?;
+        Ok(FileDoc {
+            file_id,
+            rel_path: row.rel_path.clone(),
+            unread: self.unread_info(store, &row, &content)?,
+            revision: store.revision(rev_id)?,
+            content,
+            hash,
+        })
+    }
+
+    fn unread_info(&self, store: &Store, row: &FileRow, current: &str) -> Result<Option<UnreadInfo>> {
+        let mark = store.read_mark(row.id)?;
+        let (since_rev, since_at, old) = match mark {
+            Some((rev_id, _)) => {
+                let rev = store.revision(rev_id)?;
+                if Some(&rev.blob_hash) == row.current_blob.as_ref() {
+                    return Ok(None);
+                }
+                (Some(rev_id), Some(rev.created_at), store.blob_text(&rev.blob_hash)?)
+            }
+            // Never read: the whole file is new to the reader.
+            None => (None, None, String::new()),
+        };
+
+        // One entry per author, counting distinct turns, most recent first.
+        let mut authors: Vec<AuthorSummary> = Vec::new();
+        let mut seen_turns = HashSet::new();
+        for rev in store.revisions(row.id, since_rev)? {
+            if !seen_turns.insert(rev.turn_id) {
+                continue;
+            }
+            match authors
+                .iter_mut()
+                .find(|a| a.kind == rev.author_kind && a.name == rev.author_name)
+            {
+                Some(a) => a.turns += 1,
+                None => authors.push(AuthorSummary {
+                    kind: rev.author_kind,
+                    name: rev.author_name,
+                    turns: 1,
+                }),
+            }
+        }
+
+        let stats = diff::stats(&old, current);
+        Ok(Some(UnreadInfo {
+            since_rev,
+            since_at,
+            changes: stats.changes,
+            words_added: stats.words_added,
+            words_removed: stats.words_removed,
+            authors,
+        }))
+    }
+
+    /// Write the user's edit to disk and record it as theirs.
+    ///
+    /// `base_hash` is the hash of the content the edit was based on. If the
+    /// file on disk is neither that nor already the new content, someone else
+    /// wrote it in the meantime: nothing is written and the disk version is
+    /// returned so the caller can merge and retry.
+    pub fn save_file(&self, file_id: i64, content: &str, base_hash: &str) -> Result<SaveOutcome> {
+        let store = self.lock();
+        let row = self.owned_file(&store, file_id)?;
+        let abs = self.abs_path(&row.rel_path);
+        let new_hash = blob::hash(content.as_bytes());
+
+        let disk_hash = match std::fs::read(&abs) {
+            Ok(bytes) => Some(blob::hash(&bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Error::io(&abs, e)),
+        };
+        if let Some(disk) = &disk_hash {
+            if disk != base_hash && *disk != new_hash {
+                return Ok(SaveOutcome::Conflict {
+                    disk: self.read_file_locked(&store, file_id)?,
+                });
+            }
+        }
+
+        // Anything on disk the store hasn't recorded yet belongs to someone
+        // else; record it before our revision so it isn't credited to "You".
+        if disk_hash.is_some() && disk_hash != row.current_blob {
+            self.reconcile_locked(&store, &HashSet::from([row.rel_path.clone()]), false)?;
+        }
+        if disk_hash.as_deref() != Some(new_hash.as_str()) {
+            fsutil::write_atomic(&abs, content.as_bytes(), &self.scratch)?;
+        }
+
+        let row = store.file(file_id)?;
+        let revision = if row.current_blob.as_deref() == Some(new_hash.as_str()) {
+            store.revision(row.current_rev.ok_or(Error::UnknownFile(file_id))?)?
+        } else {
+            let git = GitRepo::discover(&self.root);
+            let head = git.as_ref().and_then(|g| g.head_hex());
+            let was_read = self.is_read(&store, &row)?;
+            let revision = store.record_revision(NewRevision {
+                file_id,
+                content: content.as_bytes(),
+                author_kind: AuthorKind::User,
+                author_name: None,
+                head_commit: head.as_deref(),
+                git_commit: None,
+                ai_assisted: false,
+                baseline: false,
+                at: now_ms(),
+            })?;
+            if was_read {
+                // You wrote it, so you've read it — unless there were unread
+                // changes underneath, which stay unread.
+                store.set_read_mark(file_id, revision.id, revision.created_at)?;
+            }
+            revision
+        };
+
+        if let Ok(meta) = std::fs::metadata(&abs) {
+            let (mtime, size) = stat_key(&meta);
+            let git_oid = GitRepo::discover(&self.root)
+                .and_then(|g| g.blob_oid(content.as_bytes()))
+                .map(|id| id.to_hex().to_string());
+            store.set_file_stat(file_id, mtime, size, git_oid.as_deref())?;
+        }
+        if row.deleted_at.is_some() {
+            store.set_file_deleted(file_id, None)?;
+        }
+
+        Ok(SaveOutcome::Saved {
+            hash: new_hash,
+            revision,
+        })
+    }
+
+    fn is_read(&self, store: &Store, row: &FileRow) -> Result<bool> {
+        Ok(match store.read_mark(row.id)? {
+            Some((rev_id, _)) => Some(store.revision(rev_id)?.blob_hash) == row.current_blob,
+            None => false,
+        })
+    }
+
+    /// Move the read marker to the file's current revision.
+    pub fn mark_read(&self, file_id: i64) -> Result<()> {
+        let store = self.lock();
+        let row = self.owned_file(&store, file_id)?;
+        if let Some(rev) = row.current_rev {
+            store.set_read_mark(file_id, rev, now_ms())?;
+        }
+        Ok(())
+    }
+
+    /// Revisions of a file, newest first.
+    pub fn history(&self, file_id: i64) -> Result<Vec<RevisionInfo>> {
+        let store = self.lock();
+        self.owned_file(&store, file_id)?;
+        store.revisions(file_id, None)
+    }
+
+    /// The content a file had at a given revision.
+    pub fn revision_content(&self, rev_id: i64) -> Result<String> {
+        let store = self.lock();
+        let rev = store.revision(rev_id)?;
+        self.owned_file(&store, rev.file_id)?;
+        store.blob_text(&rev.blob_hash)
+    }
+}
