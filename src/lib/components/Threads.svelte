@@ -2,7 +2,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { dismissable } from "../actions";
-  import { authorLabel, plural, shortcut, stamp } from "../format";
+  import { authorLabel, plural, stamp } from "../format";
   import { renderInline } from "../markdown/inline";
   import { KIND_LABEL } from "../threads/prompt";
   import type { ThreadInfo } from "../types";
@@ -185,7 +185,6 @@
     {:else}
       <div class="empty">
         <p class="empty-title">No open threads</p>
-        <p>Select some text in the document and choose Comment to ask a question, request a change, or leave yourself a note.</p>
       </div>
     {/each}
 
@@ -203,10 +202,6 @@
       {/if}
     {/if}
   </div>
-
-  <p class="foot">
-    Select text and press <kbd>{shortcut(backend.platform, "⌥⌘M")}</kbd> to comment
-  </p>
 </div>
 
 <style>
@@ -469,22 +464,6 @@
   }
   .empty-title {
     font-weight: 600;
-    color: var(--text);
-    padding-bottom: 4px;
-  }
-  .foot {
-    flex-shrink: 0;
-    margin: 0;
-    padding: 10px 16px 14px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  kbd {
-    font: inherit;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--fill);
     color: var(--text);
   }
 </style>

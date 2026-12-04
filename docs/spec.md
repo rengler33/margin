@@ -33,7 +33,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 - The sidebar lists every `.md` file in the folder tree, respecting `.gitignore` (and always skipping `node_modules`, `.git`).
 - A **Needs your attention** section at the top lists files changed since you last read them.
 - Per-file signals: orange dot = unread changes, number = open threads, `M` = uncommitted in git.
-- Footer: current git branch, uncommitted count, local revision count.
+- Footer: current git branch.
 
 ### Read and edit
 

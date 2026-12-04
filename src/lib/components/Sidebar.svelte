@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
-  import { avatarColor, fileName, initials, plural, shortcut, thisMachine } from "../format";
+  import { avatarColor, fileName, initials, plural, shortcut } from "../format";
   import { buildTree, filterFiles, type FolderNode } from "../tree";
   import type { FileEntry } from "../types";
   import Icon from "./Icon.svelte";
@@ -153,20 +153,14 @@
       {/if}
     </nav>
 
-    <footer>
-      {#if project.git}
+    {#if project.git}
+      <footer>
         <div class="branch">
           <Icon name="branch" size={14} stroke={1.6} />
           <span class="branch-name">{project.git.branch ?? project.git.head ?? "No commits yet"}</span>
-          {#if project.git.uncommitted > 0}
-            <span class="quiet">· {plural(project.git.uncommitted, "file")} uncommitted</span>
-          {/if}
         </div>
-      {/if}
-      <div class="saved">
-        History saved on {thisMachine(backend.platform)} · {plural(project.revisionCount, "revision")}
-      </div>
-    </footer>
+      </footer>
+    {/if}
   {/if}
 </aside>
 
@@ -367,10 +361,7 @@
 
   footer {
     flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 10px 20px 14px;
+    padding: 11px 20px 12px;
     border-top: 1px solid var(--border);
   }
   .branch {
@@ -386,12 +377,5 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .quiet {
-    white-space: nowrap;
-  }
-  .saved {
-    font-size: 11px;
-    color: var(--text-2);
   }
 </style>
