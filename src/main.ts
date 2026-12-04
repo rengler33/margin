@@ -10,9 +10,12 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import { app } from "./lib/app.svelte";
 import { connect } from "./lib/ipc";
+import { mark } from "./lib/startup";
 
 async function start() {
+  mark("script started");
   const backend = await connect();
+  mark("bridge ready");
   const root = document.documentElement;
   root.dataset.platform = backend.platform;
   if (backend.mock) root.dataset.mock = "";
@@ -30,9 +33,11 @@ async function start() {
     // the window never flashes an empty or default-styled state.
     const [project] = await Promise.all([backend.currentProject(), app.loadSettings()]);
     app.setProject(project, true);
+    mark("project and settings loaded");
   }
 
   mount(App, { target: document.getElementById("app")! });
+  mark("interface mounted");
 }
 
 void start();

@@ -4,6 +4,7 @@
 
   import { app, docInfo } from "../app.svelte";
   import { backend } from "../ipc";
+  import * as startup from "../startup";
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
@@ -123,6 +124,7 @@
     if (mine !== generation) return;
 
     view.setState(stateFor(DocSession.textOf(doc), doc.relPath));
+    startup.finished();
     session = new DocSession(view, id, doc, sessionHost);
     app.doc = docInfo(doc);
     app.loadError = null;
@@ -636,7 +638,7 @@
   }
   .italic {
     font-style: italic;
-    font-family: Georgia, serif;
+    font-family: var(--font-serif);
     font-size: 15px;
   }
   .code {

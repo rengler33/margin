@@ -4,6 +4,7 @@
 mod commands;
 mod menu;
 mod session;
+mod trace;
 mod windows;
 
 use margin_core::Engine;
@@ -12,6 +13,7 @@ use tauri::Manager;
 pub use session::AppState;
 
 pub fn run() {
+    trace::point("process started");
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -44,11 +46,14 @@ pub fn run() {
             commands::get_settings,
             commands::set_setting,
             commands::report_error,
+            commands::startup_trace,
         ])
         .on_menu_event(menu::handle_event)
         .setup(|app| {
+            trace::point("toolkit ready");
             let engine = Engine::open(&Engine::default_data_dir())?;
             app.manage(AppState::new(engine));
+            trace::point("history database open");
             menu::install(app.handle())?;
             // `margin path/to/project` opens it directly; so does anything
             // that launches the app with a file or folder.
