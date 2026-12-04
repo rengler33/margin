@@ -228,6 +228,134 @@ pub struct DiffStats {
     pub words_removed: usize,
 }
 
+/// One end of a comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Point {
+    /// What the reader last saw (the read marker, plus any kept changes).
+    LastRead,
+    /// The file as it is on disk.
+    Now,
+    Revision {
+        id: i64,
+    },
+    /// The file as committed at a git commit.
+    Commit {
+        id: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitInfo {
+    pub id: String,
+    pub author: String,
+    pub at: i64,
+    pub summary: String,
+    pub ai_assisted: bool,
+}
+
+/// A [`Point`] resolved against the store.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PointInfo {
+    pub point: Point,
+    /// When this version came to be; `None` for a file never read.
+    pub at: Option<i64>,
+    /// The revision this point sits at, where it is one.
+    pub revision: Option<RevisionInfo>,
+    pub commit: Option<CommitInfo>,
+}
+
+/// Who made one change in a diff.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HunkAuthor {
+    pub kind: AuthorKind,
+    pub name: Option<String>,
+    pub revision_id: i64,
+    pub turn_id: i64,
+    pub at: i64,
+}
+
+/// One change: a run of adjacent lines that differ. Line ranges are
+/// half-open and zero-based; line `n` is the editor's line `n + 1`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hunk {
+    pub old_start: usize,
+    pub old_lines: usize,
+    pub new_start: usize,
+    pub new_lines: usize,
+    pub words_added: usize,
+    pub words_removed: usize,
+    /// `None` when the comparison doesn't run along the file's own history
+    /// (a commit on either side, or newer → older).
+    pub author: Option<HunkAuthor>,
+    /// The heading the change sits under.
+    pub section: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    pub file_id: i64,
+    pub rel_path: String,
+    pub from: PointInfo,
+    pub to: PointInfo,
+    pub old: String,
+    pub new: String,
+    pub hunks: Vec<Hunk>,
+    pub stats: DiffStats,
+    /// Individual changes can be kept (last read → now only).
+    pub can_keep: bool,
+    /// Individual changes can be reverted (anything → now).
+    pub can_revert: bool,
+}
+
+/// A run of consecutive revisions by one author.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnInfo {
+    pub id: i64,
+    pub file_id: i64,
+    pub rel_path: String,
+    pub author_kind: AuthorKind,
+    pub author_name: Option<String>,
+    pub started_at: i64,
+    pub ended_at: i64,
+    /// The revision before the turn began; `None` for a file's first turn.
+    pub parent_rev: Option<i64>,
+    pub last_rev: i64,
+    pub revisions: usize,
+    pub baseline: bool,
+    pub git_commit: Option<String>,
+    pub ai_assisted: bool,
+    pub changes: usize,
+    pub words_added: usize,
+    pub words_removed: usize,
+    /// Headings the turn's changes sit under, in document order.
+    pub sections: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum TimelineEntry {
+    Turn(TurnInfo),
+    Commit(CommitInfo),
+}
+
+/// A file's history, newest first.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Timeline {
+    pub entries: Vec<TimelineEntry>,
+    /// Where the read marker sits; `None` if the file has never been read.
+    pub read_rev: Option<i64>,
+    pub current_rev: i64,
+    pub revision_count: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
