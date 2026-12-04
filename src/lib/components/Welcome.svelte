@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { backend } from "../ipc";
-  import { avatarColor, dayLabel, initials, plural, shortcut, thisMachine } from "../format";
+  import { avatarColor, dayLabel, initials, plural, shortcut } from "../format";
   import type { RecentProject } from "../types";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
@@ -90,10 +90,7 @@
 
     <div class="hero" data-tauri-drag-region>
       <AppIcon size={88} />
-      <div class="title">
-        <h1>Margin</h1>
-        <p>Read, edit and review the specs you write with AI, one turn at a time.</p>
-      </div>
+      <h1>Margin</h1>
 
       <div class="actions">
         <button class="primary" onclick={openFolder} disabled={busy}>
@@ -112,11 +109,6 @@
         <p class="error" role="alert">{error}</p>
       {/if}
     </div>
-
-    <p class="promise">
-      Comments and history stay on {thisMachine(backend.platform)}. Your repository only ever gets
-      your markdown.
-    </p>
   </section>
 
   <section class="recents" aria-label="Recent projects">
@@ -199,11 +191,6 @@
     align-items: flex-start;
     gap: 20px;
   }
-  .title {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
   h1 {
     margin: 0;
     font-family: var(--font-serif);
@@ -211,13 +198,6 @@
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.1;
-  }
-  .title p {
-    margin: 0;
-    max-width: 340px;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--text-quiet);
   }
 
   .actions {
@@ -283,13 +263,6 @@
     color: var(--del-text);
     user-select: text;
     -webkit-user-select: text;
-  }
-  .promise {
-    margin: 0;
-    max-width: 360px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-2);
   }
 
   .recents {
