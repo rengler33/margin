@@ -23,30 +23,20 @@
   }
 
   const open = $derived(app.threads.filter((t) => t.status === "open").length);
-  // Review is driven from the timeline, so history is what shows there.
+  // A comparison is chosen and shown from the Changes tab.
   const tab = $derived(app.review ? "changes" : app.inspectorTab);
 </script>
 
 <aside class="inspector" aria-label="Threads and history">
   <div class="tabs">
     <div class="segmented" role="tablist">
-      <button
-        role="tab"
-        aria-selected={tab === "threads"}
-        disabled={app.review !== null}
-        onclick={() => app.showTab("threads")}
-      >
+      <button role="tab" aria-selected={tab === "threads"} onclick={() => app.showTab("threads")}>
         Threads{open ? ` · ${open}` : ""}
       </button>
       <button role="tab" aria-selected={tab === "changes"} onclick={() => app.showTab("changes")}>
         Changes
       </button>
-      <button
-        role="tab"
-        aria-selected={tab === "history"}
-        disabled={app.review !== null}
-        onclick={() => app.showTab("history")}
-      >
+      <button role="tab" aria-selected={tab === "history"} onclick={() => app.showTab("history")}>
         History
       </button>
     </div>
@@ -96,9 +86,6 @@
   .segmented button {
     flex: 1;
     padding: 0 8px;
-  }
-  .segmented button:disabled {
-    opacity: 0.5;
   }
   footer {
     flex-shrink: 0;

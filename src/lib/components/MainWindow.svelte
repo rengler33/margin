@@ -161,7 +161,6 @@
         break;
       case "show-history":
         // The file's checkpoints, in the panel.
-        if (app.review) break;
         if (!app.inspector) app.toggleInspector();
         app.showTab("history");
         break;
@@ -200,15 +199,10 @@
     f: "find",
   };
   function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape" && !event.defaultPrevented) {
-      if (app.review) {
-        app.endReview();
-        return;
-      }
-      if (app.asOf !== null) {
-        app.asOf = null;
-        return;
-      }
+    // Escape is Done.
+    if (event.key === "Escape" && !event.defaultPrevented && (app.review || app.asOf !== null)) {
+      app.done();
+      return;
     }
     if (!backend.mock) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -295,7 +289,7 @@
     {#if app.review}
       <ReviewToolbar {now} onMarkRead={markRead} onRestore={restore} />
     {:else}
-      <Toolbar onReview={review} />
+      <Toolbar onReview={review} onRestore={restoreCheckpoint} />
     {/if}
     <div class="body">
       <main>
@@ -310,7 +304,7 @@
         {#if app.review}
           <ReviewPane prepare={() => editor?.flush() ?? Promise.resolve()} onChanged={() => void editor?.reloadInfo()} />
         {:else if app.asOf !== null}
-          <VersionPane {now} onRestore={restoreCheckpoint} />
+          <VersionPane />
         {/if}
         {#if app.loadError}
           <div class="placeholder" role="alert">

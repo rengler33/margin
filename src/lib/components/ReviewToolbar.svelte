@@ -98,10 +98,10 @@
       </div>
     {/if}
     {#if sinceLastRead && app.doc?.unread}
-      <button class="plain" onclick={() => app.endReview()}>Done</button>
+      <button class="plain" onclick={() => app.done()}>Done</button>
       <button class="primary" onclick={onMarkRead}>Mark as read</button>
     {:else}
-      <button class="primary" onclick={() => app.endReview()}>Done</button>
+      <button class="primary" onclick={() => app.done()}>Done</button>
     {/if}
   </div>
 </header>

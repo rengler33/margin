@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
+import { forceParsing } from "@codemirror/language";
 
 import type { FileDiff, Hunk } from "../types";
 import { redlineState, showHunk, type HunkActions } from "./views";
@@ -32,6 +33,8 @@ function redline(oldText: string, newText: string, hunks: Hunk[]) {
   };
   const built = redlineState({ hunks } as FileDiff, oldText, newText, actions, () => {});
   view = new EditorView({ state: built.state, parent: document.body });
+  // The editor finishes parsing in the background; don't read it half done.
+  forceParsing(view, view.state.doc.length, 5000);
   return { view, actions, redline: built.redline };
 }
 
