@@ -42,6 +42,10 @@ Decisions made while building M2 and M3.
 - **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.
 - **Images load from inside the project only.** They go through Tauri's asset protocol, scoped to the project folder when it is opened. Remote images are not fetched; they stay as text.
 
+### Welcome
+
+- **No tagline and no privacy note on the Welcome window.** The mockup has both ("Read, edit and review…" under the name, "Comments and history stay on this Mac…" at the foot); the owner asked for them to go. The same promise still appears in the sidebar footer and the history panel.
+
 ### Starting up
 
 - **Font lists are short and per platform.** On Linux, WebKit asks fontconfig about every family named in a `font-family` list, for every size and weight in use, whether or not the font is installed; on a desktop with ~500 fonts each lookup measured about 10 ms. The interface list began with four Mac and Windows names, which cost roughly half a second before the first paint. The default lists now name only what exists everywhere (`system-ui, sans-serif`), and the Mac and Windows fonts are added under `data-platform`.
