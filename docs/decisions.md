@@ -42,9 +42,13 @@ Decisions made while building M2 and M3.
 - **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.
 - **Images load from inside the project only.** They go through Tauri's asset protocol, scoped to the project folder when it is opened. Remote images are not fetched; they stay as text.
 
-### Welcome
+### Less explaining
 
-- **No tagline and no privacy note on the Welcome window.** The mockup has both ("Read, edit and review…" under the name, "Comments and history stay on this Mac…" at the foot); the owner asked for them to go. The same promise still appears in the sidebar footer and the history panel.
+The owner asked for explanatory text to go, in several places where the mockups have it:
+
+- **Welcome:** no tagline under the name, no "Comments and history stay on this Mac…" note at the foot.
+- **Sidebar footer:** the branch only. The uncommitted count and "History saved on this Mac · N revisions" are gone; the revision count still shows in the history panel, and each file still carries its `M`.
+- **Threads panel:** an empty panel says "No open threads" and nothing more, and there is no "Select text and press ⌥⌘M to comment" line at the foot. The shortcut is in the Document menu.
 
 ### Starting up
 
