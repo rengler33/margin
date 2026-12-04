@@ -200,6 +200,84 @@ impl GitRepo {
     }
 }
 
+/// A commit that changed a file, for the history timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCommit {
+    pub id: String,
+    pub author: String,
+    /// Commit time, in milliseconds since the Unix epoch.
+    pub at: i64,
+    /// First line of the commit message.
+    pub summary: String,
+    pub ai_assisted: bool,
+}
+
+impl GitRepo {
+    /// The newest commits reachable from HEAD that changed `rel`, newest
+    /// first. Looks back a bounded distance, so very old history is omitted.
+    pub fn file_commits(&self, rel: &str, limit: usize) -> Vec<FileCommit> {
+        use gix::revision::walk::Sorting;
+        use gix::traverse::commit::simple::CommitTimeOrder;
+
+        let mut out = Vec::new();
+        let Some(head) = self.head_id() else {
+            return out;
+        };
+        let Ok(walk) = self
+            .repo
+            .rev_walk([head])
+            .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
+            .all()
+        else {
+            return out;
+        };
+        for info in walk.take(MAX_WALK) {
+            if out.len() >= limit {
+                break;
+            }
+            let Ok(info) = info else { break };
+            let Ok(commit) = info.object() else { break };
+            let here = self.blob_in(&commit, rel);
+            let mut parents = commit.parent_ids().peekable();
+            let changed = if parents.peek().is_none() {
+                here.is_some()
+            } else {
+                parents.all(|p| {
+                    p.object()
+                        .ok()
+                        .and_then(|o| o.try_into_commit().ok())
+                        .map(|parent| self.blob_in(&parent, rel) != here)
+                        .unwrap_or(false)
+                })
+            };
+            if !changed {
+                continue;
+            }
+            let message = commit.message_raw_sloppy().to_str_lossy();
+            out.push(FileCommit {
+                id: info.id.to_hex().to_string(),
+                author: commit
+                    .author()
+                    .map(|a| a.name.to_str_lossy().into_owned())
+                    .unwrap_or_default(),
+                at: commit.time().map(|t| t.seconds * 1000).unwrap_or(0),
+                summary: message.lines().next().unwrap_or("").trim().to_string(),
+                ai_assisted: has_claude_trailer(&message),
+            });
+        }
+        out
+    }
+
+    /// The content `rel` had at `commit`, if it existed there as UTF-8 text.
+    pub fn content_at(&self, commit: &str, rel: &str) -> Option<String> {
+        let id = ObjectId::from_hex(commit.as_bytes()).ok()?;
+        let commit = self.repo.find_object(id).ok()?.try_into_commit().ok()?;
+        let blob = self.blob_in(&commit, rel)?;
+        let object = self.repo.find_object(blob).ok()?;
+        String::from_utf8(object.data.clone()).ok()
+    }
+}
+
 /// `Co-Authored-By: Claude …` in a commit message, case-insensitively.
 pub fn has_claude_trailer(message: &str) -> bool {
     message.lines().any(|line| {

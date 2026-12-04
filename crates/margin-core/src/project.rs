@@ -123,7 +123,7 @@ impl Project {
         self.single.as_deref()
     }
 
-    fn lock(&self) -> MutexGuard<'_, Store> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Store> {
         // A poisoned lock means a panic mid-operation; SQLite transactions
         // have already rolled back, so the store itself is still consistent.
         self.store.lock().unwrap_or_else(|e| e.into_inner())
@@ -146,7 +146,7 @@ impl Project {
         abs.strip_prefix(&self.root).ok().map(fsutil::to_slash)
     }
 
-    fn abs_path(&self, rel: &str) -> PathBuf {
+    pub(crate) fn abs_path(&self, rel: &str) -> PathBuf {
         self.root.join(rel)
     }
 
@@ -493,7 +493,7 @@ impl Project {
 
     // ── Reading and saving ──────────────────────────────────────────────────
 
-    fn owned_file(&self, store: &Store, file_id: i64) -> Result<FileRow> {
+    pub(crate) fn owned_file(&self, store: &Store, file_id: i64) -> Result<FileRow> {
         let row = store.file(file_id)?;
         if row.project_id != self.id {
             return Err(Error::UnknownFile(file_id));
@@ -507,7 +507,7 @@ impl Project {
         self.read_file_locked(&store, file_id)
     }
 
-    fn read_file_locked(&self, store: &Store, file_id: i64) -> Result<FileDoc> {
+    pub(crate) fn read_file_locked(&self, store: &Store, file_id: i64) -> Result<FileDoc> {
         let row = self.owned_file(store, file_id)?;
         let abs = self.abs_path(&row.rel_path);
         let content = fsutil::read_utf8(&abs)?;
@@ -537,15 +537,14 @@ impl Project {
     ) -> Result<Option<UnreadInfo>> {
         let mark = store.read_mark(row.id)?;
         let (since_rev, since_at, old) = match mark {
-            Some((rev_id, _)) => {
-                let rev = store.revision(rev_id)?;
-                if Some(&rev.blob_hash) == row.current_blob.as_ref() {
+            Some(mark) => {
+                if Some(&mark.blob_hash) == row.current_blob.as_ref() {
                     return Ok(None);
                 }
                 (
-                    Some(rev_id),
-                    Some(rev.created_at),
-                    store.blob_text(&rev.blob_hash)?,
+                    Some(mark.rev_id),
+                    Some(store.revision(mark.rev_id)?.created_at),
+                    store.blob_text(&mark.blob_hash)?,
                 )
             }
             // Never read: the whole file is new to the reader.
@@ -591,7 +590,17 @@ impl Project {
     /// returned so the caller can merge and retry.
     pub fn save_file(&self, file_id: i64, content: &str, base_hash: &str) -> Result<SaveOutcome> {
         let store = self.lock();
-        let row = self.owned_file(&store, file_id)?;
+        self.save_locked(&store, file_id, content, base_hash)
+    }
+
+    pub(crate) fn save_locked(
+        &self,
+        store: &Store,
+        file_id: i64,
+        content: &str,
+        base_hash: &str,
+    ) -> Result<SaveOutcome> {
+        let row = self.owned_file(store, file_id)?;
         let abs = self.abs_path(&row.rel_path);
         let new_hash = blob::hash(content.as_bytes());
 
@@ -603,7 +612,7 @@ impl Project {
         if let Some(disk) = &disk_hash {
             if disk != base_hash && *disk != new_hash {
                 return Ok(SaveOutcome::Conflict {
-                    disk: self.read_file_locked(&store, file_id)?,
+                    disk: self.read_file_locked(store, file_id)?,
                 });
             }
         }
@@ -611,7 +620,7 @@ impl Project {
         // Anything on disk the store hasn't recorded yet belongs to someone
         // else; record it before our revision so it isn't credited to "You".
         if disk_hash.is_some() && disk_hash != row.current_blob {
-            self.reconcile_locked(&store, &HashSet::from([row.rel_path.clone()]), false)?;
+            self.reconcile_locked(store, &HashSet::from([row.rel_path.clone()]), false)?;
         }
         if disk_hash.as_deref() != Some(new_hash.as_str()) {
             fsutil::write_atomic(&abs, content.as_bytes(), &self.scratch)?;
@@ -623,7 +632,7 @@ impl Project {
         } else {
             let git = GitRepo::discover(&self.root);
             let head = git.as_ref().and_then(|g| g.head_hex());
-            let was_read = self.is_read(&store, &row)?;
+            let was_read = self.is_read(store, &row)?;
             let revision = store.record_revision(NewRevision {
                 file_id,
                 content: content.as_bytes(),
@@ -660,11 +669,10 @@ impl Project {
         })
     }
 
-    fn is_read(&self, store: &Store, row: &FileRow) -> Result<bool> {
-        Ok(match store.read_mark(row.id)? {
-            Some((rev_id, _)) => Some(store.revision(rev_id)?.blob_hash) == row.current_blob,
-            None => false,
-        })
+    pub(crate) fn is_read(&self, store: &Store, row: &FileRow) -> Result<bool> {
+        Ok(store
+            .read_mark(row.id)?
+            .is_some_and(|mark| Some(mark.blob_hash) == row.current_blob))
     }
 
     /// Move the read marker to the file's current revision.
@@ -678,7 +686,7 @@ impl Project {
     }
 
     /// Revisions of a file, newest first.
-    pub fn history(&self, file_id: i64) -> Result<Vec<RevisionInfo>> {
+    pub fn revisions(&self, file_id: i64) -> Result<Vec<RevisionInfo>> {
         let store = self.lock();
         self.owned_file(&store, file_id)?;
         store.revisions(file_id, None)

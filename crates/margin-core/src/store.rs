@@ -117,6 +117,12 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // 2 — "Keep" on a single change moves the reader's baseline to content
+    // that no revision ever had (the last-read version plus the kept change),
+    // so the marker can carry its own content.
+    r#"
+    ALTER TABLE read_marks ADD COLUMN blob_hash TEXT REFERENCES blobs(hash);
+    "#,
 ];
 
 #[derive(Debug, Clone)]
@@ -154,6 +160,23 @@ pub struct FileListing {
     /// Blob the read marker points at; `None` if the file has never been read.
     pub read_blob: Option<String>,
     pub open_threads: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReadMark {
+    pub rev_id: i64,
+    pub updated_at: i64,
+    /// Hash of the content the reader has seen.
+    pub blob_hash: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnRow {
+    pub id: i64,
+    pub author_kind: AuthorKind,
+    pub author_name: Option<String>,
+    pub started_at: i64,
+    pub ended_at: i64,
 }
 
 pub struct NewRevision<'a> {
@@ -337,7 +360,8 @@ impl Store {
                 s.conn.execute(&sql, [id])?;
             }
             s.conn.execute(
-                "DELETE FROM blobs WHERE hash NOT IN (SELECT blob_hash FROM revisions)",
+                "DELETE FROM blobs WHERE hash NOT IN (SELECT blob_hash FROM revisions)
+                   AND hash NOT IN (SELECT blob_hash FROM read_marks WHERE blob_hash IS NOT NULL)",
                 [],
             )?;
             Ok(())
@@ -348,8 +372,8 @@ impl Store {
     pub fn project_counts(&self, id: &str) -> Result<(i64, i64)> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*),
-                    COALESCE(SUM(CASE WHEN rr.blob_hash IS NULL
-                                        OR rr.blob_hash <> f.current_blob
+                    COALESCE(SUM(CASE WHEN COALESCE(rm.blob_hash, rr.blob_hash) IS NULL
+                                        OR COALESCE(rm.blob_hash, rr.blob_hash) <> f.current_blob
                                       THEN 1 ELSE 0 END), 0)
              FROM files f
              LEFT JOIN read_marks rm ON rm.file_id = f.id
@@ -469,7 +493,8 @@ impl Store {
 
     pub fn file_listings(&self, project_id: &str) -> Result<Vec<FileListing>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, r.author_kind, r.author_name, r.created_at, rr.blob_hash,
+            "SELECT {}, r.author_kind, r.author_name, r.created_at,
+                    COALESCE(rm.blob_hash, rr.blob_hash),
                     (SELECT COUNT(*) FROM threads t
                       WHERE t.file_id = f.id AND t.status = 'open')
              FROM files f
@@ -648,6 +673,49 @@ impl Store {
         })
     }
 
+    pub fn turn(&self, id: i64) -> Result<TurnRow> {
+        Ok(self.conn.query_row(
+            "SELECT id, author_kind, author_name, started_at, ended_at FROM turns WHERE id = ?1",
+            [id],
+            |r| {
+                Ok(TurnRow {
+                    id: r.get(0)?,
+                    author_kind: AuthorKind::parse(&r.get::<_, String>(1)?),
+                    author_name: r.get(2)?,
+                    started_at: r.get(3)?,
+                    ended_at: r.get(4)?,
+                })
+            },
+        )?)
+    }
+
+    /// The newest revisions across a whole project, newest first.
+    pub fn project_revisions(&self, project_id: &str, limit: usize) -> Result<Vec<RevisionInfo>> {
+        let cols = Self::REV_COLS
+            .split(", ")
+            .map(|c| format!("r.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {cols} FROM revisions r JOIN files f ON f.id = r.file_id
+             WHERE f.project_id = ?1 ORDER BY r.id DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![project_id, limit as i64], |r| {
+            Self::revision_from(r).map(|(rev, _)| rev)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every file of a project, deleted ones included, for showing history.
+    pub fn all_files(&self, project_id: &str) -> Result<Vec<FileRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM files f WHERE f.project_id = ?1",
+            Self::FILE_COLS
+        ))?;
+        let rows = stmt.query_map([project_id], Self::file_from)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     fn is_baseline_turn(&self, turn_id: i64) -> Result<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM revisions WHERE turn_id = ?1 AND baseline = 1)",
@@ -658,22 +726,46 @@ impl Store {
 
     // ── Read markers ────────────────────────────────────────────────────────
 
-    pub fn read_mark(&self, file_id: i64) -> Result<Option<(i64, i64)>> {
+    /// The read marker: the revision it sits at, when it was set, and the
+    /// content the reader has seen (which differs from that revision's own
+    /// content once individual changes have been kept).
+    pub fn read_mark(&self, file_id: i64) -> Result<Option<ReadMark>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT rev_id, updated_at FROM read_marks WHERE file_id = ?1",
+                "SELECT rm.rev_id, rm.updated_at, COALESCE(rm.blob_hash, r.blob_hash)
+                 FROM read_marks rm JOIN revisions r ON r.id = rm.rev_id
+                 WHERE rm.file_id = ?1",
                 [file_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| {
+                    Ok(ReadMark {
+                        rev_id: r.get(0)?,
+                        updated_at: r.get(1)?,
+                        blob_hash: r.get(2)?,
+                    })
+                },
             )
             .optional()?)
     }
 
+    /// Move the read marker to a revision.
     pub fn set_read_mark(&self, file_id: i64, rev_id: i64, at: i64) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO read_marks (file_id, rev_id, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(file_id) DO UPDATE SET rev_id = ?2, updated_at = ?3",
+            "INSERT INTO read_marks (file_id, rev_id, updated_at, blob_hash)
+             VALUES (?1, ?2, ?3, NULL)
+             ON CONFLICT(file_id) DO UPDATE SET rev_id = ?2, updated_at = ?3, blob_hash = NULL",
             params![file_id, rev_id, at],
+        )?;
+        Ok(())
+    }
+
+    /// Record that the reader has seen `content`, without moving the marker
+    /// to a different revision. Requires an existing marker.
+    pub fn set_read_content(&self, file_id: i64, content: &[u8], at: i64) -> Result<()> {
+        let hash = self.put_blob(content)?;
+        self.conn.execute(
+            "UPDATE read_marks SET blob_hash = ?2, updated_at = ?3 WHERE file_id = ?1",
+            params![file_id, hash, at],
         )?;
         Ok(())
     }

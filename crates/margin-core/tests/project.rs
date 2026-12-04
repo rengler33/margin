@@ -1,127 +1,12 @@
 //! End-to-end tests of the engine against real folders and real git repos.
 
+mod common;
+
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use common::*;
 use margin_core::watch::{Batch, ProjectWatcher, Targets};
-use margin_core::{
-    AuthorKind, Engine, FileChangeKind, GitStatus, Project, ProjectKind, SaveOutcome,
-};
-use tempfile::TempDir;
-
-struct Fixture {
-    _data: TempDir,
-    _work: TempDir,
-    engine: Engine,
-    root: PathBuf,
-}
-
-impl Fixture {
-    fn new() -> Fixture {
-        let data = TempDir::new().unwrap();
-        let work = TempDir::new().unwrap();
-        // Canonical, so paths compare equal on platforms where the temp
-        // directory is reached through a symlink (macOS).
-        let root = work.path().canonicalize().unwrap().join("atlas");
-        fs::create_dir(&root).unwrap();
-        Fixture {
-            engine: Engine::open(data.path()).unwrap(),
-            _data: data,
-            _work: work,
-            root,
-        }
-    }
-
-    fn write(&self, rel: &str, content: &str) {
-        write(&self.root, rel, content);
-    }
-
-    fn read(&self, rel: &str) -> String {
-        fs::read_to_string(self.root.join(rel)).unwrap()
-    }
-
-    fn open(&self) -> Project {
-        self.engine.open_project(&self.root).unwrap()
-    }
-
-    fn git(&self, args: &[&str]) {
-        git(&self.root, args);
-    }
-
-    fn init_git(&self) {
-        self.git(&["init", "-q", "-b", "main"]);
-    }
-
-    fn commit_all(&self, message: &str) {
-        self.git(&["add", "-A"]);
-        self.git(&["commit", "-q", "-m", message]);
-    }
-}
-
-fn write(root: &Path, rel: &str, content: &str) {
-    let path = root.join(rel);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, content).unwrap();
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        // Isolate from the developer's own git configuration.
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "Sam Rivera")
-        .env("GIT_AUTHOR_EMAIL", "sam@example.com")
-        .env("GIT_COMMITTER_NAME", "Sam Rivera")
-        .env("GIT_COMMITTER_EMAIL", "sam@example.com")
-        .output()
-        .expect("git must be installed to run these tests");
-    assert!(
-        out.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-/// Every path under `root`, for asserting Margin left nothing behind.
-fn tree(root: &Path) -> Vec<String> {
-    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.file_name().unwrap() == ".git" {
-                continue;
-            }
-            out.push(path.strip_prefix(root).unwrap().display().to_string());
-            if path.is_dir() {
-                walk(&path, root, out);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(root, root, &mut out);
-    out.sort();
-    out
-}
-
-fn file_id(project: &Project, rel: &str) -> i64 {
-    project
-        .state()
-        .unwrap()
-        .files
-        .iter()
-        .find(|f| f.rel_path == rel)
-        .unwrap_or_else(|| panic!("{rel} not listed"))
-        .id
-}
-
-fn saved(outcome: SaveOutcome) -> String {
-    match outcome {
-        SaveOutcome::Saved { hash, .. } => hash,
-        SaveOutcome::Conflict { .. } => panic!("unexpected conflict"),
-    }
-}
+use margin_core::{AuthorKind, FileChangeKind, GitStatus, ProjectKind, SaveOutcome};
 
 #[test]
 fn first_open_baselines_everything_as_read() {
@@ -199,7 +84,7 @@ fn unexplained_disk_changes_are_external_and_unread() {
         .reconcile(&[fx.root.join("spec.md")])
         .unwrap()
         .is_empty());
-    assert_eq!(project.history(id).unwrap().len(), 2);
+    assert_eq!(project.revisions(id).unwrap().len(), 2);
 }
 
 #[test]
@@ -248,7 +133,7 @@ fn saving_is_yours_byte_exact_and_leaves_no_trace() {
         .is_empty());
     // Saving the same content again is a no-op.
     saved(project.save_file(id, edited, &hash).unwrap());
-    assert_eq!(project.history(id).unwrap().len(), 2);
+    assert_eq!(project.revisions(id).unwrap().len(), 2);
 }
 
 #[test]
@@ -277,7 +162,7 @@ fn saving_over_an_unseen_change_is_a_conflict() {
     saved(project.save_file(id, "theirs\nmine\n", &disk.hash).unwrap());
     assert_eq!(fx.read("spec.md"), "theirs\nmine\n");
     let kinds: Vec<_> = project
-        .history(id)
+        .revisions(id)
         .unwrap()
         .iter()
         .map(|r| r.author_kind)
@@ -366,7 +251,7 @@ fn history_follows_renames_deletes_and_returns() {
     assert_eq!(changes[0].file_id, id);
     assert!(matches!(changes[0].kind, FileChangeKind::Renamed { .. }));
     assert!(changes[0].revision.is_some());
-    assert_eq!(project.history(id).unwrap().len(), 2);
+    assert_eq!(project.revisions(id).unwrap().len(), 2);
 
     // Deleted, then back at the same path: same file, same history.
     fs::remove_file(fx.root.join("specs/limits.md")).unwrap();
@@ -378,7 +263,7 @@ fn history_follows_renames_deletes_and_returns() {
     let changes = project.reconcile(&[]).unwrap();
     assert_eq!(changes[0].kind, FileChangeKind::Created);
     assert_eq!(changes[0].file_id, id);
-    assert_eq!(project.history(id).unwrap().len(), 3);
+    assert_eq!(project.revisions(id).unwrap().len(), 3);
 }
 
 #[test]
@@ -492,7 +377,7 @@ fn committing_your_own_edit_is_not_a_git_change() {
         changes[0].revision.as_ref().unwrap().author_kind,
         AuthorKind::External
     );
-    assert_eq!(project.history(id).unwrap().len(), 3);
+    assert_eq!(project.revisions(id).unwrap().len(), 3);
 }
 
 #[test]
@@ -515,7 +400,11 @@ fn a_moved_project_is_recognised_by_its_git_identity() {
     let reopened = fx.engine.open_project(&moved).unwrap();
     assert_eq!(reopened.id(), project_id);
     assert_eq!(reopened.name(), "atlas-renamed");
-    assert_eq!(reopened.history(id).unwrap().len(), 2, "history came along");
+    assert_eq!(
+        reopened.revisions(id).unwrap().len(),
+        2,
+        "history came along"
+    );
     let recent = fx.engine.recent_projects().unwrap();
     assert_eq!(recent.len(), 1);
     assert!(!recent[0].missing);
@@ -552,7 +441,7 @@ fn relink_and_forget() {
 
     let relinked = fx.engine.relink_project(&project_id, &moved).unwrap();
     assert_eq!(relinked.id(), project_id);
-    assert_eq!(relinked.history(id).unwrap().len(), 1);
+    assert_eq!(relinked.revisions(id).unwrap().len(), 1);
 
     fx.engine.forget_project(&project_id).unwrap();
     assert!(fx.engine.recent_projects().unwrap().is_empty());

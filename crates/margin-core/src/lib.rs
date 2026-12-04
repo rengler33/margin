@@ -18,6 +18,7 @@ pub mod engine;
 pub mod error;
 pub mod fsutil;
 pub mod git;
+pub mod history;
 pub mod model;
 pub mod project;
 pub mod scan;
@@ -26,6 +27,7 @@ pub mod watch;
 
 pub use engine::Engine;
 pub use error::{Error, Result};
+pub use history::HunkRef;
 pub use model::*;
 pub use project::Project;
 
