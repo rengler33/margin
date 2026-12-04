@@ -128,7 +128,7 @@ const FILES: Array<{
   { path: "plans/migration-tasks.md", content: "# Migration tasks\n\n- [ ] Backfill token families\n" },
   { path: "docs/architecture.md", content: "# Architecture\n" },
   { path: "docs/glossary.md", content: "# Glossary\n" },
-  { path: "README.md", content: "# atlas-api\n\nThe Atlas API service.\n" },
+  { path: "README.md", content: "# example-api\n\nThe Example API service.\n" },
   { path: "CLAUDE.md", content: "# Notes for Claude\n\nRun `make test` before committing.\n" },
 ];
 
@@ -426,9 +426,9 @@ export function mockBackend(): Backend {
 
   const state = (): ProjectState => ({
     id: "mock",
-    name: "atlas-api",
-    path: "/Users/you/code/atlas-api",
-    displayPath: "~/code/atlas-api",
+    name: "example-api",
+    path: "/Users/you/code/example-api",
+    displayPath: "~/code/example-api",
     kind: "folder",
     files: [...files.values()]
       .map((f) => ({ ...f.entry, unread: isUnread(f), openThreads: openThreads(f.entry.id) }))
@@ -476,7 +476,7 @@ export function mockBackend(): Backend {
   };
 
   const recents: RecentProject[] = [
-    { id: "mock", name: "atlas-api", path: "/Users/you/code/atlas-api", displayPath: "~/code/atlas-api", kind: "folder", markdownFiles: 14, unread: 2, lastOpenedAt: Date.now(), missing: false },
+    { id: "mock", name: "example-api", path: "/Users/you/code/example-api", displayPath: "~/code/example-api", kind: "folder", markdownFiles: 14, unread: 2, lastOpenedAt: Date.now(), missing: false },
     { id: "b", name: "billing-service", path: "/Users/you/code/billing-service", displayPath: "~/code/billing-service", kind: "folder", markdownFiles: 6, unread: 0, lastOpenedAt: Date.now() - 86_400_000, missing: false },
     { id: "d", name: "docs-site", path: "/Users/you/code/docs-site", displayPath: "~/code/docs-site", kind: "folder", markdownFiles: 38, unread: 0, lastOpenedAt: Date.now() - 5 * 86_400_000, missing: false },
     { id: "o", name: "old-prototype", path: "/Users/you/code/old-prototype", displayPath: "~/code/old-prototype", kind: "folder", markdownFiles: 3, unread: 0, lastOpenedAt: Date.now() - 52 * 86_400_000, missing: true },
