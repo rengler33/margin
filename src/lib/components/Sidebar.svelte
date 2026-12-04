@@ -64,16 +64,21 @@
     class:selected={file.id === app.selectedId}
     class:unread={file.unread}
     style:padding-left="{indent}px"
+    style:--indent="{indent}px"
     aria-current={file.id === app.selectedId ? "page" : undefined}
     title={file.relPath}
     onclick={() => onSelect(file.id)}
   >
+    <!-- In the gutter to the left of the name, where source control marks a
+         file in an editor's tree; it takes no room, so names stay aligned. -->
+    {#if git && file.gitStatus}
+      <span class="git {file.gitStatus}" title={gitTitle(file)} aria-label={gitTitle(file)}>
+        {file.gitStatus === "untracked" ? "U" : "M"}
+      </span>
+    {/if}
     {#if icon}<span class="glyph"><Icon name="file" stroke={1.4} /></span>{/if}
     <span class="label">{label}</span>
     {@render signals(file)}
-    {#if git && file.gitStatus}
-      <span class="git" title={gitTitle(file)} aria-label={gitTitle(file)}>M</span>
-    {/if}
   </button>
 {/snippet}
 
@@ -160,7 +165,7 @@
     <nav aria-label="Markdown files">
       {#if filtered}
         {#each filtered as file (file.id)}
-          {@render fileRow(file, 8, true, file.relPath, true)}
+          {@render fileRow(file, 18, true, file.relPath, true)}
         {:else}
           <p class="none">No files match “{app.filter.trim()}”</p>
         {/each}
@@ -414,16 +419,25 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
-  .git,
   .tally {
     flex-shrink: 0;
     font-size: 11px;
     color: var(--text-2);
   }
+  .row.file {
+    position: relative;
+  }
   .git {
+    position: absolute;
+    left: max(3px, calc(var(--indent) - 17px));
     width: 12px;
     text-align: center;
-    font-weight: 500;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--git-modified);
+  }
+  .git.untracked {
+    color: var(--git-untracked);
   }
   .none {
     margin: 0;
