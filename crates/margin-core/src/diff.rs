@@ -188,6 +188,41 @@ pub fn revert_hunk(old: &[&str], new: &[&str], hunk: &LineHunk) -> String {
     splice(new, hunk.new_range(), &old[hunk.old_range()])
 }
 
+/// What a line inside the frontmatter block is said to be in.
+pub const FRONTMATTER: &str = "frontmatter";
+
+/// Longer than this and it isn't frontmatter, whatever it opens with.
+const FRONTMATTER_LIMIT: usize = 64 * 1024;
+
+/// How many of `lines` are YAML frontmatter, fences included; 0 if there is
+/// none. It counts when the very first line is `---`, a later line is `---`
+/// too, and the line after the opening one isn't blank, so a document that
+/// merely starts with a horizontal rule is left alone.
+///
+/// The editor applies the same rule (`src/lib/markdown/frontmatter.ts`);
+/// change them together.
+pub fn frontmatter_lines(lines: &[&str]) -> usize {
+    let line = |i: usize| without_terminator(lines[i]);
+    if lines.len() < 2 || line(0) != "---" {
+        return 0;
+    }
+    if line(1) != "---" && line(1).trim().is_empty() {
+        return 0;
+    }
+    let mut bytes = lines[0].len();
+    for i in 1..lines.len() {
+        // The fence has to end within the limit, as it does for the editor.
+        if bytes + line(i).len() > FRONTMATTER_LIMIT {
+            return 0;
+        }
+        if line(i) == "---" {
+            return i + 1;
+        }
+        bytes += lines[i].len();
+    }
+    0
+}
+
 /// The heading each line sits under: `sections(lines)[i]` is the text of the
 /// nearest ATX heading at or above line `i`, if any. Fenced code is skipped so
 /// a `# comment` in a shell snippet isn't taken for a heading.
@@ -195,7 +230,10 @@ pub fn sections(lines: &[&str]) -> Vec<Option<String>> {
     let mut out = Vec::with_capacity(lines.len());
     let mut current: Option<String> = None;
     let mut fence: Option<(char, usize)> = None;
-    for line in lines {
+    // Frontmatter is YAML, where `#` starts a comment, not a heading.
+    let frontmatter = frontmatter_lines(lines);
+    out.resize(frontmatter, Some(FRONTMATTER.to_string()));
+    for line in &lines[frontmatter..] {
         let trimmed = without_terminator(line).trim_start();
         let fence_run = |ch: char| trimmed.chars().take_while(|c| *c == ch).count();
         let run = fence_run('`').max(fence_run('~'));
@@ -426,6 +464,38 @@ mod tests {
         assert_eq!(at("# not"), Some("Goals"));
         assert_eq!(at("more"), Some("Goals"));
         assert_eq!(at("### Deep"), Some("Deep"));
+    }
+
+    #[test]
+    fn frontmatter_is_found_only_when_it_is_closed() {
+        let count = |text: &str| frontmatter_lines(&lines(text));
+        assert_eq!(count("---\nname: x\n---\n# T\n"), 3);
+        assert_eq!(count("---\n---\n# T\n"), 2);
+        assert_eq!(count("---\na: 1\n---"), 3);
+        assert_eq!(count("---\r\na: 1\r\n---\r\n# T\r\n"), 3);
+        assert_eq!(count("---\na: 1\n\nb: 2\n---\n"), 5);
+        // No frontmatter, unclosed, or only a document that opens with a rule.
+        assert_eq!(count("# T\n\ntext\n"), 0);
+        assert_eq!(count("---\nname: x\n\n# T\n"), 0);
+        assert_eq!(count("---\n\n# T\n\ntext\n\n---\n"), 0);
+        assert_eq!(count("\n---\na: 1\n---\n"), 0);
+        assert_eq!(count("----\na: 1\n----\n"), 0);
+        assert_eq!(count("--- \na: 1\n---\n"), 0);
+        assert_eq!(count("---"), 0);
+        assert_eq!(count(&format!("---\n{}---\n", "a: 1\n".repeat(20_000))), 0);
+    }
+
+    #[test]
+    fn sections_do_not_read_frontmatter_as_markdown() {
+        let text = "---\nname: x\n# a YAML comment\n---\nintro\n# Title\ntext\n";
+        let lines = lines(text);
+        let s = sections(&lines);
+        let at =
+            |needle: &str| s[lines.iter().position(|l| l.starts_with(needle)).unwrap()].as_deref();
+        assert_eq!(at("name"), Some(FRONTMATTER));
+        assert_eq!(at("# a YAML"), Some(FRONTMATTER));
+        assert_eq!(at("intro"), None);
+        assert_eq!(at("text"), Some("Title"));
     }
 
     #[test]

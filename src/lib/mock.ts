@@ -7,6 +7,8 @@
  * writing to disk.
  */
 
+import { frontmatterLines } from "./markdown/frontmatter";
+import { sectionAt } from "./markdown/sections";
 import type { Backend, Unlisten } from "./ipc";
 import { diffItems, tokens } from "./review/linediff";
 import { splitLines } from "./review/redline";
@@ -162,13 +164,8 @@ function lineHunks(oldText: string, newText: string): HunkRef[] {
   return hunks;
 }
 
-function sectionAt(lines: string[], index: number): string | null {
-  for (let i = Math.min(index, lines.length - 1); i >= 0; i--) {
-    const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(lines[i]);
-    if (heading) return heading[1];
-  }
-  return null;
-}
+const sectionOf = (lines: string[], index: number): string | null =>
+  sectionAt((i) => lines[i], Math.min(index, lines.length - 1), frontmatterLines(lines.join("\n")));
 
 function describe(oldText: string, newText: string) {
   const oldLines = splitLines(oldText);
@@ -182,7 +179,7 @@ function describe(oldText: string, newText: string) {
       ...ref,
       wordsAdded: runs.reduce((n, r) => n + r.toB - r.fromB, 0),
       wordsRemoved: runs.reduce((n, r) => n + r.toA - r.fromA, 0),
-      section: ref.newLines ? sectionAt(newLines, ref.newStart) : sectionAt(oldLines, ref.oldStart),
+      section: ref.newLines ? sectionOf(newLines, ref.newStart) : sectionOf(oldLines, ref.oldStart),
       oldText: oldLines.slice(ref.oldStart, ref.oldStart + ref.oldLines).join("\n"),
       newText: newLines.slice(ref.newStart, ref.newStart + ref.newLines).join("\n"),
     };

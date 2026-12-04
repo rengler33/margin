@@ -167,6 +167,41 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
       enter(node: SyntaxNodeRef) {
         const { name, from, to } = node;
 
+        // ── Frontmatter ────────────────────────────────────────────────────
+        // Shown as a block of YAML, the way a fenced code block is. What is
+        // inside it is YAML, not markdown: nothing below applies to it.
+        if (name === "Frontmatter") {
+          const fences = node.node.getChildren("DashLine");
+          const open = fences[0];
+          const close = fences.length > 1 ? fences[fences.length - 1] : null;
+          if (!open || !close) return false;
+          // A fence's node takes in its line break; the block ends with the
+          // closing fence's line, not the one after.
+          const firstLine = doc.lineAt(open.from);
+          const lastLine = doc.lineAt(close.from);
+          eachLine(firstLine.from, lastLine.to, (lineFrom) => {
+            const line = lineInfo(lineFrom);
+            line.code = true;
+            line.classes.push("cm-md-code cm-md-frontmatter");
+            if (lineFrom === firstLine.from) line.classes.push("cm-md-code-first");
+            if (lineFrom === lastLine.from) line.classes.push("cm-md-code-last");
+          });
+          if (reveal.range(firstLine.from, lastLine.to)) {
+            style(firstLine.from, firstLine.to, syntaxMark);
+            style(lastLine.from, lastLine.to, syntaxMark);
+          } else {
+            addClass(firstLine.from, "cm-md-fence");
+            conceal(
+              firstLine.from,
+              firstLine.to,
+              Decoration.replace({ widget: new FenceWidget("frontmatter") }),
+            );
+            addClass(lastLine.from, "cm-md-fence");
+            conceal(lastLine.from, lastLine.to);
+          }
+          return false;
+        }
+
         // ── Headings ───────────────────────────────────────────────────────
         const atx = /^ATXHeading(\d)$/.exec(name);
         if (atx) {

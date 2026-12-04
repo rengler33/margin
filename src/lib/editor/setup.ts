@@ -26,6 +26,7 @@ import type { Mode } from "../types";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
+import { withFrontmatter } from "../markdown/frontmatter";
 import { imageResolver, linkHandler, livePreview, modeFacet } from "./preview";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
@@ -148,7 +149,9 @@ export interface EditorOptions {
  */
 export function documentExtensions(mode: Mode, fill = true): Extension {
   return [
-    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [Footnotes] }),
+    withFrontmatter(
+      markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [Footnotes] }),
+    ),
     syntaxHighlighting(highlight),
     EditorView.lineWrapping,
     EditorState.tabSize.of(4),
