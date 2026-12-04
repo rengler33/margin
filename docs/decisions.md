@@ -2,6 +2,10 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-03 — restore lives in History only
+
+- **A comparison has no "Restore this version".** With two versions on screen it wasn't clear which one the button meant. Restoring is done from the History tab, where one version is on screen and the button can only mean that one.
+
 ## 2026-12-03 — appearance: Glass
 
 The first look (warm off-white panels, Newsreader, a clay orange for unread and AI, a black pill button) read as the house style of the AI that drew it, not as a Mac app. The owner chose "Glass" from three directions in `design/proposals/appearance-directions.html`. Layout and behaviour are unchanged.
