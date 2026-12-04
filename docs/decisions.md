@@ -19,7 +19,9 @@ Decisions made while building M2 and M3.
 - **A file that returns to exactly what you last read is read again**, whoever put it back.
 - **Per-change authorship comes from a small blame**: replay the revisions between the two points, tracking which revision last wrote or removed each line. It only exists along Margin's own history; a comparison against a commit, or backwards in time, has no per-change author.
 - **Stale actions are refused.** Keep and Revert name the change by its coordinates; if the file has moved on and that change isn't there any more, nothing is written.
-- **Compare any two points by clicking, not dragging.** Click a turn to see what it changed; Shift-click another to stretch the comparison; or pick both ends from the toolbar. Dragging across the timeline (in the mockups) is not built.
+- **A comparison is picked by the changes it takes in.** The history panel lists changes, but a comparison is between two versions, and a version is the file as it stood *between* two changes. So nobody has to work out whether a clicked row is included: click the newest change wanted, then the oldest, and both are in. The first click alone shows that one change; a third starts again. Either end can also be picked from the toolbar.
+- **Its two ends are drawn as lines in the gaps**: "New" above the newest change taken in, "Old" below the oldest, which is where those two versions are. While a row is pointed at, dashed lines show where clicking it would move them; the comparison's own lines stay where they are meanwhile. Rows are not tinted.
+- **No "Now" or "Last read" rows.** Now is always the file just after the top change, so it said nothing; the last-read point shows as the Old line whenever the comparison starts from it. "First seen" is not a change and is never taken in; it is as far back as Old can go. A commit is itself a version, so Old sits just above its row.
 - **Full history is a view in the main window, not a second window.** Same content as the mockup; multi-window is post-v0 in the spec anyway.
 
 ### Threads
@@ -60,7 +62,7 @@ The owner asked for explanatory text to go, in several places where the mockups 
 - **No initials badges.** The coloured square with a project's first two letters (sidebar, project menu, recent projects on Welcome) and the "Y" disc beside your comments in a thread are gone; names stand on their own. Recent projects in the project menu take a folder or file glyph so they line up with the items below.
 - **Welcome:** no tagline under the name, no "Comments and history stay on this Mac…" note at the foot, and a recent project shows its path without "· N markdown files".
 - **Sidebar footer:** the branch only. The uncommitted count and "History saved on this Mac · N revisions" are gone; each file still carries its `M`.
-- **History panel:** one line per row: who, when, and the words added and removed. No "N revisions on this Mac" at the top, no instructions at the foot, and no second line saying what a turn did ("6 edits in …", "Changed outside Margin", "You finished reading here"); "Now" is just "Now". A commit keeps its message, and a turn that came from git shows the commit's id. Rows keep a tooltip saying what a click does. The full history view still has the revision count and the summaries.
+- **History panel:** one line per row: who, when, and the words added and removed. No "N revisions on this Mac" at the top, no instructions at the foot, and no second line saying what a turn did ("6 edits in …", "Changed outside Margin"). A commit keeps its message, and a turn that came from git shows the commit's id. Rows keep a tooltip saying what a click does. The full history view still has the revision count and the summaries.
 - **Threads panel:** an empty panel says "No open threads" and nothing more, and there is no "Select text and press ⌥⌘M to comment" line at the foot. The shortcut is in the Document menu.
 
 ### Starting up

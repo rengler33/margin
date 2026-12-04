@@ -186,7 +186,21 @@ try {
   await click(".tabs button", "History");
   await page.waitFor(`document.querySelectorAll(".timeline .row").length >= 4`, { what: "the timeline" });
   const who = await page.evaluate(`[...document.querySelectorAll(".timeline .row .who")].map((e) => e.textContent.trim())`);
-  check("the timeline lists every turn", who.join(",") === "Now,External,You,External,You,First seen,Commit", who.join(","));
+  check("the timeline lists every turn", who.join(",") === "External,You,External,You,First seen,Commit", who.join(","));
+
+  // One click on a change compares the file just before it with just after.
+  const ends = () =>
+    page.evaluate(
+      `[...document.querySelectorAll(".timeline .row")].map((row) => [...row.querySelectorAll(".end:not(.ghost) .tag")]` +
+        `.map((t) => t.textContent.trim()).join("+")).join(",")`,
+    );
+  await page.run(`document.querySelectorAll(".timeline .row")[1].click();`);
+  await page.waitFor(`document.querySelectorAll(".timeline .end:not(.ghost)").length === 2`, { what: "the comparison's two ends" });
+  check("a click on a change puts New above it and Old below", (await ends()) === ",New+Old,,,,", await ends());
+  // A second click stretches the comparison to take that change in too.
+  await page.run(`document.querySelectorAll(".timeline .row")[3].click();`);
+  await page.waitFor(`!document.querySelectorAll(".timeline .row")[1].querySelector(".end.below")`, { what: "the wider comparison" });
+  check("a second click moves Old below the other change", (await ends()) === ",New,,Old,,", await ends());
 } catch (error) {
   check("completed without error", false, error.message);
 }

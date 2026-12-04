@@ -146,7 +146,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 ### M2 — History
 - ✅ Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
 - ✅ Git detection and the External label; full history (as a view in the main window).
-- Not yet: dragging across the timeline to pick a range (click and Shift-click instead).
+- Not yet: dragging across the timeline to pick a range (click the newest change, then the oldest, instead).
 
 ### M3 — Threads
 - ✅ Comment popover, threads inspector, anchoring and orphaning, Copy as prompt.
