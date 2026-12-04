@@ -142,8 +142,9 @@
 <style>
   .popover {
     position: absolute;
-    top: calc(100% + 8px);
-    right: -36px;
+    /* Opens upward: its button sits at the foot of the panel. */
+    bottom: calc(100% + 8px);
+    left: -4px;
     z-index: 20;
     width: 300px;
     padding: 14px;
@@ -154,13 +155,13 @@
     border: 1px solid var(--border-strong);
     border-radius: 14px;
     box-shadow: var(--shadow-popover);
-    transform-origin: top right;
+    transform-origin: bottom left;
     animation: pop 180ms var(--ease-out);
   }
   @keyframes pop {
     from {
       opacity: 0;
-      transform: scale(0.96) translateY(-4px);
+      transform: scale(0.96) translateY(4px);
     }
   }
 

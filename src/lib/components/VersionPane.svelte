@@ -83,7 +83,6 @@
 
 <div class="version">
   <div class="asof">
-    <span class="when">As of {when}</span>
     <span class="grow"></span>
     <button class="plain" onclick={compare}>Compare with now</button>
     <div class="anchor">
@@ -150,12 +149,6 @@
     padding: 0 12px 0 20px;
     background: var(--bg-bar);
     border-bottom: 1px solid var(--border);
-  }
-  .when {
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .grow {
     flex: 1;

@@ -15,7 +15,7 @@
 
   let editor = $state<Editor>();
   let sidebar = $state<Sidebar>();
-  let toolbar = $state<Toolbar>();
+  let inspector = $state<InspectorPanel>();
   let projectMenu = $state(false);
   /** Something other than the live document is in the document area: a
    * comparison, or the file as it was at a checkpoint. */
@@ -145,7 +145,9 @@
         requestAnimationFrame(() => sidebar?.focusFilter());
         break;
       case "reading-settings":
-        toolbar?.openSettings();
+        // The control lives at the foot of the right-hand panel.
+        if (!app.inspector && !app.review) app.toggleInspector();
+        inspector?.openSettings();
         break;
       case "mark-read":
         void markRead();
@@ -293,7 +295,7 @@
     {#if app.review}
       <ReviewToolbar {now} onMarkRead={markRead} onRestore={restore} />
     {:else}
-      <Toolbar bind:this={toolbar} onReview={review} {now} />
+      <Toolbar onReview={review} />
     {/if}
     <div class="body">
       <main>
@@ -327,6 +329,7 @@
       </main>
       <div class="slot right" class:closed={!showTimeline} inert={!showTimeline}>
         <InspectorPanel
+          bind:this={inspector}
           {now}
           onShowThread={(id) => editor?.showThread(id)}
           onPrompt={(id) => editor?.promptFor(id) ?? null}

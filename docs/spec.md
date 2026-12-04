@@ -39,7 +39,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 
 - Three modes over one CodeMirror buffer, switchable instantly and losslessly:
   - **Read** — fully rendered, not editable.
-  - **Live** — rendered in place; markdown syntax appears only on the line or selection being edited.
+  - **Edit** (called Live in the mockups and in the code) — rendered in place; markdown syntax appears only on the line or selection being edited.
   - **Source** — raw markdown with line numbers.
 - **Reading settings (Aa):** reading font (serif / sans / mono, user choice), size, line width, line height. Mono font for source is separately configurable.
 - GitHub-flavored markdown: tables, task lists, fenced code with highlighting, footnotes. Mermaid is post-v0.
@@ -138,7 +138,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 
 ### M1 — Reader and editor
 - ✅ Welcome window, open folder, sidebar file list with git status.
-- ✅ Read / Live / Source modes, reading settings.
+- ✅ Read / Edit / Source modes, reading settings.
 - ✅ Snapshots and the unread marker.
 - ✅ Footnotes, images from inside the project, find in document.
 - ✅ Back and forward between documents.

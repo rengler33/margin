@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import Checkpoints from "./Checkpoints.svelte";
+  import ReadingSettings from "./ReadingSettings.svelte";
   import Threads from "./Threads.svelte";
   import Timeline from "./Timeline.svelte";
 
@@ -15,6 +16,11 @@
     /** Build the "copy as prompt" text for a thread. */
     onPrompt: (id: number) => string | null;
   } = $props();
+
+  let settingsOpen = $state(false);
+  export function openSettings() {
+    settingsOpen = true;
+  }
 
   const open = $derived(app.threads.filter((t) => t.status === "open").length);
   // Review is driven from the timeline, so history is what shows there.
@@ -52,6 +58,22 @@
   {:else}
     <Checkpoints {now} />
   {/if}
+
+  <footer>
+    <div class="anchor">
+      <button
+        class="icon-button aa"
+        aria-label="Reading font and size"
+        aria-expanded={settingsOpen}
+        onclick={() => (settingsOpen = !settingsOpen)}
+      >
+        Aa
+      </button>
+      {#if settingsOpen}
+        <ReadingSettings onClose={() => (settingsOpen = false)} />
+      {/if}
+    </div>
+  </footer>
 </aside>
 
 <style>
@@ -77,5 +99,21 @@
   }
   .segmented button:disabled {
     opacity: 0.5;
+  }
+  footer {
+    flex-shrink: 0;
+    display: flex;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .anchor {
+    position: relative;
+  }
+  .aa {
+    width: auto;
+    padding: 0 10px;
+    font-family: var(--font-serif);
+    font-size: 16px;
+    color: var(--text);
   }
 </style>
