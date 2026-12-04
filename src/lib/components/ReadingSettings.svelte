@@ -144,7 +144,7 @@
     position: absolute;
     /* Opens upward: its button sits at the foot of the panel. */
     bottom: calc(100% + 8px);
-    left: -4px;
+    right: -4px;
     z-index: 20;
     width: 300px;
     padding: 14px;
@@ -155,7 +155,7 @@
     border: 1px solid var(--border-strong);
     border-radius: 14px;
     box-shadow: var(--shadow-popover);
-    transform-origin: bottom left;
+    transform-origin: bottom right;
     animation: pop 180ms var(--ease-out);
   }
   @keyframes pop {
