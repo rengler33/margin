@@ -63,6 +63,7 @@ Decisions made while building M2 and M3.
 - **Reading settings (Aa) sit at the foot of the right-hand panel**, not in the toolbar. View ▸ Reading Settings… opens the panel if it is closed.
 - **The toolbar's second line is only the folder the file is in.** "Edited by you 39 min ago" is gone, and a file at the top of the project has no second line. An old version has no "As of …" label either: the History tab's highlighted row says which version it is.
 
+- **The Edit segment is filled with the "You" blue while it is the active mode.** Read and Raw stay the plain white segment.
 - **The button is "Restore this version" in both places it appears**, without an ellipsis, though it still asks before doing it.
 - **The sidebar's thread count is in the colour threads are marked with** in the document, so the number and the highlights read as the same thing.
 - **The file tree steps in 10 px a level** (16 in the mockups, which pushed deep files too far across), with a file's name set in from its folder's icon as before so it still reads as inside the folder.
