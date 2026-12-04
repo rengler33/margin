@@ -112,6 +112,12 @@
   {/if}
 {/snippet}
 
+{#snippet hideButton()}
+  <button class="icon-button" aria-label="Hide sidebar" onclick={() => app.toggleSidebar()}>
+    <Icon name="sidebar" size={18} />
+  </button>
+{/snippet}
+
 <aside class="sidebar" class:lights>
   <div class="chrome" data-tauri-drag-region>
     {#if lights}
@@ -119,15 +125,20 @@
       <span class="grow" data-tauri-drag-region></span>
     {:else}
       {@render projectSwitch()}
+      {@render hideButton()}
     {/if}
-    <button class="icon-button" aria-label="Hide sidebar" onclick={() => app.toggleSidebar()}>
-      <Icon name="sidebar" size={18} />
-    </button>
   </div>
 
   {#if project}
     <div class="head">
-      {#if lights}{@render projectSwitch()}{/if}
+      <!-- Under the traffic lights, which stay put when the sidebar goes:
+           the button that hides it belongs with what it hides. -->
+      {#if lights}
+        <div class="switch-row">
+          {@render projectSwitch()}
+          {@render hideButton()}
+        </div>
+      {/if}
 
       {#if project.kind === "folder"}
         <label class="filter">
@@ -233,6 +244,15 @@
   .sidebar:not(.lights) .chrome {
     gap: 4px;
     padding: 0 8px 0 12px;
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .switch-row .project {
+    flex: 1;
+    min-width: 0;
   }
   .chrome .project {
     flex: 1;
