@@ -49,8 +49,9 @@ fn mac_chrome<'a>(
     builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        // Centres the lights in the 52pt toolbar the designs use.
-        .traffic_light_position(LogicalPosition::new(16.0, 20.0))
+        // Centres the lights in the 56pt toolbar, and sets them inside the
+        // floating sidebar, which starts 8pt in from the window's edge.
+        .traffic_light_position(LogicalPosition::new(22.0, 22.0))
         .transparent(true)
         .effects(WindowEffectsConfig {
             effects: vec![Effect::Sidebar],

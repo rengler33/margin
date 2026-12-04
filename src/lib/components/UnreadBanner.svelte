@@ -27,7 +27,7 @@
 {#if message && unread}
   <!-- Floats over the top of the document; once the reader scrolls into the
        text it gets out of the way. "Changes" in the toolbar stays. -->
-  <div class="banner" class:away={app.scrolled} inert={app.scrolled} role="status">
+  <div class="banner glass" class:away={app.scrolled} inert={app.scrolled} role="status">
     <span class="dot" aria-hidden="true"></span>
     <span class="text">{message.lead}<strong>{message.strong}</strong>{message.tail}</span>
     {#if unread.sinceRev !== null}
@@ -40,18 +40,12 @@
 <style>
   .banner {
     position: absolute;
-    top: 16px;
+    top: 12px;
     left: 50%;
     z-index: 5;
-    display: flex;
-    align-items: center;
     gap: 10px;
     max-width: calc(100% - 32px);
-    padding: 6px 6px 6px 12px;
-    background: var(--bg-raised);
-    border: 1px solid var(--border-strong);
-    border-radius: 18px;
-    box-shadow: var(--shadow-pill);
+    padding: 0 4px 0 14px;
     font-size: 12px;
     white-space: nowrap;
     transform: translateX(-50%);
@@ -86,25 +80,26 @@
   }
   button {
     flex-shrink: 0;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 12px;
+    height: 28px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 500;
-    transition: opacity 120ms;
+    transition: background-color 120ms;
   }
   .review {
-    background: var(--ink);
-    color: var(--on-ink);
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
   .review:hover {
-    opacity: 0.85;
+    background: var(--accent-hover);
   }
   .read {
-    margin-left: -4px;
-    color: var(--text);
+    margin-left: -6px;
+    padding: 0 10px;
+    color: var(--accent);
   }
   .read:hover {
-    background: var(--fill);
+    background: var(--glass-hover);
   }
 </style>
