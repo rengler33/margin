@@ -56,7 +56,6 @@
 <header
   class="toolbar"
   class:edge={!app.sidebarShown}
-  class:beside-panel={app.inspector}
   class:past
   data-tauri-drag-region
 >
@@ -154,37 +153,36 @@
           <span class="badge">{changes}</span>
         </button>
       {/if}
-      <div class="glass">
-        <button
-          class="icon-button"
-          aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
-          aria-pressed={app.inspector}
-          onclick={() => app.toggleInspector()}
-        >
-          <Icon name="inspector" size={18} />
-        </button>
-      </div>
+      <!-- Once open, the panel carries its own button, as the sidebar does. -->
+      {#if !app.inspector}
+        <div class="glass">
+          <button
+            class="icon-button"
+            aria-label="Show threads, changes and history"
+            onclick={() => app.toggleInspector()}
+          >
+            <Icon name="inspector" size={18} />
+          </button>
+        </div>
+      {/if}
     {/if}
   </div>
 </header>
 
 <style>
-  /* The mode switch stays centred over the document, whatever sits either
-     side of it: two equal columns flank it, and a last column stands over
-     the panel on the right when that is open. The review bar does the same,
-     so the middle of the bar doesn't move between the two. */
+  /* The bar spans the document alone, between the two panels, and the mode
+     switch stays centred over it: two equal columns flank it. The review
+     bar does the same, so the middle doesn't move between the two. */
   .toolbar {
     container-type: inline-size;
     height: var(--toolbar-height);
     flex-shrink: 0;
     display: grid;
-    grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr) 0px;
+    grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
     align-items: center;
     position: relative;
     z-index: 6;
     background: var(--bg);
-    /* In step with the panel sliding in and out. */
-    transition: grid-template-columns 260ms var(--ease-out);
   }
   /* No rule under the bar: the document fades out as it scrolls up to the
      glass, the way content meets a toolbar on macOS. */
@@ -199,19 +197,11 @@
     background: linear-gradient(var(--bg), transparent);
     pointer-events: none;
   }
-  .toolbar.beside-panel::after {
-    right: var(--inspector-width);
-  }
 
   /* Looking at an old version is a mode of its own, as reviewing is, and the
      bar takes the same tone to say so. */
   .past:not(.edge) .lead {
     padding-left: 20px;
-  }
-  .toolbar.beside-panel {
-    grid-template-columns:
-      minmax(min-content, 1fr) auto minmax(min-content, 1fr)
-      var(--inspector-width);
   }
   .lead {
     height: 100%;
@@ -273,7 +263,7 @@
   }
 
   .actions {
-    grid-column: 3 / 5;
+    grid-column: 3;
     justify-self: end;
     display: flex;
     align-items: center;
@@ -378,18 +368,18 @@
   }
   /* Beside the panel in a narrow window there is no room left for a title
      once the switch is centred; a sliver of one is worse than none. */
-  @container (max-width: 960px) {
-    .beside-panel .titles {
+  @container (max-width: 600px) {
+    .titles {
       display: none;
     }
   }
   /* As the bar narrows, the title keeps what room there is. */
-  @container (max-width: 640px) {
+  @container (max-width: 560px) {
     .word {
       display: none;
     }
   }
-  @container (max-width: 540px) {
+  @container (max-width: 460px) {
     .segmented > button {
       padding: 0 10px;
     }

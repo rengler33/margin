@@ -109,18 +109,14 @@
 </header>
 
 <style>
-  /* The comparison stays centred over the document, whatever sits either
-     side of it. The document is the bar less the history panel, which is
-     always open in review: two equal columns flank the comparison, and the
-     last column stands over the panel. */
+  /* The bar spans the document alone, between the two panels, and the
+     comparison stays centred over it: two equal columns flank it. */
   .toolbar {
     container-type: inline-size;
     height: var(--toolbar-height);
     flex-shrink: 0;
     display: grid;
-    grid-template-columns:
-      minmax(min-content, 1fr) auto minmax(min-content, 1fr)
-      var(--inspector-width);
+    grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
     align-items: center;
     /* The main bar's surface and the main bar's glass: a review changes
        what the controls are, not what the window is made of. */
@@ -133,7 +129,7 @@
   .actions > .plain,
   .actions > .anchor > .plain {
     height: var(--control-height);
-    padding: 0 16px;
+    padding: 0 14px;
     border: 0;
     background: var(--glass);
     box-shadow: var(--glass-shadow);
@@ -148,7 +144,7 @@
   }
   .actions > .primary {
     height: var(--control-height);
-    padding: 0 18px;
+    padding: 0 14px;
     font-size: 13px;
   }
   .lead {
@@ -177,26 +173,45 @@
   }
   /* As the bar narrows: drop the label, then the title, so that what is
      left of the comparison still fits centred over the document. */
-  @container (max-width: 1240px) {
+  @container (max-width: 920px) {
     .word,
     .rule {
       display: none;
     }
   }
-  @container (max-width: 1100px) {
+  @container (max-width: 780px) {
     .titles {
       display: none;
     }
   }
   /* Narrower still and it can't be centred without being cut off: let it
      take the room between the two ends instead. */
-  @container (max-width: 840px) {
+  @container (max-width: 780px) {
     .toolbar {
       grid-template-columns: auto minmax(0, 1fr) auto;
     }
     .actions {
       grid-column: 3;
     }
+    /* Both panels open beside a default-sized window lands here, so it has
+       to fit: everything a size smaller, and "from" gives way before "to". */
+    .lead {
+      padding-left: 14px;
+    }
+    .compare :global(.trigger),
+    .actions > .plain,
+    .actions > .anchor > .plain,
+    .actions > .primary {
+      padding: 0 12px;
+      font-size: 12px;
+    }
+    .compare .segmented.glass button {
+      padding: 0 8px;
+      font-size: 12px;
+    }
+  }
+  .arrow + :global(.picker) {
+    flex-shrink: 0;
   }
   .title {
     font-weight: 600;
@@ -216,8 +231,8 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: 6px;
+    padding: 0 10px;
   }
   .compare :global(.picker) {
     flex: 0 1 auto;
@@ -244,7 +259,7 @@
     margin: 0 2px;
   }
   .actions {
-    grid-column: 3 / 5;
+    grid-column: 3;
     justify-self: end;
     display: flex;
     align-items: center;

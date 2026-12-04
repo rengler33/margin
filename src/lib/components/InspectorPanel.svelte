@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import Checkpoints from "./Checkpoints.svelte";
+  import Icon from "./Icon.svelte";
   import ReadingSettings from "./ReadingSettings.svelte";
   import Threads from "./Threads.svelte";
   import Timeline from "./Timeline.svelte";
@@ -40,6 +41,12 @@
         History
       </button>
     </div>
+    <!-- A review keeps the panel open: it is how the comparison is chosen. -->
+    {#if !app.review}
+      <button class="icon-button" aria-label="Hide the panel" onclick={() => app.toggleInspector()}>
+        <Icon name="inspector" size={18} />
+      </button>
+    {/if}
   </div>
   {#if tab === "threads"}
     <Threads {now} {onShowThread} {onPrompt} />
@@ -68,11 +75,10 @@
 
 <style>
   .inspector {
-    /* A floating panel, the sidebar's counterpart: under the toolbar, a gap
-       in from the window's edge. Its slot keeps the full width, which the
-       toolbar's last column stands over. */
+    /* A floating panel, the sidebar's counterpart: the window's full
+       height, a gap in from its edge. */
     width: calc(var(--inspector-width) - var(--panel-gap));
-    margin: 0 var(--panel-gap) var(--panel-gap) 0;
+    margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -82,11 +88,18 @@
     box-shadow: var(--panel-shadow);
   }
 
+  /* Level with the toolbar's controls, as the sidebar's top row is. */
   .tabs {
     flex-shrink: 0;
-    padding: 12px 16px 8px;
+    height: calc(var(--toolbar-height) - var(--panel-gap) * 2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 12px;
   }
   .segmented {
+    flex: 1;
+    min-width: 0;
     display: flex;
   }
   .segmented button {
