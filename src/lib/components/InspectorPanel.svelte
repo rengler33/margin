@@ -27,7 +27,7 @@
   const tab = $derived(app.review ? "changes" : app.inspectorTab);
 </script>
 
-<aside class="inspector" aria-label="Threads and history">
+<aside class="inspector" class:ruled={app.review !== null || app.asOf !== null} aria-label="Threads and history">
   <div class="tabs">
     <div class="segmented" role="tablist">
       <button role="tab" aria-selected={tab === "threads"} onclick={() => app.showTab("threads")}>
@@ -68,13 +68,23 @@
 
 <style>
   .inspector {
-    width: var(--inspector-width);
+    /* A floating panel, the sidebar's counterpart: under the toolbar, a gap
+       in from the window's edge. Its slot keeps the full width, which the
+       toolbar's last column stands over. */
+    width: calc(var(--inspector-width) - var(--panel-gap));
+    margin: 0 var(--panel-gap) var(--panel-gap) 0;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     min-height: 0;
     background: var(--bg-inspector);
-    border-left: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--panel-shadow);
+  }
+  /* Under a bar with a rule (a review, an older version) it stands clear
+     of the rule. */
+  .inspector.ruled {
+    margin-top: var(--panel-gap);
   }
   .tabs {
     flex-shrink: 0;
