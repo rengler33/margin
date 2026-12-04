@@ -41,12 +41,9 @@
         History
       </button>
     </div>
-    <!-- A review keeps the panel open: it is how the comparison is chosen. -->
-    {#if !app.review}
-      <button class="icon-button" aria-label="Hide the panel" onclick={() => app.toggleInspector()}>
-        <Icon name="inspector" size={18} />
-      </button>
-    {/if}
+    <button class="icon-button" aria-label="Hide the panel" onclick={() => app.togglePanel()}>
+      <Icon name="inspector" size={18} />
+    </button>
   </div>
   {#if tab === "threads"}
     <Threads {now} {onShowThread} {onPrompt} />

@@ -102,13 +102,17 @@ class App {
   sidebarWidth = $state<number>(PANELS.sidebar.standard);
   inspectorWidth = $state<number>(PANELS.inspector.standard);
 
+  /** The reader has put the panel away during this review. A review opens
+   * the panel, since that is where a comparison is chosen, but it can be
+   * hidden like any other time; the next review opens it again. */
+  panelHiddenInReview = $state(false);
+  /** The right-hand panel is on screen. */
+  panelShown = $derived(this.review !== null ? !this.panelHiddenInReview : this.inspector);
   /** The window is too narrow to show both side panels at once. */
   compact = $state(false);
   /** The sidebar is on screen: in a narrow window it yields to the panel on
    * the right, which is what the reader just asked for. */
-  sidebarShown = $derived(
-    this.sidebar && !(this.compact && (this.inspector || this.review !== null)),
-  );
+  sidebarShown = $derived(this.sidebar && !(this.compact && this.panelShown));
 
   selected = $derived<FileEntry | null>(
     this.project?.files.find((f) => f.id === this.selectedId) ?? null,
@@ -194,7 +198,7 @@ class App {
   toggleSidebar() {
     if (this.sidebar && !this.sidebarShown) {
       // It is on, just crowded out: make room for it instead.
-      if (this.inspector && !this.review) this.toggleInspector();
+      if (this.panelShown) this.togglePanel();
       return;
     }
     this.sidebar = !this.sidebar;
@@ -204,6 +208,13 @@ class App {
   toggleInspector() {
     this.inspector = !this.inspector;
     this.persist("inspector", String(this.inspector));
+  }
+
+  /** Show or hide the right-hand panel, as its button does. During a review
+   * that is for the review only: the setting kept is for the document. */
+  togglePanel() {
+    if (this.review !== null) this.panelHiddenInReview = !this.panelHiddenInReview;
+    else this.toggleInspector();
   }
 
   /** Show a thread in the panel (opening it if need be). */
@@ -238,6 +249,7 @@ class App {
 
   endReview() {
     this.review = null;
+    this.panelHiddenInReview = false;
     this.diff = null;
   }
 

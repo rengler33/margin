@@ -51,7 +51,7 @@
    * comparison, or the file as it was at a checkpoint. */
   const covered = $derived(app.review !== null || app.asOf !== null);
   // The Changes tab is how a comparison is chosen, so it is always there in review.
-  const showTimeline = $derived(app.inspector || app.review !== null);
+  const showTimeline = $derived(app.panelShown);
   /** Ticks so "4 min ago" stays true while the window sits open. */
   let now = $state(Date.now());
 
@@ -168,7 +168,7 @@
         app.toggleSidebar();
         break;
       case "toggle-inspector":
-        app.toggleInspector();
+        app.togglePanel();
         break;
       case "filter-files":
         if (!app.sidebar) app.toggleSidebar();
@@ -176,7 +176,7 @@
         break;
       case "reading-settings":
         // The control lives at the foot of the right-hand panel.
-        if (!app.inspector && !app.review) app.toggleInspector();
+        if (!app.panelShown) app.togglePanel();
         inspector?.openSettings();
         break;
       case "mark-read":

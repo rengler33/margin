@@ -154,12 +154,12 @@
         </button>
       {/if}
       <!-- Once open, the panel carries its own button, as the sidebar does. -->
-      {#if !app.inspector}
+      {#if !app.panelShown}
         <div class="glass">
           <button
             class="icon-button"
             aria-label="Show threads, changes and history"
-            onclick={() => app.toggleInspector()}
+            onclick={() => app.togglePanel()}
           >
             <Icon name="inspector" size={18} />
           </button>
