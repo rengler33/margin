@@ -30,6 +30,10 @@
 
 <aside class="inspector" aria-label="Threads and history">
   <div class="tabs">
+    <!-- On the panel's inner edge, as the sidebar's is. -->
+    <button class="icon-button" aria-label="Hide the panel" onclick={() => app.togglePanel()}>
+      <Icon name="inspector" size={18} />
+    </button>
     <div class="segmented" role="tablist">
       <button role="tab" aria-selected={tab === "threads"} onclick={() => app.showTab("threads")}>
         Threads{open ? ` · ${open}` : ""}
@@ -41,9 +45,6 @@
         History
       </button>
     </div>
-    <button class="icon-button" aria-label="Hide the panel" onclick={() => app.togglePanel()}>
-      <Icon name="inspector" size={18} />
-    </button>
   </div>
   {#if tab === "threads"}
     <Threads {now} {onShowThread} {onPrompt} />
@@ -92,7 +93,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 8px 0 12px;
+    padding: 0 12px 0 8px;
   }
   .segmented {
     flex: 1;
@@ -106,6 +107,7 @@
   footer {
     flex-shrink: 0;
     display: flex;
+    justify-content: flex-end;
     padding: 8px 12px;
     border-top: 1px solid var(--border);
   }
