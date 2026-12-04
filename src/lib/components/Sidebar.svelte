@@ -50,11 +50,13 @@
 </script>
 
 {#snippet signals(file: FileEntry)}
-  {#if file.unread}
-    <span class="dot" role="img" aria-label="Changed since you last read"></span>
-  {/if}
+  <!-- The thread count belongs to the name and sits beside it; the unread
+       dot keeps the row's far edge, where the eye runs down the list. -->
   {#if file.openThreads > 0}
     <span class="count" aria-label={plural(file.openThreads, "open thread")}>{file.openThreads}</span>
+  {/if}
+  {#if file.unread}
+    <span class="dot" role="img" aria-label="Changed since you last read"></span>
   {/if}
 {/snippet}
 
@@ -426,6 +428,12 @@
   }
   .row.file {
     position: relative;
+  }
+  .row.file .label {
+    flex: 0 1 auto;
+  }
+  .row.file .dot {
+    margin-left: auto;
   }
   .git {
     position: absolute;
