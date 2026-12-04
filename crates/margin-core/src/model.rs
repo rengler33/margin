@@ -227,3 +227,138 @@ pub struct DiffStats {
     pub words_added: usize,
     pub words_removed: usize,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, to_value};
+
+    fn revision() -> RevisionInfo {
+        RevisionInfo {
+            id: 7,
+            file_id: 3,
+            parent_id: Some(6),
+            turn_id: 2,
+            blob_hash: "abc".into(),
+            author_kind: AuthorKind::Git,
+            author_name: Some("Sam".into()),
+            created_at: 1,
+            git_commit: Some("def".into()),
+            ai_assisted: true,
+            baseline: false,
+        }
+    }
+
+    // The frontend's types in src/lib/types.ts are written by hand against
+    // these shapes; this pins them so a rename here can't silently break it.
+    #[test]
+    fn wire_format_matches_the_frontend() {
+        let revision_json = json!({
+            "id": 7, "fileId": 3, "parentId": 6, "turnId": 2, "blobHash": "abc",
+            "authorKind": "git", "authorName": "Sam", "createdAt": 1,
+            "gitCommit": "def", "aiAssisted": true, "baseline": false,
+        });
+        assert_eq!(to_value(revision()).unwrap(), revision_json);
+
+        assert_eq!(
+            to_value(SaveOutcome::Saved {
+                hash: "h".into(),
+                revision: revision()
+            })
+            .unwrap(),
+            json!({ "status": "saved", "hash": "h", "revision": revision_json }),
+        );
+
+        let doc = FileDoc {
+            file_id: 3,
+            rel_path: "a/b.md".into(),
+            content: "x".into(),
+            hash: "h".into(),
+            revision: revision(),
+            unread: Some(UnreadInfo {
+                since_rev: None,
+                since_at: None,
+                changes: 1,
+                words_added: 2,
+                words_removed: 0,
+                authors: vec![AuthorSummary {
+                    kind: AuthorKind::External,
+                    name: None,
+                    turns: 1,
+                }],
+            }),
+        };
+        let doc_json = json!({
+            "fileId": 3, "relPath": "a/b.md", "content": "x", "hash": "h",
+            "revision": revision_json,
+            "unread": {
+                "sinceRev": null, "sinceAt": null, "changes": 1,
+                "wordsAdded": 2, "wordsRemoved": 0,
+                "authors": [{ "kind": "external", "name": null, "turns": 1 }],
+            },
+        });
+        assert_eq!(to_value(&doc).unwrap(), doc_json);
+        assert_eq!(
+            to_value(SaveOutcome::Conflict { disk: doc }).unwrap(),
+            json!({ "status": "conflict", "disk": doc_json }),
+        );
+
+        let change = |kind| FileChange {
+            file_id: 3,
+            rel_path: "b.md".into(),
+            kind,
+            revision: None,
+        };
+        assert_eq!(
+            to_value(change(FileChangeKind::Renamed {
+                from: "a.md".into()
+            }))
+            .unwrap(),
+            json!({
+                "fileId": 3, "relPath": "b.md", "revision": null,
+                "kind": { "type": "renamed", "from": "a.md" },
+            }),
+        );
+        assert_eq!(
+            to_value(change(FileChangeKind::Modified)).unwrap()["kind"],
+            json!({ "type": "modified" }),
+        );
+
+        let state = ProjectState {
+            id: "p".into(),
+            name: "atlas".into(),
+            path: "/x/atlas".into(),
+            display_path: "~/atlas".into(),
+            kind: ProjectKind::Folder,
+            files: vec![FileEntry {
+                id: 3,
+                rel_path: "b.md".into(),
+                unread: true,
+                open_threads: 0,
+                git_status: Some(GitStatus::Untracked),
+                last_author_kind: AuthorKind::User,
+                last_author_name: None,
+                last_changed_at: 5,
+            }],
+            git: Some(GitInfo {
+                branch: Some("main".into()),
+                head: None,
+                uncommitted: 1,
+            }),
+            revision_count: 9,
+        };
+        assert_eq!(
+            to_value(state).unwrap(),
+            json!({
+                "id": "p", "name": "atlas", "path": "/x/atlas", "displayPath": "~/atlas",
+                "kind": "folder", "revisionCount": 9,
+                "git": { "branch": "main", "head": null, "uncommitted": 1 },
+                "files": [{
+                    "id": 3, "relPath": "b.md", "unread": true, "openThreads": 0,
+                    "gitStatus": "untracked", "lastAuthorKind": "user",
+                    "lastAuthorName": null, "lastChangedAt": 5,
+                }],
+            }),
+        );
+    }
+}
