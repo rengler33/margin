@@ -218,7 +218,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="list" onpointerleave={leave}>
     {#if !app.doc}
-      <p class="note">Open a file to see its history.</p>
+      <p class="note">Open a file to see its changes.</p>
     {:else if timeline && !entries.length}
       <p class="none">No changes yet</p>
     {:else if timeline}
