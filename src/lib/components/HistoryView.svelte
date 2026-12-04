@@ -8,7 +8,7 @@
   import { authorLabel, clockTime, dayLabel, stamp, turnSummary } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { versionState } from "../review/views";
-  import type { AuthorKind, CommitInfo, TurnInfo } from "../types";
+  import type { AuthorKind, TurnInfo } from "../types";
   import Icon from "./Icon.svelte";
   import TrafficLights from "./TrafficLights.svelte";
 
@@ -16,7 +16,6 @@
 
   type Scope = "file" | "project";
   type Filter = "all" | AuthorKind;
-  const DAY = 86_400_000;
   const FILTERS: Array<{ id: Filter; label: string }> = [
     { id: "all", label: "All" },
     { id: "user", label: "You" },
@@ -29,7 +28,6 @@
   let filter = $state<Filter>("all");
   let query = $state("");
   let turns = $state<TurnInfo[]>([]);
-  let commits = $state<CommitInfo[]>([]);
   let selectedId = $state<number | null>(null);
   let loaded = $state(false);
   let confirming = $state(false);
@@ -59,43 +57,12 @@
     return out;
   });
 
-  // ── Activity strip: the last seven days, a bar per turn ──────────────────
-  const strip = $derived.by(() => {
-    const end = new Date(now);
-    end.setHours(24, 0, 0, 0);
-    const from = end.getTime() - 7 * DAY;
-    const x = (ms: number) => ((ms - from) / (7 * DAY)) * 100;
-    const recent = shown.filter((t) => t.endedAt >= from && !t.baseline);
-    const most = Math.max(1, ...recent.map((t) => t.wordsAdded + t.wordsRemoved));
-    return {
-      bars: recent.map((t) => ({
-        id: t.id,
-        x: x(t.endedAt),
-        // Square root, so one huge rewrite doesn't flatten everything else.
-        height: 6 + 54 * Math.sqrt((t.wordsAdded + t.wordsRemoved) / most),
-        kind: t.authorKind,
-      })),
-      commits: commits.filter((c) => c.at >= from).map((c) => ({ id: c.id, x: x(c.at), title: c.summary })),
-      now: x(now),
-      days: Array.from({ length: 7 }, (_, i) => {
-        const day = from + i * DAY;
-        return i === 6
-          ? "Today"
-          : new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric" }).format(day);
-      }),
-    };
-  });
-
   async function load() {
     const mine = ++request;
     try {
-      const [list, log] = await Promise.all([
-        backend.projectTimeline(300, query.trim() || null),
-        backend.projectCommits(100),
-      ]);
+      const list = await backend.projectTimeline(300, query.trim() || null);
       if (mine !== request) return;
       turns = list;
-      commits = log;
     } catch (e) {
       if (mine === request) app.fail(e);
     } finally {
@@ -244,36 +211,6 @@
     </label>
     <button class="done" onclick={() => (app.historyOpen = false)}>Done</button>
   </header>
-
-  <section class="strip" aria-label="Activity over the last 7 days">
-    <div class="legend">
-      <span class="legend-title">Last 7 days</span>
-      <span><i class="swatch user"></i>You</span>
-      <span><i class="swatch ai"></i>Claude</span>
-      <span><i class="swatch external"></i>External</span>
-      <span><i class="swatch git"></i>Git</span>
-    </div>
-    <div class="chart" aria-hidden="true">
-      {#each strip.bars as bar (bar.id)}
-        <button
-          class="bar {bar.kind}"
-          class:current={bar.id === selectedId}
-          style:left="{bar.x}%"
-          style:height="{bar.height}px"
-          tabindex="-1"
-          aria-label="Select this change"
-          onclick={() => (selectedId = bar.id)}
-        ></button>
-      {/each}
-      {#each strip.commits as commit (commit.id)}
-        <span class="commit" style:left="{commit.x}%" title={commit.title}></span>
-      {/each}
-      <span class="cursor" style:left="{strip.now}%"></span>
-    </div>
-    <div class="axis">
-      {#each strip.days as day, i (i)}<span class:today={i === 6}>{day}</span>{/each}
-    </div>
-  </section>
 
   <div class="columns">
     <div class="list">
@@ -453,100 +390,6 @@
     font-weight: 500;
   }
 
-  .strip {
-    flex-shrink: 0;
-    padding: 14px 24px 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  .legend {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 10px;
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  .legend span {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .legend-title {
-    font-weight: 600;
-    color: var(--text);
-  }
-  .swatch {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: var(--external);
-  }
-  .swatch.user,
-  .bar.user {
-    background: var(--you);
-  }
-  .swatch.ai,
-  .bar.ai {
-    background: var(--ai);
-  }
-  .swatch.git {
-    width: 7px;
-    height: 7px;
-    border-radius: 1px;
-    background: var(--git);
-    transform: rotate(45deg);
-  }
-  .chart {
-    position: relative;
-    height: 64px;
-    border-bottom: 1px solid var(--border-strong);
-  }
-  .bar {
-    position: absolute;
-    bottom: 0;
-    width: 6px;
-    margin-left: -3px;
-    border-radius: 2px 2px 0 0;
-    background: var(--external);
-    transition: opacity 120ms;
-  }
-  .bar.git {
-    background: var(--git);
-  }
-  .chart:has(.current) .bar:not(.current) {
-    opacity: 0.45;
-  }
-  .commit {
-    position: absolute;
-    bottom: -5px;
-    width: 8px;
-    height: 8px;
-    margin-left: -4px;
-    border-radius: 1px;
-    background: var(--git);
-    box-shadow: 0 0 0 2px var(--bg);
-    transform: rotate(45deg);
-  }
-  .cursor {
-    position: absolute;
-    top: -6px;
-    bottom: -6px;
-    width: 2px;
-    margin-left: -1px;
-    border-radius: 1px;
-    background: var(--text);
-  }
-  .axis {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    margin-top: 6px;
-    font-size: 11px;
-    color: var(--text-2);
-  }
-  .today {
-    font-weight: 600;
-    color: var(--text);
-  }
   .grow {
     flex: 1;
   }
