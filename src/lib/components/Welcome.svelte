@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { backend } from "../ipc";
-  import { dayLabel, plural, shortcut } from "../format";
+  import { dayLabel, shortcut } from "../format";
   import type { RecentProject } from "../types";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
@@ -52,10 +52,6 @@
     }
   }
 
-  function subtitle(project: RecentProject): string {
-    if (project.kind === "file") return project.displayPath;
-    return `${project.displayPath} · ${plural(project.markdownFiles, "markdown file")}`;
-  }
 
   onMount(() => {
     void refresh();
@@ -125,7 +121,7 @@
                     {project.kind === "file" ? "File" : "Folder"} moved · Relink…
                   </span>
                 {:else}
-                  <span class="path">{subtitle(project)}</span>
+                  <span class="path">{project.displayPath}</span>
                 {/if}
               </span>
               {#if project.unread > 0 && !project.missing}

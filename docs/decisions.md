@@ -58,7 +58,7 @@ Decisions made while building M2 and M3.
 The owner asked for explanatory text to go, in several places where the mockups have it:
 
 - **No initials badges.** The coloured square with a project's first two letters (sidebar, project menu, recent projects on Welcome) and the "Y" disc beside your comments in a thread are gone; names stand on their own. Recent projects in the project menu take a folder or file glyph so they line up with the items below.
-- **Welcome:** no tagline under the name, no "Comments and history stay on this Mac…" note at the foot.
+- **Welcome:** no tagline under the name, no "Comments and history stay on this Mac…" note at the foot, and a recent project shows its path without "· N markdown files".
 - **Sidebar footer:** the branch only. The uncommitted count and "History saved on this Mac · N revisions" are gone; each file still carries its `M`.
 - **History panel:** one line per row: who, when, and the words added and removed. No "N revisions on this Mac" at the top, no instructions at the foot, and no second line saying what a turn did ("6 edits in …", "Changed outside Margin", "You finished reading here"); "Now" is just "Now". A commit keeps its message, and a turn that came from git shows the commit's id. Rows keep a tooltip saying what a click does. The full history view still has the revision count and the summaries.
 - **Threads panel:** an empty panel says "No open threads" and nothing more, and there is no "Select text and press ⌥⌘M to comment" line at the foot. The shortcut is in the Document menu.
