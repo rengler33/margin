@@ -8,9 +8,14 @@ A Mac-first app for reading, editing and reviewing the markdown specs you write 
 
 ## Status
 
-M0 and M1 of the spec are built: open a folder or a single file, read and edit in Read / Live / Source, and see what changed on disk since you last read each file, attributed to You, Git or External. History (M2) and comment threads (M3) are next.
+The v0 milestones in the spec are built:
 
-The macOS window chrome (overlay title bar, vibrancy) is written but has only been run on Linux so far.
+- Open a folder or a single file; read and edit in Read / Live / Source.
+- See what changed on disk since you last read each file, attributed to You, Git or External.
+- Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history; restore an older version.
+- Comment threads anchored to text, which follow the text as it is edited, with Copy as prompt.
+
+It has only been run on Linux. The macOS window chrome (overlay title bar, vibrancy) is written but has never been compiled, and Windows is untried; CI builds all three once the repository is on GitHub.
 
 ## Develop
 
@@ -31,7 +36,10 @@ pnpm dev                     # just the UI in a browser, on a mock backend
 cargo test --workspace   # engine: store, attribution, saving, watcher (needs git)
 pnpm test                # editor: byte-exact saving, live preview
 pnpm check               # types
+pnpm e2e                 # the built app, end to end (Linux; see below)
 ```
+
+`pnpm e2e` runs the real app in a headless GNOME session and drives it through WebKitGTK's remote inspector: typing and autosave, an edit from outside, the diff views, revert, threads and history. Build first, with `pnpm tauri build --debug --no-bundle`.
 
 ### Layout
 
@@ -39,8 +47,9 @@ pnpm check               # types
 |---|---|
 | `crates/margin-core` | The engine. No UI dependencies: SQLite store, scanning, git, attribution, diffs, watcher. |
 | `src-tauri` | The desktop shell: windows, menus, and commands that call into the engine. |
-| `src` | The interface: Svelte 5 and CodeMirror 6. `src/lib/editor` is the editor proper. |
+| `src` | The interface: Svelte 5 and CodeMirror 6. `src/lib/editor` is the editor proper, `review` the diff views, `threads` comment anchoring. |
 | `design` | Mockups and the app icon source. |
 | `scripts/headless-shot.sh` | Linux: run the real app in a headless GNOME session and screenshot it. |
+| `scripts/e2e.sh`, `scripts/e2e/` | The end-to-end test and its inspector driver. |
 
 Margin keeps its database in `~/Library/Application Support/Margin` (macOS) or the platform equivalent. Set `MARGIN_DATA_DIR` to use somewhere else while developing.
