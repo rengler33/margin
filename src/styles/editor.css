@@ -196,8 +196,8 @@
   border: 1.5px solid var(--text-4);
   border-radius: 4px;
   background: var(--bg);
-  display: inline-grid;
-  place-content: center;
+  display: inline-block;
+  position: relative;
 }
 .md-editor .cm-editor .cm-md-task input:checked {
   background: var(--accent-fill);
@@ -205,12 +205,16 @@
 }
 .md-editor .cm-editor .cm-md-task input:checked::after {
   content: "";
+  /* Out of flow: a tick laid out inside the box would give the box a
+     baseline of its own and drop a checked box below an unchecked one. */
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 0.26em;
   height: 0.48em;
-  margin-top: -0.08em;
   border: solid var(--on-accent);
   border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  transform: translate(-50%, -58%) rotate(45deg);
 }
 .md-editor .cm-editor .cm-md-task input:disabled {
   opacity: 1;
