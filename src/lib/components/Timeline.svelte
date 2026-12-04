@@ -1,23 +1,15 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { authorLabel, clockTime, dayLabel } from "../format";
-  import type { Point, TimelineEntry, TurnInfo } from "../types";
+  import { authorLabel, clockTime, dayLabel, pointKey } from "../format";
+  import { between, ends, type Bounds } from "../review/span";
+  import type { Review, TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
 
   const timeline = $derived(app.timeline);
   const entries = $derived(timeline?.entries ?? []);
-
-  // The stretch of history under review, as positions on the revision chain.
-  const range = $derived.by(() => {
-    const diff = app.diff;
-    if (!app.review || !diff) return null;
-    const upto = diff.to.revision?.id;
-    if (upto === undefined) return null;
-    const after = diff.from.point.type === "commit" ? null : (diff.from.revision?.id ?? 0);
-    return after === null ? null : { after, upto };
-  });
-  const inRange = (turn: TurnInfo) => !!range && turn.lastRev > range.after && turn.lastRev <= range.upto;
+  const turns = $derived(entries.filter((e): e is { type: "turn" } & TurnInfo => e.type === "turn"));
+  const key = (entry: TimelineEntry) => entry.type + entry.id;
 
   /** Group by day for the headings; entries arrive newest first. */
   const days = $derived.by(() => {
@@ -31,25 +23,164 @@
     return out;
   });
 
-  const endOf = (turn: TurnInfo): Point =>
-    turn.lastRev === timeline?.currentRev ? { type: "now" } : { type: "revision", id: turn.lastRev };
+  // ── What is being compared ────────────────────────────────────────────────
+  // Either a stretch of this file's own history, or a commit against now.
+  type Selection = { bounds: Bounds } | { commit: string };
 
-  function openTurn(turn: TurnInfo, extend: boolean) {
-    if (turn.baseline) {
-      // Nothing came before it; show everything since instead.
-      app.startReview({ from: { type: "revision", id: turn.lastRev }, to: { type: "now" } });
-      return;
+  /** The comparison on screen, in the panel's terms. */
+  const current = $derived.by<Selection | null>(() => {
+    const review = app.review;
+    if (!review || !timeline) return null;
+    if (review.from.type === "commit") {
+      return review.to.type === "now" ? { commit: review.from.id } : null;
     }
-    if (turn.parentRev === null) return;
-    const before: Point = { type: "revision", id: turn.parentRev };
-    if (extend && app.review) {
-      // Stretch the current comparison back (or forward) to take this turn in.
-      const upto = range?.upto ?? 0;
-      if (turn.lastRev > upto) app.startReview({ ...app.review, to: endOf(turn) });
-      else app.startReview({ ...app.review, from: before });
-      return;
+    const upto =
+      review.to.type === "now"
+        ? timeline.currentRev
+        : review.to.type === "revision"
+          ? review.to.id
+          : (app.diff?.to.revision?.id ?? null);
+    const after =
+      review.from.type === "revision"
+        ? review.from.id
+        : review.from.type === "lastRead"
+          ? timeline.readRev
+          : null;
+    return upto === null || after === null ? null : { bounds: { after, upto } };
+  });
+
+  /** A first click, waiting for a second to stretch the comparison to. */
+  let anchor = $state<number | null>(null);
+  /** The row under the pointer (or holding the keyboard focus). */
+  let pointed = $state<string | null>(null);
+
+  /** What a click on the pointed-at row would compare. */
+  const preview = $derived.by<Selection | null>(() => {
+    const entry = pointed === null ? null : entries.find((e) => key(e) === pointed);
+    if (!entry || !timeline) return null;
+    if (entry.type === "commit") return { commit: entry.id };
+    const first = turns.find((t) => t.id === anchor) ?? entry;
+    const bounds = between(first, entry, timeline.currentRev);
+    return bounds && { bounds };
+  });
+
+  // Where a comparison's two ends fall in the list: New above the newest
+  // change it takes in, Old below the oldest. A commit is itself a version,
+  // so Old sits above it.
+  interface Marks {
+    newAbove: string | null;
+    oldAt: string | null;
+    oldSide: "above" | "below";
+  }
+  function marksFor(selection: Selection | null): Marks | null {
+    if (!selection) return null;
+    if ("commit" in selection) {
+      const newest = turns.find((t) => !t.baseline);
+      return {
+        newAbove: newest ? `turn${newest.id}` : null,
+        oldAt: `commit${selection.commit}`,
+        oldSide: "above",
+      };
     }
-    app.startReview({ from: before, to: endOf(turn) });
+    const found = ends(turns, selection.bounds);
+    return found && { newAbove: `turn${found.newest}`, oldAt: `turn${found.oldest}`, oldSide: "below" };
+  }
+
+  interface Line {
+    label: "New" | "Old";
+    /** Where a click would put it, as opposed to where it is. */
+    ghost: boolean;
+    /** Shares its gap with the other kind of line: step its label aside. */
+    beside: boolean;
+  }
+  type Side = "above" | "below";
+
+  /** Which gap in the list a row's edge is. The gap under one row is the
+   * gap over the next, unless a day heading comes between them. */
+  const gaps = $derived.by(() => {
+    const startsDay = new Set(days.map((day) => key(day.entries[0])));
+    const index = new Map(entries.map((entry, i) => [key(entry), i]));
+    return (entry: string, side: Side) => {
+      const i = index.get(entry) ?? -1;
+      if (side === "above") return startsDay.has(entry) ? `over${i}` : `gap${i}`;
+      const next = entries[i + 1];
+      return next && !startsDay.has(key(next)) ? `gap${i + 1}` : `under${i}`;
+    };
+  });
+
+  /** The lines to draw, by the row they hang off. The comparison on screen
+   * keeps its two; while a row is pointed at, dashed ones show where a
+   * click would move them. */
+  const lines = $derived.by(() => {
+    const out = new Map<string, { above?: Line; below?: Line }>();
+    const taken = new Map<string, Line["label"]>();
+    const draw = (entry: string | null, side: Side, label: Line["label"], ghost: boolean) => {
+      if (!entry) return;
+      const gap = gaps(entry, side);
+      const there = taken.get(gap);
+      // Already there for real: nothing would change.
+      if (there === label) return;
+      if (!ghost) taken.set(gap, label);
+      const row = out.get(entry) ?? out.set(entry, {}).get(entry)!;
+      row[side] = { label, ghost, beside: there !== undefined };
+    };
+    const is = marksFor(current);
+    if (is) {
+      draw(is.newAbove, "above", "New", false);
+      draw(is.oldAt, is.oldSide, "Old", false);
+    }
+    const would = marksFor(preview);
+    if (would) {
+      draw(would.newAbove, "above", "New", true);
+      draw(would.oldAt, would.oldSide, "Old", true);
+    }
+    return out;
+  });
+
+  const included = (turn: TurnInfo) =>
+    !!current &&
+    "bounds" in current &&
+    !turn.baseline &&
+    turn.lastRev > current.bounds.after &&
+    turn.lastRev <= current.bounds.upto;
+
+  // ── Choosing ──────────────────────────────────────────────────────────────
+
+  const reviewKey = (review: Review) => `${pointKey(review.from)}>${pointKey(review.to)}`;
+  /** The comparison this panel last asked for. */
+  let asked: string | null = null;
+  function open(review: Review) {
+    asked = reviewKey(review);
+    app.startReview(review);
+  }
+  // A comparison chosen anywhere else (the toolbar, the banner, another
+  // file) leaves no first click to carry on from.
+  $effect(() => {
+    const showing = app.review ? reviewKey(app.review) : null;
+    if (showing !== asked) {
+      asked = showing;
+      anchor = null;
+    }
+  });
+
+  /** The first click picks one change; the second stretches the comparison
+   * from it to another; the third starts again. */
+  function pick(turn: TurnInfo) {
+    if (!timeline) return;
+    const first = turns.find((t) => t.id === anchor && t.id !== turn.id);
+    const bounds = between(first ?? turn, turn, timeline.currentRev);
+    if (!bounds) return;
+    // "First seen" on its own already means everything since.
+    anchor = first || turn.baseline ? null : turn.id;
+    open({
+      from: { type: "revision", id: bounds.after },
+      to: bounds.upto === timeline.currentRev ? { type: "now" } : { type: "revision", id: bounds.upto },
+    });
+  }
+
+  function pickCommit(id: string) {
+    anchor = null;
+    open({ from: { type: "commit", id }, to: { type: "now" } });
   }
 
   const span = (turn: TurnInfo) => {
@@ -59,31 +190,38 @@
   };
   const who = (turn: TurnInfo) =>
     turn.baseline ? "First seen" : authorLabel(turn.authorKind, turn.authorName);
-  const readHere = (turn: TurnInfo) => timeline?.readRev != null && turn.parentRev === timeline.readRev;
-  const sinceLastRead = $derived(app.review?.from.type === "lastRead" && app.review.to.type === "now");
 </script>
 
+{#snippet ends_(entry: string)}
+  {@const line = lines.get(entry)}
+  {#if line?.above}
+    <span class="end above" class:ghost={line.above.ghost} class:beside={line.above.beside} aria-hidden="true">
+      <span class="tag">{line.above.label}</span>
+    </span>
+  {/if}
+  {#if line?.below}
+    <span class="end below" class:ghost={line.below.ghost} class:beside={line.below.beside} aria-hidden="true">
+      <span class="tag">{line.below.label}</span>
+    </span>
+  {/if}
+{/snippet}
+
 <div class="timeline">
-  <div class="list">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="list" onpointerleave={() => (pointed = null)}>
     {#if !app.doc}
       <p class="note">Open a file to see its history.</p>
     {:else if timeline}
-      {#each days as day, d (day.label)}
+      {#each days as day (day.label)}
         <h3>{day.label}</h3>
-        {#if d === 0}
-          <div class="row still" class:selected={app.review?.to.type === "now" && !!range}>
-            <span class="mark"><span class="ring"></span></span>
-            <span class="body">
-              <span class="line"><span class="who">Now</span></span>
-            </span>
-          </div>
-        {/if}
-        {#each day.entries as entry (entry.type + entry.id)}
+        {#each day.entries as entry (key(entry))}
           {#if entry.type === "commit"}
             <button
               class="row"
-              title="Compare this commit with now"
-              onclick={() => app.startReview({ from: { type: "commit", id: entry.id }, to: { type: "now" } })}
+              onclick={() => pickCommit(entry.id)}
+              onpointerenter={() => (pointed = key(entry))}
+              onfocus={() => (pointed = key(entry))}
+              onblur={() => (pointed = null)}
             >
               <span class="mark"><span class="diamond"></span></span>
               <span class="body">
@@ -94,13 +232,16 @@
                 </span>
                 <span class="what">{entry.summary}{entry.aiAssisted ? " · AI-assisted" : ""}</span>
               </span>
+              {@render ends_(key(entry))}
             </button>
           {:else}
             <button
               class="row"
-              class:selected={inRange(entry)}
-              title={entry.baseline ? "Compare the first version with now" : "See what this turn changed (Shift-click to extend the comparison)"}
-              onclick={(event) => openTurn(entry, event.shiftKey)}
+              aria-pressed={included(entry)}
+              onclick={() => pick(entry)}
+              onpointerenter={() => (pointed = key(entry))}
+              onfocus={() => (pointed = key(entry))}
+              onblur={() => (pointed = null)}
             >
               <span class="mark">
                 {#if entry.baseline}
@@ -127,20 +268,8 @@
                   {/if}
                 </span>
               </span>
+              {@render ends_(key(entry))}
             </button>
-            {#if readHere(entry)}
-              <button
-                class="row"
-                class:selected={sinceLastRead}
-                title="See everything since you last read"
-                onclick={() => app.startReview()}
-              >
-                <span class="mark"><span class="ring"></span></span>
-                <span class="body">
-                  <span class="line"><span class="who">Last read</span></span>
-                </span>
-              </button>
-            {/if}
           {/if}
         {/each}
       {/each}
@@ -162,16 +291,18 @@
     padding: 0 8px 12px;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    /* Room for a comparison's end to lie between two rows. */
+    gap: 6px;
   }
   h3 {
     margin: 0;
-    padding: 10px 12px 4px;
+    padding: 6px 12px 6px;
     font-size: 11px;
     font-weight: 600;
     color: var(--text-2);
   }
   .row {
+    position: relative;
     display: flex;
     gap: 12px;
     padding: 8px 12px;
@@ -183,18 +314,57 @@
   button.row:hover {
     background: var(--fill-hover);
   }
-  .row.selected,
-  button.row.selected:hover {
-    background: var(--accent-soft);
+  /* The two ends of the comparison: New above the newest change it takes
+     in, Old below the oldest. Each lies in the gap beside its row, so
+     nothing moves as they follow the pointer. */
+  .end {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ink);
+    pointer-events: none;
   }
-  /* Adjacent selected rows read as one range. */
-  .row.selected + .row.selected {
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
+  .end.above {
+    top: -4px;
   }
-  .row.selected:has(+ .row.selected) {
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
+  .end.below {
+    bottom: -4px;
+  }
+  .tag {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    height: 14px;
+    padding: 0 7px;
+    display: flex;
+    align-items: center;
+    border-radius: 7px;
+    background: var(--bg-inspector);
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+    color: var(--text);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+  /* Where a click would put it. */
+  .end.ghost {
+    background: repeating-linear-gradient(to right, var(--text-3) 0 5px, transparent 5px 9px);
+  }
+  .end.ghost .tag {
+    box-shadow: none;
+    border: 1.5px dashed var(--text-3);
+    color: var(--text-2);
+  }
+  /* In a gap that already holds the other line: that one keeps the middle. */
+  .end.beside {
+    background: none;
+  }
+  .end.beside .tag {
+    left: calc(50% + 42px);
   }
   .mark {
     width: 14px;
