@@ -46,6 +46,15 @@ try {
   await click("nav .row.file .label", "guide.md");
   await showing("guide.md");
   await page.waitFor(`!!document.querySelector(".cm-content [data-href]")`, { what: "the link" });
+  const top = await page.evaluate(
+    `JSON.stringify([...document.querySelectorAll(".cm-content .cm-line")].slice(0, 3)` +
+      `.map((l) => [l.classList.contains("cm-md-frontmatter"), l.classList.contains("cm-md-h"), l.textContent]))`,
+  );
+  check(
+    "frontmatter is shown as YAML, not as markdown",
+    top === JSON.stringify([[true, false, "frontmatter"], [true, false, "name: guide"], [true, false, "# a YAML comment, not a heading"]]),
+    top,
+  );
   await page.run(`
     const link = document.querySelector(".cm-content [data-href]");
     link.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));

@@ -5,6 +5,8 @@
   import { app, docInfo } from "../app.svelte";
   import { backend } from "../ipc";
   import * as startup from "../startup";
+  import { frontmatterLines } from "../markdown/frontmatter";
+  import { sectionAt } from "../markdown/sections";
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
@@ -178,14 +180,8 @@
   function describe(from: number, to: number, exact: boolean): ThreadPlace {
     const doc = view!.state.doc;
     const first = doc.lineAt(from);
-    let section: string | null = null;
-    for (let n = first.number; n >= 1; n--) {
-      const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(doc.line(n).text);
-      if (heading) {
-        section = heading[1];
-        break;
-      }
-    }
+    const frontmatter = frontmatterLines(doc.sliceString(0, 70_000));
+    const section = sectionAt((i) => doc.line(i + 1).text, first.number - 1, frontmatter);
     return { from, to, lineFrom: first.number, lineTo: doc.lineAt(to).number, section, exact };
   }
 

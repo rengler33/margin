@@ -42,6 +42,13 @@ Decisions made while building M2 and M3.
 - **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.
 - **Images load from inside the project only.** They go through Tauri's asset protocol, scoped to the project folder when it is opened. Remote images are not fetched; they stay as text.
 
+### Frontmatter
+
+- **YAML frontmatter is part of the file, read as YAML.** It is saved, diffed, attributed and commented on like any other lines; only the reading differs. In Read and Live it is drawn as a block of highlighted YAML (the way a fenced code block is, labelled "frontmatter") instead of what markdown makes of it, which is a rule and a heading. With the cursor inside in Live, and always in Source, the `---` fences show.
+- **What counts:** the very first line is `---`, a later line is `---`, and the line after the opening one isn't blank. Unclosed, it is not frontmatter, so a document that just opens with a horizontal rule is left alone, and so is one being typed until its closing fence arrives. The engine and the editor apply the same rule.
+- **A change inside it is said to be "in frontmatter"** in the timeline and on threads, where a heading would otherwise be named. A `# comment` in the YAML is not taken for a heading.
+- **Parsing:** CodeMirror's own YAML-frontmatter grammar wraps the markdown parser, switched on only when the document has a closed block; on its own it would swallow the rest of a document after any leading `---`.
+
 ### Less explaining
 
 The owner asked for explanatory text to go, in several places where the mockups have it:

@@ -43,6 +43,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
   - **Source** — raw markdown with line numbers.
 - **Reading settings (Aa):** reading font (serif / sans / mono, user choice), size, line width, line height. Mono font for source is separately configurable.
 - GitHub-flavored markdown: tables, task lists, fenced code with highlighting, footnotes. Mermaid is post-v0.
+- YAML frontmatter is shown as a block of YAML, and tracked like the rest of the file.
 - Saves write the file atomically. External changes reload in place, preserving scroll and cursor where possible.
 - **Back / Forward** (toolbar, ⌃⌘← / ⌃⌘→) step through the documents visited in the window, so following a link to another document is one step away from where you were.
 

@@ -11,7 +11,7 @@ out=$(realpath -m "${1:-$(mktemp -d)}")
 work=$(mktemp -d)
 mkdir -p "$out" "$work/atlas"
 printf '# Atlas\n\nA test project.\n\n![dot](pixel.png)\n' > "$work/atlas/README.md"
-printf '# Guide\n\nStart with [the readme](README.md).\n' > "$work/atlas/guide.md"
+printf -- '---\nname: guide\n# a YAML comment, not a heading\n---\n\n# Guide\n\nStart with [the readme](README.md).\n' > "$work/atlas/guide.md"
 # A 1×1 PNG, to check that images inside the project load.
 base64 -d > "$work/atlas/pixel.png" <<'PNG'
 iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
