@@ -5,7 +5,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { dismissable } from "../actions";
-  import { authorLabel, clockTime, dayLabel, plural, stamp, thisMachine, turnSummary } from "../format";
+  import { authorLabel, clockTime, dayLabel, stamp, turnSummary } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { versionState } from "../review/views";
   import type { AuthorKind, CommitInfo, TurnInfo } from "../types";
@@ -222,9 +222,7 @@
     <TrafficLights />
     <div class="titles" data-tauri-drag-region>
       <span class="title">History</span>
-      <span class="subtitle">
-        {app.project?.name} · {plural(app.project?.revisionCount ?? 0, "revision")} on {thisMachine(backend.platform)}
-      </span>
+      <span class="subtitle">{app.project?.name}</span>
     </div>
     <div class="middle" data-tauri-drag-region>
       <div class="segmented" role="group" aria-label="Scope">
@@ -254,8 +252,6 @@
       <span><i class="swatch ai"></i>Claude</span>
       <span><i class="swatch external"></i>External</span>
       <span><i class="swatch git"></i>Git</span>
-      <span class="grow"></span>
-      <span>Bar height = words changed</span>
     </div>
     <div class="chart" aria-hidden="true">
       {#each strip.bars as bar (bar.id)}
@@ -305,7 +301,6 @@
               </span>
               <span class="line">
                 <span class="file">{turn.relPath}</span>
-                <span class="what">{turnSummary(turn)}</span>
               </span>
             </span>
           </button>
@@ -695,13 +690,6 @@
     background: var(--fill-quiet);
     font-family: var(--font-mono);
     font-size: 11px;
-    color: var(--text-quiet);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .what {
-    font-size: 12px;
     color: var(--text-quiet);
     white-space: nowrap;
     overflow: hidden;
