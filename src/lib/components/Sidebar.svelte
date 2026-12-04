@@ -35,6 +35,10 @@
     }
   }
 
+  // Where there are no traffic lights, the panel's top row is free for the
+  // project switcher; on macOS it sits under them.
+  const lights = backend.platform === "macos";
+
   const gitTitle = (file: FileEntry) =>
     file.gitStatus === "untracked" ? "Not committed yet" : "Uncommitted changes";
 
@@ -96,10 +100,26 @@
   {/each}
 {/snippet}
 
-<aside class="sidebar">
+{#snippet projectSwitch()}
+  {#if project}
+    <button class="project" onclick={onSwitchProject} title="Switch project">
+      <span class="project-meta">
+        <span class="project-name">{project.name}</span>
+        <span class="project-path">{project.displayPath}</span>
+      </span>
+      <span class="updown"><Icon name="updown" size={14} stroke={1.6} /></span>
+    </button>
+  {/if}
+{/snippet}
+
+<aside class="sidebar" class:lights>
   <div class="chrome" data-tauri-drag-region>
-    <TrafficLights />
-    <span class="grow" data-tauri-drag-region></span>
+    {#if lights}
+      <TrafficLights />
+      <span class="grow" data-tauri-drag-region></span>
+    {:else}
+      {@render projectSwitch()}
+    {/if}
     <button class="icon-button" aria-label="Hide sidebar" onclick={() => app.toggleSidebar()}>
       <Icon name="sidebar" size={18} />
     </button>
@@ -107,13 +127,7 @@
 
   {#if project}
     <div class="head">
-      <button class="project" onclick={onSwitchProject} title="Switch project">
-        <span class="project-meta">
-          <span class="project-name">{project.name}</span>
-          <span class="project-path">{project.displayPath}</span>
-        </span>
-        <span class="updown"><Icon name="updown" size={14} stroke={1.6} /></span>
-      </button>
+      {#if lights}{@render projectSwitch()}{/if}
 
       {#if project.kind === "folder"}
         <label class="filter">
@@ -214,6 +228,24 @@
     align-self: stretch;
   }
 
+  /* The switcher in the top row: beside the hide button, a little tighter
+     so two lines fit the row. */
+  .sidebar:not(.lights) .chrome {
+    gap: 4px;
+    padding: 0 8px 0 12px;
+  }
+  .chrome .project {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 8px;
+    line-height: 1.25;
+  }
+  .sidebar:not(.lights) .head {
+    padding-top: 6px;
+  }
+  .head:empty {
+    display: none;
+  }
   .head {
     padding: 0 12px 10px;
     display: flex;
