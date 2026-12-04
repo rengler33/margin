@@ -56,8 +56,8 @@ fn mac_chrome<'a>(
         .effects(WindowEffectsConfig {
             effects: vec![Effect::Sidebar],
             state: Some(EffectState::FollowsWindowActiveState),
-            radius: None,
-            color: None,
+            // Newer Tauri releases add fields here (Liquid Glass options).
+            ..Default::default()
         })
 }
 
