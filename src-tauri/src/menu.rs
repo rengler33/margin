@@ -29,6 +29,7 @@ const FORWARDED: &[&str] = &[
     "mark-read",
     "review-changes",
     "show-history",
+    "comment",
 ];
 
 /// Install the app-wide menu bar (macOS). Other platforms attach the menu to
@@ -114,6 +115,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "Review Changes",
                 Some("CmdOrCtrl+Shift+D"),
             )?,
+            &item("comment", "Comment on Selection", Some("CmdOrCtrl+Alt+M"))?,
+            &PredefinedMenuItem::separator(app)?,
             &item("mark-read", "Mark as Read", Some("CmdOrCtrl+Shift+R"))?,
             &PredefinedMenuItem::separator(app)?,
             &item("show-history", "Full History", Some("CmdOrCtrl+Y"))?,

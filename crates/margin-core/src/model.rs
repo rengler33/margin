@@ -356,6 +356,87 @@ pub struct Timeline {
     pub revision_count: usize,
 }
 
+// ── Threads ─────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThreadKind {
+    Question,
+    ChangeRequest,
+    /// Private to the user; never included in anything sent to an AI.
+    Note,
+}
+
+impl ThreadKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThreadKind::Question => "question",
+            ThreadKind::ChangeRequest => "change_request",
+            ThreadKind::Note => "note",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "change_request" => ThreadKind::ChangeRequest,
+            "note" => ThreadKind::Note,
+            _ => ThreadKind::Question,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThreadStatus {
+    Open,
+    Resolved,
+}
+
+impl ThreadStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThreadStatus::Open => "open",
+            ThreadStatus::Resolved => "resolved",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        if s == "resolved" {
+            ThreadStatus::Resolved
+        } else {
+            ThreadStatus::Open
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentInfo {
+    pub id: i64,
+    pub author_kind: AuthorKind,
+    pub body: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadInfo {
+    pub id: i64,
+    pub file_id: i64,
+    pub kind: ThreadKind,
+    pub status: ThreadStatus,
+    /// The text the thread is about, as it was when the thread was made.
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    /// Where the editor last found the quote (its coordinates).
+    pub offset_hint: i64,
+    /// The revision the thread was created against.
+    pub created_rev: Option<i64>,
+    pub created_at: i64,
+    pub comments: Vec<CommentInfo>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,6 +701,47 @@ mod tests {
                     "revisions": 1, "baseline": false, "gitCommit": null, "aiAssisted": false,
                     "changes": 1, "wordsAdded": 2, "wordsRemoved": 3, "sections": ["Goals"],
                 }],
+            })
+        );
+    }
+
+    #[test]
+    fn thread_wire_format_matches_the_frontend() {
+        let new: crate::NewThread = serde_json::from_value(json!({
+            "kind": "changeRequest", "quote": "q", "prefix": "p", "suffix": "s",
+            "offsetHint": 12, "body": "b",
+        }))
+        .unwrap();
+        assert_eq!(new.kind, ThreadKind::ChangeRequest);
+        assert_eq!(new.offset_hint, 12);
+        let status: ThreadStatus = serde_json::from_value(json!("resolved")).unwrap();
+        assert_eq!(status, ThreadStatus::Resolved);
+
+        let thread = ThreadInfo {
+            id: 1,
+            file_id: 3,
+            kind: ThreadKind::Note,
+            status: ThreadStatus::Open,
+            quote: "q".into(),
+            prefix: "p".into(),
+            suffix: "s".into(),
+            offset_hint: 12,
+            created_rev: Some(7),
+            created_at: 9,
+            comments: vec![CommentInfo {
+                id: 2,
+                author_kind: AuthorKind::User,
+                body: "b".into(),
+                created_at: 9,
+            }],
+        };
+        assert_eq!(
+            to_value(thread).unwrap(),
+            json!({
+                "id": 1, "fileId": 3, "kind": "note", "status": "open",
+                "quote": "q", "prefix": "p", "suffix": "s", "offsetHint": 12,
+                "createdRev": 7, "createdAt": 9,
+                "comments": [{ "id": 2, "authorKind": "user", "body": "b", "createdAt": 9 }],
             })
         );
     }

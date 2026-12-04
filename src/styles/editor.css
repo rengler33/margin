@@ -324,6 +324,32 @@
   overflow-x: auto;
 }
 
+/* ── Threads ──────────────────────────────────────────────────────────────── */
+
+.md-editor .cm-editor .cm-thread {
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+  background: var(--thread-q-bg);
+  border-bottom: 2px solid var(--thread-q-line);
+}
+.md-editor .cm-editor .cm-thread-changeRequest {
+  background: var(--thread-c-bg);
+  border-bottom-color: var(--thread-c-line);
+}
+.md-editor .cm-editor .cm-thread-note {
+  background: var(--thread-n-bg);
+  border-bottom-color: var(--thread-n-line);
+}
+.md-editor .cm-editor .cm-thread-draft {
+  background: var(--selection);
+  border-bottom-color: transparent;
+  cursor: text;
+}
+.md-editor .cm-editor .cm-thread-active {
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 14%, transparent);
+}
+
 /* ── Changed since last read ──────────────────────────────────────────────── */
 
 .md-editor .cm-editor .cm-changed::before {

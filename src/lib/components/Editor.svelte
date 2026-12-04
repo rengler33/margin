@@ -7,9 +7,15 @@
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
-  import { changedStarts, createState, setChanged, setMode } from "../editor/setup";
-  import type { FileDoc } from "../types";
+  import { createState, setChanged, setMode } from "../editor/setup";
+  import { locate, makeSelector } from "../threads/anchor";
+  import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
+  import { threadPrompt } from "../threads/prompt";
+  import type { FileDoc, ThreadKind, ThreadPlace } from "../types";
+  import CommentPopover from "./CommentPopover.svelte";
+  import Icon from "./Icon.svelte";
 
+  let pane = $state<HTMLDivElement>();
   let host = $state<HTMLDivElement>();
   let view: EditorView | undefined;
   /** Set once the editor exists, so effects wait for it. */
@@ -17,19 +23,33 @@
   let session: DocSession | null = null;
   /** Bumped on every open so a slow load can't land on top of a newer one. */
   let generation = 0;
-  let changeCursor = -1;
   const scrollMemory = new Map<number, number>();
+
+  /** A box in the pane's own coordinates. */
+  interface Box {
+    left: number;
+    top: number;
+    bottom: number;
+    width: number;
+  }
+  /** The reader's current text selection, when there is one. */
+  let selection = $state<{ from: number; to: number; box: Box } | null>(null);
+  /** The selection a comment is being written about. */
+  let composing = $state<{ from: number; to: number; quote: string; box: Box } | null>(null);
 
   const sessionHost: SessionHost = {
     save: (id, content, baseHash) => backend.saveFile(id, content, baseHash),
     read: (id) => backend.readFile(id),
     onSynced({ revision }) {
       if (app.doc?.fileId === revision.fileId) app.doc = { ...app.doc, revision };
+      syncPlaces();
     },
     onMerged(doc) {
       if (app.doc?.fileId !== doc.fileId) return;
       app.doc = docInfo(doc);
       void markChanges(doc);
+      // The text moved under the threads; find each one again.
+      placeThreads();
     },
     onError: (message) => app.fail(message),
   };
@@ -53,11 +73,13 @@
       onEdit: () => session?.noteEdit(),
       onBlur: () => void session?.flush(),
       onLink: followLink,
+      extra: [threadMarks, threadClick.of((id) => app.focusThread(id))],
     });
 
   async function open(id: number | null) {
     if (!view) return;
     const mine = ++generation;
+    selection = composing = null;
 
     const previous = session;
     session = null;
@@ -68,6 +90,8 @@
     }
     if (mine !== generation) return;
 
+    app.threads = [];
+    app.places = {};
     if (id === null) {
       app.doc = null;
       app.loadError = null;
@@ -91,13 +115,12 @@
     session = new DocSession(view, id, doc, sessionHost);
     app.doc = docInfo(doc);
     app.loadError = null;
-    changeCursor = -1;
 
     const top = scrollMemory.get(id) ?? 0;
     requestAnimationFrame(() => {
       if (mine === generation && view) view.scrollDOM.scrollTop = top;
     });
-    await markChanges(doc);
+    await Promise.all([markChanges(doc), loadThreads(id)]);
   }
 
   /** Put a bar beside every line that differs from the last-read version. */
@@ -123,6 +146,295 @@
     const author = kinds.size === 1 ? [...kinds][0] : "external";
     view.dispatch({ effects: setChanged.of({ ranges, author }) });
   }
+
+  // ── Threads ───────────────────────────────────────────────────────────────
+
+  async function loadThreads(fileId: number) {
+    const mine = generation;
+    try {
+      const threads = await backend.listThreads(fileId);
+      if (mine !== generation) return;
+      app.threads = threads;
+      placeThreads();
+    } catch (e) {
+      if (mine === generation) app.fail(e);
+    }
+  }
+
+  /** Line numbers and section for a range of the open document. */
+  function describe(from: number, to: number, exact: boolean): ThreadPlace {
+    const doc = view!.state.doc;
+    const first = doc.lineAt(from);
+    let section: string | null = null;
+    for (let n = first.number; n >= 1; n--) {
+      const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(doc.line(n).text);
+      if (heading) {
+        section = heading[1];
+        break;
+      }
+    }
+    return { from, to, lineFrom: first.number, lineTo: doc.lineAt(to).number, section, exact };
+  }
+
+  /** Find every open thread's text in the document as it is now. */
+  function placeThreads() {
+    if (!view) return;
+    const text = view.state.doc.toString();
+    const marks: ThreadMark[] = [];
+    const places: Record<number, ThreadPlace | null> = {};
+    const moved: Array<[number, number]> = [];
+    for (const thread of app.threads) {
+      if (thread.status !== "open") continue;
+      const anchor = locate(text, thread);
+      places[thread.id] = anchor ? describe(anchor.from, anchor.to, anchor.exact) : null;
+      if (!anchor) continue;
+      marks.push({ id: thread.id, from: anchor.from, to: anchor.to, kind: thread.kind });
+      if (anchor.from !== thread.offsetHint) moved.push([thread.id, anchor.from]);
+    }
+    app.places = places;
+    showMarks(marks);
+    const fileId = session?.fileId;
+    if (moved.length && fileId !== undefined) {
+      backend.rememberAnchors(fileId, moved).catch(() => {});
+      for (const [id, offset] of moved) {
+        const thread = app.threads.find((t) => t.id === id);
+        if (thread) thread.offsetHint = offset;
+      }
+    }
+  }
+
+  function showMarks(marks: ThreadMark[]) {
+    if (!view) return;
+    const all = composing
+      ? [...marks, { id: 0, from: composing.from, to: composing.to, kind: "draft" as ThreadKind }]
+      : marks;
+    view.dispatch({ effects: setThreadMarks.of({ marks: all, active: app.activeThread }) });
+  }
+
+  /** Marks as they stand, after edits have carried them along. */
+  function currentMarks(): ThreadMark[] {
+    if (!view) return [];
+    const kinds = new Map(app.threads.map((t) => [t.id, t.kind]));
+    return [...threadRanges(view.state)]
+      .filter(([id]) => kinds.has(id))
+      .map(([id, range]) => ({ id, ...range, kind: kinds.get(id)! }));
+  }
+
+  /** Refresh line numbers after an edit, without searching again. */
+  function syncPlaces() {
+    if (!view) return;
+    const places = { ...app.places };
+    for (const [id, range] of threadRanges(view.state)) {
+      if (places[id]) places[id] = describe(range.from, range.to, places[id]!.exact);
+    }
+    app.places = places;
+  }
+
+  /** Scroll a thread's text into view. */
+  export function showThread(id: number) {
+    const range = view && threadRanges(view.state).get(id);
+    if (!view || !range) return;
+    view.dispatch({ effects: EditorView.scrollIntoView(range.from, { y: "center" }) });
+  }
+
+  /** The text for "Copy as prompt" on an existing thread. */
+  export function promptFor(id: number): string | null {
+    const thread = app.threads.find((t) => t.id === id);
+    if (!thread || !app.doc) return null;
+    syncPlaces();
+    const place = app.places[id];
+    return threadPrompt({
+      relPath: app.doc.relPath,
+      kind: thread.kind,
+      quote: thread.quote,
+      lines: place ? { from: place.lineFrom, to: place.lineTo } : null,
+      messages: thread.comments.map((c) => c.body),
+    });
+  }
+
+  // Threads were added, resolved or removed: redraw the highlights.
+  $effect(() => {
+    const signature = app.threads.map((t) => `${t.id}:${t.status}`).join(",");
+    void signature;
+    if (ready) untrack(placeThreads);
+  });
+  $effect(() => {
+    void app.activeThread;
+    if (ready) untrack(() => showMarks(currentMarks()));
+  });
+
+  // ── Selection: formatting and commenting ──────────────────────────────────
+
+  let dragging = false;
+  let settle: ReturnType<typeof setTimeout>;
+
+  function readSelection() {
+    if (!view || !pane || composing || dragging) return;
+    const native = getSelection();
+    if (
+      !native ||
+      native.isCollapsed ||
+      !native.anchorNode ||
+      !native.focusNode ||
+      !view.contentDOM.contains(native.anchorNode) ||
+      !view.contentDOM.contains(native.focusNode)
+    ) {
+      selection = null;
+      return;
+    }
+    const a = view.posAtDOM(native.anchorNode, native.anchorOffset);
+    const b = view.posAtDOM(native.focusNode, native.focusOffset);
+    const from = Math.min(a, b);
+    const to = Math.max(a, b);
+    if (from === to || !view.state.sliceDoc(from, to).trim()) {
+      selection = null;
+      return;
+    }
+    const rect = native.getRangeAt(0).getBoundingClientRect();
+    const origin = pane.getBoundingClientRect();
+    selection = {
+      from,
+      to,
+      box: {
+        left: rect.left - origin.left,
+        top: rect.top - origin.top,
+        bottom: rect.bottom - origin.top,
+        width: rect.width,
+      },
+    };
+  }
+
+  function onSelectionChange() {
+    clearTimeout(settle);
+    settle = setTimeout(readSelection, 120);
+  }
+
+  /** Wrap the selection in a markdown mark, or unwrap it if it already is. */
+  function wrap(mark: string) {
+    if (!view || !selection) return;
+    const { from, to } = selection;
+    const doc = view.state.doc;
+    const n = mark.length;
+    const inside = doc.sliceString(from, to);
+    if (inside.length >= 2 * n && inside.startsWith(mark) && inside.endsWith(mark)) {
+      view.dispatch({
+        changes: [
+          { from, to: from + n },
+          { from: to - n, to },
+        ],
+        selection: { anchor: from, head: to - 2 * n },
+        userEvent: "input.format",
+      });
+    } else if (doc.sliceString(from - n, from) === mark && doc.sliceString(to, to + n) === mark) {
+      view.dispatch({
+        changes: [
+          { from: from - n, to: from },
+          { from: to, to: to + n },
+        ],
+        selection: { anchor: from - n, head: to - n },
+        userEvent: "input.format",
+      });
+    } else {
+      view.dispatch({
+        changes: [
+          { from, insert: mark },
+          { from: to, insert: mark },
+        ],
+        selection: { anchor: from + n, head: to + n },
+        userEvent: "input.format",
+      });
+    }
+    view.focus();
+  }
+
+  /** Turn the selection into a link and leave the cursor where the URL goes. */
+  function link() {
+    if (!view || !selection) return;
+    const { from, to } = selection;
+    view.dispatch({
+      changes: [
+        { from, insert: "[" },
+        { from: to, insert: "]()" },
+      ],
+      selection: { anchor: to + 3 },
+      userEvent: "input.format",
+    });
+    view.focus();
+    selection = null;
+  }
+
+  /** Start a comment on the selection. Returns false if there is none. */
+  export function comment(): boolean {
+    readSelection();
+    if (!view || !selection) return false;
+    const { from, to, box } = selection;
+    composing = { from, to, box, quote: view.state.sliceDoc(from, to) };
+    selection = null;
+    showMarks(currentMarks());
+    return true;
+  }
+
+  function cancelComment() {
+    if (!composing) return;
+    composing = null;
+    showMarks(currentMarks());
+  }
+
+  async function submitComment(kind: ThreadKind, body: string) {
+    const fileId = session?.fileId;
+    if (!view || !composing || fileId === undefined) return;
+    const selector = makeSelector(view.state.doc.toString(), composing.from, composing.to);
+    try {
+      const thread = await backend.createThread(fileId, { ...selector, kind, body });
+      composing = null;
+      app.threads = [...app.threads, thread];
+      app.focusThread(thread.id);
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  async function copyDraftPrompt(kind: ThreadKind, body: string) {
+    if (!view || !composing || !app.doc) return;
+    const doc = view.state.doc;
+    const prompt = threadPrompt({
+      relPath: app.doc.relPath,
+      kind,
+      quote: composing.quote,
+      lines: { from: doc.lineAt(composing.from).number, to: doc.lineAt(composing.to).number },
+      messages: [body.trim()],
+    });
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  // Where the floating pieces go, kept inside the pane.
+  const TOOLBAR_WIDTH = 252;
+  const POPOVER_WIDTH = 420;
+  const clampLeft = (left: number, width: number) =>
+    Math.max(8, Math.min(left, (pane?.clientWidth ?? 800) - width - 8));
+  const toolbarAt = $derived.by(() => {
+    if (!selection) return null;
+    const { box } = selection;
+    const width = app.mode === "read" ? 104 : TOOLBAR_WIDTH;
+    return {
+      left: clampLeft(box.left + box.width / 2 - width / 2, width),
+      // Above the selection unless that would leave the pane.
+      top: box.top > 52 ? box.top - 44 : box.bottom + 8,
+    };
+  });
+  const popoverAt = $derived.by(() => {
+    if (!composing) return null;
+    const { box } = composing;
+    const below = box.bottom + 12;
+    const above = below + 250 > (pane?.clientHeight ?? 600) && box.top > 270;
+    return { left: clampLeft(box.left, POPOVER_WIDTH), top: above ? box.top - 12 : below, above };
+  });
+
+  // ── Hooks for the window ──────────────────────────────────────────────────
 
   /** Save anything pending. Resolves once it is on disk. */
   export function flush(): Promise<void> {
@@ -150,19 +462,7 @@
     }
   }
 
-  /** Scroll to the next change since the read marker, wrapping at the end. */
-  export function nextChange() {
-    if (!view) return;
-    const starts = changedStarts(view.state);
-    if (!starts.length) return;
-    changeCursor = (changeCursor + 1) % starts.length;
-    view.dispatch({
-      effects: EditorView.scrollIntoView(starts[changeCursor], { y: "start", yMargin: 96 }),
-    });
-  }
-
   export function clearChanges() {
-    changeCursor = -1;
     view?.dispatch({ effects: setChanged.of({ ranges: [], author: "external" }) });
   }
 
@@ -176,11 +476,28 @@
     const onScroll = () => {
       const scrolled = scroller.scrollTop > 24;
       if (scrolled !== app.scrolled) app.scrolled = scrolled;
+      // The toolbar is pinned to the selection; let it catch up.
+      if (selection) onSelectionChange();
+    };
+    const onDown = () => {
+      dragging = true;
+      selection = null;
+    };
+    const onUp = () => {
+      dragging = false;
+      onSelectionChange();
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("mousedown", onDown);
+    window.addEventListener("mouseup", onUp);
+    document.addEventListener("selectionchange", onSelectionChange);
     ready = true;
     return () => {
       scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mouseup", onUp);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      clearTimeout(settle);
       generation++;
       session?.dispose();
       view?.destroy();
@@ -205,15 +522,126 @@
   } as const;
 </script>
 
-<div
-  class="md-editor"
-  bind:this={host}
-  style:--reading-font={fonts[app.reading.font]}
-  style:--reading-size="{app.reading.size}px"
-  style:--reading-width="{app.reading.width}px"
-  style:--reading-leading={app.reading.lineHeight}
-  style:--source-font={app.reading.sourceFont === "system"
-    ? "var(--font-mono-system)"
-    : "var(--font-mono)"}
-  style:--source-size="{app.reading.sourceSize}px"
-></div>
+<div class="pane" bind:this={pane}>
+  <div
+    class="md-editor"
+    bind:this={host}
+    style:--reading-font={fonts[app.reading.font]}
+    style:--reading-size="{app.reading.size}px"
+    style:--reading-width="{app.reading.width}px"
+    style:--reading-leading={app.reading.lineHeight}
+    style:--source-font={app.reading.sourceFont === "system"
+      ? "var(--font-mono-system)"
+      : "var(--font-mono)"}
+    style:--source-size="{app.reading.sourceSize}px"
+  ></div>
+
+  {#if toolbarAt && !composing}
+    <!-- Buttons keep the selection alive by not taking focus on mousedown. -->
+    <div
+      class="selection-bar"
+      role="toolbar"
+      aria-label="Selection"
+      tabindex="-1"
+      style:left="{toolbarAt.left}px"
+      style:top="{toolbarAt.top}px"
+      onmousedown={(e) => e.preventDefault()}
+    >
+      {#if app.mode !== "read"}
+        <button aria-label="Bold" class="bold" onclick={() => wrap("**")}>B</button>
+        <button aria-label="Italic" class="italic" onclick={() => wrap("*")}>i</button>
+        <button aria-label="Code" class="code" onclick={() => wrap("`")}>&lt;/&gt;</button>
+        <button aria-label="Link" onclick={link}><Icon name="link" size={15} stroke={1.7} /></button>
+        <span class="rule"></span>
+      {/if}
+      <button class="comment" onclick={() => comment()}>
+        <Icon name="comment" size={14} stroke={1.6} />
+        Comment
+      </button>
+    </div>
+  {/if}
+
+  {#if composing && popoverAt}
+    <CommentPopover
+      quote={composing.quote}
+      left={popoverAt.left}
+      top={popoverAt.top}
+      above={popoverAt.above}
+      onSubmit={submitComment}
+      onCopyPrompt={copyDraftPrompt}
+      onCancel={cancelComment}
+    />
+  {/if}
+</div>
+
+<style>
+  .pane {
+    position: relative;
+    height: 100%;
+  }
+  .selection-bar {
+    position: absolute;
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 10px;
+    background: #1d1d1f;
+    color: #ffffff;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    animation: rise 140ms var(--ease-out);
+  }
+  @media (prefers-color-scheme: dark) {
+    .selection-bar {
+      background: #3a3a3c;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  .selection-bar button {
+    min-width: 30px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+  }
+  .selection-bar button:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .bold {
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .italic {
+    font-style: italic;
+    font-family: Georgia, serif;
+    font-size: 15px;
+  }
+  .code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .rule {
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .selection-bar .comment {
+    gap: 6px;
+    padding: 0 10px;
+    background: rgba(255, 255, 255, 0.16);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .selection-bar .comment:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+</style>

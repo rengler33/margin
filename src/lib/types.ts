@@ -215,3 +215,51 @@ export interface Review {
   from: Point;
   to: Point;
 }
+
+// ── Threads ──────────────────────────────────────────────────────────────────
+
+export type ThreadKind = "question" | "changeRequest" | "note";
+export type ThreadStatus = "open" | "resolved";
+
+export interface CommentInfo {
+  id: number;
+  authorKind: AuthorKind;
+  body: string;
+  createdAt: number;
+}
+
+export interface ThreadInfo {
+  id: number;
+  fileId: number;
+  kind: ThreadKind;
+  status: ThreadStatus;
+  quote: string;
+  prefix: string;
+  suffix: string;
+  offsetHint: number;
+  createdRev: number | null;
+  createdAt: number;
+  comments: CommentInfo[];
+}
+
+export interface NewThread {
+  kind: ThreadKind;
+  quote: string;
+  prefix: string;
+  suffix: string;
+  offsetHint: number;
+  body: string;
+}
+
+/** Where a thread's text currently is in the open document. */
+export interface ThreadPlace {
+  from: number;
+  to: number;
+  /** One-based line numbers. */
+  lineFrom: number;
+  lineTo: number;
+  /** The heading it sits under. */
+  section: string | null;
+  /** False when the text was edited since the thread was made. */
+  exact: boolean;
+}
