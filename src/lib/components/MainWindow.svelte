@@ -4,9 +4,11 @@
   import { backend } from "../ipc";
   import type { FileChange, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
-  import Inspector from "./Inspector.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
+  import ReviewPane from "./ReviewPane.svelte";
+  import ReviewToolbar from "./ReviewToolbar.svelte";
   import Sidebar from "./Sidebar.svelte";
+  import Timeline from "./Timeline.svelte";
   import Toolbar from "./Toolbar.svelte";
   import UnreadBanner from "./UnreadBanner.svelte";
 
@@ -14,6 +16,8 @@
   let sidebar = $state<Sidebar>();
   let toolbar = $state<Toolbar>();
   let projectMenu = $state(false);
+  // History is how a comparison is chosen, so it is always there in review.
+  const showTimeline = $derived(app.inspector || app.review !== null);
   /** Ticks so "4 min ago" stays true while the window sits open. */
   let now = $state(Date.now());
 
@@ -29,10 +33,62 @@
       await backend.markRead(doc.fileId);
       if (app.doc?.fileId === doc.fileId) app.doc = { ...app.doc, unread: null };
       editor?.clearChanges();
+      if (app.review?.from.type === "lastRead") app.endReview();
     } catch (e) {
       app.fail(e);
     }
   }
+
+  /** Review what changed since the last read. */
+  function review() {
+    if (app.doc?.unread) app.startReview();
+  }
+
+  /** Put the version on the right of the comparison back on disk. */
+  async function restore() {
+    const target = app.review?.to;
+    const fileId = app.selectedId;
+    if (!target || fileId === null) return;
+    try {
+      await editor?.flush();
+      await backend.restoreVersion(fileId, target);
+      app.endReview();
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  // Leaving review: the editor catches up with whatever was kept or reverted.
+  let wasReviewing = false;
+  $effect(() => {
+    const reviewing = app.review !== null;
+    if (wasReviewing && !reviewing) void editor?.reloadInfo();
+    wasReviewing = reviewing;
+  });
+
+  // The selected file's history, kept current as revisions arrive.
+  $effect(() => {
+    const fileId = app.doc?.fileId;
+    void app.doc?.revision.id;
+    void app.doc?.unread;
+    void app.diff;
+    if (fileId === undefined) {
+      app.timeline = null;
+      return;
+    }
+    let stale = false;
+    backend
+      .fileTimeline(fileId)
+      .then((timeline) => {
+        if (!stale) app.timeline = timeline;
+      })
+      .catch((e) => {
+        if (!stale) app.fail(e);
+      });
+    return () => {
+      stale = true;
+    };
+  });
 
   /** Anything that swaps the project out from under the editor saves first. */
   async function replaceProject(action: () => Promise<unknown>) {
@@ -76,6 +132,10 @@
       case "mark-read":
         void markRead();
         break;
+      case "review-changes":
+        if (app.review) app.endReview();
+        else review();
+        break;
       case "open-folder":
         void replaceProject(() => backend.pickProjectFolder());
         break;
@@ -99,6 +159,10 @@
     ",": "reading-settings",
   };
   function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && app.review && !event.defaultPrevented) {
+      app.endReview();
+      return;
+    }
     if (!backend.mock || !(event.metaKey || event.ctrlKey) || event.altKey) return;
     const id = KEYS[event.key.toLowerCase()];
     if (!id) return;
@@ -147,11 +211,24 @@
   </div>
 
   <div class="main">
-    <Toolbar bind:this={toolbar} onNextChange={() => editor?.nextChange()} {now} />
+    {#if app.review}
+      <ReviewToolbar {now} onMarkRead={markRead} onRestore={restore} />
+    {:else}
+      <Toolbar bind:this={toolbar} onReview={review} {now} />
+    {/if}
     <div class="body">
       <main>
-        <UnreadBanner onReview={() => editor?.nextChange()} onMarkRead={markRead} />
-        <Editor bind:this={editor} />
+        {#if !app.review}
+          <UnreadBanner onReview={review} onMarkRead={markRead} />
+        {/if}
+        <!-- The editor stays mounted under a review so its session keeps
+             following the file. -->
+        <div class="editor" class:covered={app.review !== null} inert={app.review !== null}>
+          <Editor bind:this={editor} />
+        </div>
+        {#if app.review}
+          <ReviewPane prepare={() => editor?.flush() ?? Promise.resolve()} onChanged={() => void editor?.reloadInfo()} />
+        {/if}
         {#if app.loadError}
           <div class="placeholder" role="alert">
             <p class="placeholder-title">This file can’t be shown</p>
@@ -167,8 +244,8 @@
           </div>
         {/if}
       </main>
-      <div class="slot right" class:closed={!app.inspector} inert={!app.inspector}>
-        <Inspector {now} />
+      <div class="slot right" class:closed={!showTimeline} inert={!showTimeline}>
+        <Timeline {now} />
       </div>
     </div>
   </div>
@@ -231,6 +308,12 @@
     position: relative;
     flex: 1;
     min-width: 0;
+  }
+  .editor {
+    height: 100%;
+  }
+  .editor.covered {
+    visibility: hidden;
   }
 
   .placeholder {

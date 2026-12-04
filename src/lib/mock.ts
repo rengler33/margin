@@ -8,15 +8,25 @@
  */
 
 import type { Backend, Unlisten } from "./ipc";
+import { diffItems, tokens } from "./review/linediff";
+import { splitLines } from "./review/redline";
 import type {
   AuthorKind,
+  FileDiff,
   FileDoc,
   FileEntry,
   GitStatus,
+  Hunk,
+  HunkRef,
   Platform,
+  Point,
+  PointInfo,
   ProjectState,
   RecentProject,
   RevisionInfo,
+  Timeline,
+  TimelineEntry,
+  TurnInfo,
 } from "./types";
 
 const AUTH_V1 = `# Auth Redesign
@@ -120,11 +130,68 @@ const FILES: Array<{
   { path: "CLAUDE.md", content: "# Notes for Claude\n\nRun `make test` before committing.\n" },
 ];
 
+type MockRevision = RevisionInfo & { content: string };
+
 interface MockFile {
   entry: FileEntry;
   content: string;
-  revisions: Array<RevisionInfo & { content: string }>;
+  revisions: MockRevision[];
   readRev: number | null;
+  /** What the reader has seen, once individual changes have been kept. */
+  readContent: string | null;
+}
+
+// A rough stand-in for the engine's diff, enough to exercise the review UI.
+
+function lineHunks(oldText: string, newText: string): HunkRef[] {
+  const hunks: HunkRef[] = [];
+  for (const run of diffItems(splitLines(oldText), splitLines(newText))) {
+    const last = hunks[hunks.length - 1];
+    if (last && last.oldStart + last.oldLines === run.fromA && last.newStart + last.newLines === run.fromB) {
+      last.oldLines += run.toA - run.fromA;
+      last.newLines += run.toB - run.fromB;
+    } else {
+      hunks.push({
+        oldStart: run.fromA,
+        oldLines: run.toA - run.fromA,
+        newStart: run.fromB,
+        newLines: run.toB - run.fromB,
+      });
+    }
+  }
+  return hunks;
+}
+
+function sectionAt(lines: string[], index: number): string | null {
+  for (let i = Math.min(index, lines.length - 1); i >= 0; i--) {
+    const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(lines[i]);
+    if (heading) return heading[1];
+  }
+  return null;
+}
+
+function describe(oldText: string, newText: string) {
+  const oldLines = splitLines(oldText);
+  const newLines = splitLines(newText);
+  const words = (lines: string[]) => tokens(lines.join("\n")).filter((t) => t.trim());
+  return lineHunks(oldText, newText).map((ref) => {
+    const before = words(oldLines.slice(ref.oldStart, ref.oldStart + ref.oldLines));
+    const after = words(newLines.slice(ref.newStart, ref.newStart + ref.newLines));
+    const runs = diffItems(before, after);
+    return {
+      ...ref,
+      wordsAdded: runs.reduce((n, r) => n + r.toB - r.fromB, 0),
+      wordsRemoved: runs.reduce((n, r) => n + r.toA - r.fromA, 0),
+      section: ref.newLines ? sectionAt(newLines, ref.newStart) : sectionAt(oldLines, ref.oldStart),
+      oldText: oldLines.slice(ref.oldStart, ref.oldStart + ref.oldLines).join("\n"),
+      newText: newLines.slice(ref.newStart, ref.newStart + ref.newLines).join("\n"),
+    };
+  });
+}
+
+function splice(lines: string[], start: number, count: number, replacement: string[]): string {
+  const out = [...lines.slice(0, start), ...replacement, ...lines.slice(start + count)];
+  return out.length ? out.join("\n") + "\n" : "";
 }
 
 /** Not a real hash; only needs to change when the content does. */
@@ -133,8 +200,6 @@ function hashOf(text: string): string {
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return (h >>> 0).toString(16).padStart(8, "0") + text.length.toString(16);
 }
-
-const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 export function mockBackend(): Backend {
   const params = new URLSearchParams(location.search);
@@ -186,8 +251,16 @@ export function mockBackend(): Backend {
       content: "",
       revisions: [],
       readRev: null,
+      readContent: null,
     };
-    if (seed.unreadFrom) {
+    if (seed.unreadFrom && seed.path.endsWith("auth-redesign.md")) {
+      // Three turns since the last read: someone else, you, someone else.
+      file.readRev = addRevision(file, seed.unreadFrom, "external", minutesAgo(180), true).id;
+      const question = "- How long do we keep revoked token IDs?\n";
+      addRevision(file, seed.unreadFrom + question, "external", minutesAgo(11));
+      addRevision(file, (seed.unreadFrom + question).replace("existing users", "current users"), "user", minutesAgo(9));
+      addRevision(file, seed.content.replace("existing users", "current users"), "external", minutesAgo(4));
+    } else if (seed.unreadFrom) {
       file.readRev = addRevision(file, seed.unreadFrom, "external", minutesAgo(180), true).id;
       addRevision(file, seed.content, "external", minutesAgo(4));
     } else {
@@ -196,9 +269,127 @@ export function mockBackend(): Backend {
     files.set(file.entry.id, file);
   });
 
-  const isUnread = (file: MockFile) => {
-    const read = file.revisions.find((r) => r.id === file.readRev);
-    return !read || read.content !== file.content;
+  const readText = (file: MockFile): string | null =>
+    file.readContent ?? file.revisions.find((r) => r.id === file.readRev)?.content ?? null;
+  const isUnread = (file: MockFile) => readText(file) !== file.content;
+  const info = ({ content: _content, ...revision }: MockRevision): RevisionInfo => revision;
+
+  const resolve = (file: MockFile, point: Point): { info: PointInfo; content: string; chain: number | null } => {
+    const at = (revision: MockRevision | undefined, content: string) => ({
+      info: { point, at: revision?.createdAt ?? null, revision: revision ? info(revision) : null, commit: null },
+      content,
+      chain: revision?.id ?? 0,
+    });
+    switch (point.type) {
+      case "now":
+        return at(file.revisions[file.revisions.length - 1], file.content);
+      case "lastRead":
+        return at(file.revisions.find((r) => r.id === file.readRev), readText(file) ?? "");
+      case "revision": {
+        const revision = file.revisions.find((r) => r.id === point.id);
+        if (!revision) throw new Error(`unknown revision id ${point.id}`);
+        return at(revision, revision.content);
+      }
+      case "commit":
+        throw new Error("The mock project has no commits to compare");
+    }
+  };
+
+  const diffOf = (file: MockFile, from: Point, to: Point): FileDiff => {
+    const a = resolve(file, from);
+    const b = resolve(file, to);
+    const between =
+      a.chain !== null && b.chain !== null && b.chain > a.chain
+        ? file.revisions.filter((r) => r.id > a.chain! && r.id <= b.chain!)
+        : [];
+    const hunks: Hunk[] = describe(a.content, b.content).map(({ oldText, newText, ...hunk }) => {
+      // Whoever first wrote the new lines (or first dropped the old ones).
+      const author = between.find((r) =>
+        newText ? r.content.includes(newText) : !r.content.includes(oldText),
+      );
+      return {
+        ...hunk,
+        author: author
+          ? {
+              kind: author.authorKind,
+              name: author.authorName,
+              revisionId: author.id,
+              turnId: author.turnId,
+              at: author.createdAt,
+            }
+          : null,
+      };
+    });
+    return {
+      fileId: file.entry.id,
+      relPath: file.entry.relPath,
+      from: a.info,
+      to: b.info,
+      old: a.content,
+      new: b.content,
+      hunks,
+      stats: {
+        changes: hunks.length,
+        wordsAdded: hunks.reduce((n, h) => n + h.wordsAdded, 0),
+        wordsRemoved: hunks.reduce((n, h) => n + h.wordsRemoved, 0),
+      },
+      canKeep: from.type === "lastRead" && to.type === "now" && a.info.revision !== null,
+      canRevert: to.type === "now",
+    };
+  };
+
+  const findHunk = (diff: FileDiff, ref: HunkRef) => {
+    const hunk = diff.hunks.find(
+      (h) =>
+        h.oldStart === ref.oldStart &&
+        h.oldLines === ref.oldLines &&
+        h.newStart === ref.newStart &&
+        h.newLines === ref.newLines,
+    );
+    if (!hunk) throw new Error("The file has changed since this comparison was made. Review it again.");
+    return hunk;
+  };
+
+  const turnsOf = (file: MockFile): TurnInfo[] => {
+    const turns: TurnInfo[] = [];
+    for (const revision of [...file.revisions].reverse()) {
+      const last = turns[turns.length - 1];
+      if (last && last.id === revision.turnId) {
+        last.startedAt = revision.createdAt;
+        last.parentRev = revision.parentId;
+        last.revisions++;
+        continue;
+      }
+      turns.push({
+        id: revision.turnId,
+        fileId: file.entry.id,
+        relPath: file.entry.relPath,
+        authorKind: revision.authorKind,
+        authorName: revision.authorName,
+        startedAt: revision.createdAt,
+        endedAt: revision.createdAt,
+        parentRev: revision.parentId,
+        lastRev: revision.id,
+        revisions: 1,
+        baseline: revision.baseline,
+        gitCommit: null,
+        aiAssisted: false,
+        changes: 0,
+        wordsAdded: 0,
+        wordsRemoved: 0,
+        sections: [],
+      });
+    }
+    for (const turn of turns) {
+      const before = file.revisions.find((r) => r.id === turn.parentRev)?.content ?? "";
+      const after = file.revisions.find((r) => r.id === turn.lastRev)!.content;
+      const hunks = describe(before, after);
+      turn.changes = hunks.length;
+      turn.wordsAdded = hunks.reduce((n, h) => n + h.wordsAdded, 0);
+      turn.wordsRemoved = hunks.reduce((n, h) => n + h.wordsRemoved, 0);
+      turn.sections = [...new Set(hunks.map((h) => h.section).filter((s): s is string => !!s))];
+    }
+    return turns;
   };
 
   const state = (): ProjectState => ({
@@ -219,9 +410,10 @@ export function mockBackend(): Backend {
   });
 
   const docOf = (file: MockFile): FileDoc => {
-    const { content: _content, ...revision } = file.revisions[file.revisions.length - 1];
+    const revision = info(file.revisions[file.revisions.length - 1]);
     const read = file.revisions.find((r) => r.id === file.readRev);
     const since = file.revisions.filter((r) => !read || r.id > read.id);
+    const pending = describe(readText(file) ?? "", file.content);
     return {
       fileId: file.entry.id,
       relPath: file.entry.relPath,
@@ -232,9 +424,9 @@ export function mockBackend(): Backend {
         ? {
             sinceRev: read?.id ?? null,
             sinceAt: read?.createdAt ?? null,
-            changes: Math.max(1, since.length + 1),
-            wordsAdded: Math.max(0, wordCount(file.content) - wordCount(read?.content ?? "")),
-            wordsRemoved: 0,
+            changes: pending.length,
+            wordsAdded: pending.reduce((n, h) => n + h.wordsAdded, 0),
+            wordsRemoved: pending.reduce((n, h) => n + h.wordsRemoved, 0),
             authors: [...new Set(since.map((r) => r.authorKind))].map((kind) => ({
               kind,
               name: null,
@@ -313,7 +505,10 @@ export function mockBackend(): Backend {
       if (content !== file.content) {
         const wasRead = !isUnread(file);
         const revision = addRevision(file, content, "user", Date.now());
-        if (wasRead) file.readRev = revision.id;
+        if (wasRead) {
+          file.readRev = revision.id;
+          file.readContent = null;
+        }
         file.entry.gitStatus ??= "modified";
       }
       emit("project:updated", state());
@@ -323,18 +518,92 @@ export function mockBackend(): Backend {
     markRead: async (fileId) => {
       const file = get(fileId);
       file.readRev = file.revisions[file.revisions.length - 1].id;
+      file.readContent = null;
       emit("project:updated", state());
     },
-    fileHistory: async (fileId) =>
-      get(fileId)
-        .revisions.map(({ content: _content, ...revision }) => revision)
-        .reverse(),
-    revisionContent: async (revId) => {
-      for (const file of files.values()) {
-        const revision = file.revisions.find((r) => r.id === revId);
-        if (revision) return revision.content;
+
+    fileTimeline: async (fileId): Promise<Timeline> => {
+      const file = get(fileId);
+      const entries: TimelineEntry[] = turnsOf(file).map((turn) => ({ type: "turn", ...turn }));
+      // One commit, placed just after the baseline, as in the mockups.
+      const baseline = file.revisions[0];
+      entries.splice(Math.max(0, entries.length - 1), 0, {
+        type: "commit",
+        id: "a3f91c2d0b6e4f5a8c7d9e1f2a3b4c5d6e7f8091",
+        author: "You",
+        at: baseline.createdAt + 60_000,
+        summary: "Draft auth redesign spec",
+        aiAssisted: false,
+      });
+      return {
+        entries,
+        readRev: file.readRev,
+        currentRev: file.revisions[file.revisions.length - 1].id,
+        revisionCount: file.revisions.length,
+      };
+    },
+    projectTimeline: async (limit, query) => {
+      const q = query?.trim().toLowerCase();
+      return [...files.values()]
+        .flatMap(turnsOf)
+        .filter((turn) => {
+          if (!q) return true;
+          const file = get(turn.fileId);
+          const before = file.revisions.find((r) => r.id === turn.parentRev)?.content ?? "";
+          const after = file.revisions.find((r) => r.id === turn.lastRev)!.content;
+          return describe(before, after).some((h) => (h.oldText + "\n" + h.newText).toLowerCase().includes(q));
+        })
+        .sort((a, b) => b.endedAt - a.endedAt)
+        .slice(0, limit);
+    },
+    contentAt: async (fileId, point) => resolve(get(fileId), point).content,
+    fileDiff: async (fileId, from, to) => diffOf(get(fileId), from, to),
+    keepChange: async (fileId, ref) => {
+      const file = get(fileId);
+      const diff = diffOf(file, { type: "lastRead" }, { type: "now" });
+      const hunk = findHunk(diff, ref);
+      const newLines = splitLines(diff.new).slice(hunk.newStart, hunk.newStart + hunk.newLines);
+      const seen = splice(splitLines(diff.old), hunk.oldStart, hunk.oldLines, newLines);
+      if (lineHunks(seen, file.content).length) {
+        file.readContent = seen;
+      } else {
+        file.readRev = file.revisions[file.revisions.length - 1].id;
+        file.readContent = null;
       }
-      throw new Error(`unknown revision id ${revId}`);
+      emit("project:updated", state());
+      return diffOf(file, { type: "lastRead" }, { type: "now" });
+    },
+    revertChange: async (fileId, from, ref) => {
+      const file = get(fileId);
+      const diff = diffOf(file, from, { type: "now" });
+      const hunk = findHunk(diff, ref);
+      const oldLines = splitLines(diff.old).slice(hunk.oldStart, hunk.oldStart + hunk.oldLines);
+      const revision = addRevision(
+        file,
+        splice(splitLines(diff.new), hunk.newStart, hunk.newLines, oldLines),
+        "user",
+        Date.now(),
+      );
+      emit("file:changed", {
+        fileId,
+        relPath: file.entry.relPath,
+        kind: { type: "modified" },
+        revision: info(revision),
+      });
+      emit("project:updated", state());
+      return diffOf(file, from, { type: "now" });
+    },
+    restoreVersion: async (fileId, point) => {
+      const file = get(fileId);
+      const revision = addRevision(file, resolve(file, point).content, "user", Date.now());
+      emit("file:changed", {
+        fileId,
+        relPath: file.entry.relPath,
+        kind: { type: "modified" },
+        revision: info(revision),
+      });
+      emit("project:updated", state());
+      return docOf(file);
     },
 
     getSettings: async () => ({ ...settings }),

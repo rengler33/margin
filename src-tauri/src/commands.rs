@@ -8,11 +8,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use margin_core::{FileDoc, Project, ProjectState, RecentProject, RevisionInfo, SaveOutcome};
+use margin_core::{
+    FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, Point, Project, ProjectState,
+    RecentProject, RevisionInfo, SaveOutcome, Timeline, TurnInfo,
+};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::session::{emit_project, AppState};
+use crate::session::{emit_project, AppState, FILE_CHANGED};
 use crate::windows;
 
 type CmdResult<T> = Result<T, String>;
@@ -139,13 +142,110 @@ pub fn mark_read(app: AppHandle, state: State<'_, AppState>, file_id: i64) -> Cm
 }
 
 #[tauri::command(async)]
-pub fn file_history(state: State<'_, AppState>, file_id: i64) -> CmdResult<Vec<RevisionInfo>> {
-    project(&state)?.history(file_id).map_err(err)
+pub fn file_timeline(state: State<'_, AppState>, file_id: i64) -> CmdResult<Timeline> {
+    project(&state)?.timeline(file_id).map_err(err)
+}
+
+/// Recent turns across the whole project, optionally only those whose
+/// changed text contains `query`.
+#[tauri::command(async)]
+pub fn project_timeline(
+    state: State<'_, AppState>,
+    limit: usize,
+    query: Option<String>,
+) -> CmdResult<Vec<TurnInfo>> {
+    project(&state)?
+        .project_timeline(limit, query.as_deref())
+        .map_err(err)
 }
 
 #[tauri::command(async)]
-pub fn revision_content(state: State<'_, AppState>, rev_id: i64) -> CmdResult<String> {
-    project(&state)?.revision_content(rev_id).map_err(err)
+pub fn content_at(state: State<'_, AppState>, file_id: i64, point: Point) -> CmdResult<String> {
+    project(&state)?.content_at(file_id, &point).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn file_diff(
+    state: State<'_, AppState>,
+    file_id: i64,
+    from: Point,
+    to: Point,
+) -> CmdResult<FileDiff> {
+    project(&state)?.diff(file_id, &from, &to).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn keep_change(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    hunk: HunkRef,
+) -> CmdResult<FileDiff> {
+    let project = project(&state)?;
+    let diff = project.keep_change(file_id, hunk).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(diff)
+}
+
+#[tauri::command(async)]
+pub fn revert_change(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    from: Point,
+    hunk: HunkRef,
+) -> CmdResult<FileDiff> {
+    let project = project(&state)?;
+    let diff = project.revert_change(file_id, &from, hunk).map_err(err)?;
+    announce_write(
+        &app,
+        &project,
+        &diff.rel_path,
+        file_id,
+        diff.to.revision.clone(),
+    );
+    Ok(diff)
+}
+
+#[tauri::command(async)]
+pub fn restore_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    point: Point,
+) -> CmdResult<FileDoc> {
+    let project = project(&state)?;
+    let doc = project.restore(file_id, &point).map_err(err)?;
+    announce_write(
+        &app,
+        &project,
+        &doc.rel_path,
+        file_id,
+        Some(doc.revision.clone()),
+    );
+    Ok(doc)
+}
+
+/// The engine wrote a file on the user's behalf (a revert, a restore): tell
+/// the windows the same way a change from outside would be told, so an open
+/// editor picks it up.
+fn announce_write(
+    app: &AppHandle,
+    project: &Project,
+    rel_path: &str,
+    file_id: i64,
+    revision: Option<RevisionInfo>,
+) {
+    let _ = app.emit(
+        FILE_CHANGED,
+        FileChange {
+            file_id,
+            rel_path: rel_path.to_string(),
+            kind: FileChangeKind::Modified,
+            revision,
+        },
+    );
+    emit_project(app, project);
 }
 
 #[tauri::command(async)]

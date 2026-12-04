@@ -34,7 +34,7 @@ fn reviewed() -> (Fixture, margin_core::Project, i64) {
             "- first question\n- second question\n",
         ),
     );
-    project.reconcile(&[path.clone()]).unwrap();
+    project.reconcile(std::slice::from_ref(&path)).unwrap();
     // You: change a goal.
     let doc = project.read_file(id).unwrap();
     saved(

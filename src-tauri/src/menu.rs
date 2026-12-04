@@ -27,6 +27,7 @@ const FORWARDED: &[&str] = &[
     "filter-files",
     "reading-settings",
     "mark-read",
+    "review-changes",
 ];
 
 /// Install the app-wide menu bar (macOS). Other platforms attach the menu to
@@ -106,11 +107,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         app,
         "Document",
         true,
-        &[&item(
-            "mark-read",
-            "Mark as Read",
-            Some("CmdOrCtrl+Shift+R"),
-        )?],
+        &[
+            &item(
+                "review-changes",
+                "Review Changes",
+                Some("CmdOrCtrl+Shift+D"),
+            )?,
+            &item("mark-read", "Mark as Read", Some("CmdOrCtrl+Shift+R"))?,
+        ],
     )?;
 
     let window = Submenu::with_items(

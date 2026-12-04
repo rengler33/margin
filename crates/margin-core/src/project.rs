@@ -691,12 +691,4 @@ impl Project {
         self.owned_file(&store, file_id)?;
         store.revisions(file_id, None)
     }
-
-    /// The content a file had at a given revision.
-    pub fn revision_content(&self, rev_id: i64) -> Result<String> {
-        let store = self.lock();
-        let rev = store.revision(rev_id)?;
-        self.owned_file(&store, rev.file_id)?;
-        store.blob_text(&rev.blob_hash)
-    }
 }

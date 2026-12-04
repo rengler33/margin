@@ -1,6 +1,14 @@
 /** Small presentation helpers shared across components. */
 
-import type { AuthorKind, AuthorSummary, Platform } from "./types";
+import type {
+  AuthorKind,
+  AuthorSummary,
+  Platform,
+  Point,
+  PointInfo,
+  Timeline,
+  TurnInfo,
+} from "./types";
 
 const DAY = 86_400_000;
 
@@ -113,3 +121,108 @@ export function shortcut(platform: Platform, keys: string): string {
 /** "this Mac" on macOS, "this computer" elsewhere. */
 export const thisMachine = (platform: Platform) =>
   platform === "macos" ? "this Mac" : "this computer";
+
+// ── Review ───────────────────────────────────────────────────────────────────
+
+/** A stable identity for a point, for comparing and keying. */
+export const pointKey = (point: Point): string =>
+  point.type === "revision" || point.type === "commit" ? `${point.type}:${point.id}` : point.type;
+
+/** "Today 2:09 PM", "Yesterday 5:48 PM", "Nov 28 9:14 AM" — or just the time today. */
+export function stamp(ms: number, now = Date.now()): string {
+  const day = dayLabel(ms, now);
+  return day === "Today" ? clockTime(ms) : `${day} ${clockTime(ms)}`;
+}
+
+const shortCommit = (id: string) => id.slice(0, 7);
+
+/** How a resolved point is named in the compare controls. */
+export function pointLabel(info: PointInfo, now = Date.now()): string {
+  switch (info.point.type) {
+    case "now":
+      return "Now";
+    case "lastRead":
+      return info.at === null ? "Never read" : `Last read · ${stamp(info.at, now)}`;
+    case "commit":
+      return `Commit ${shortCommit(info.point.id)}`;
+    case "revision": {
+      const r = info.revision;
+      if (!r) return "Earlier version";
+      const who = r.baseline ? "First seen" : authorLabel(r.authorKind, r.authorName);
+      return `${who} · ${stamp(r.createdAt, now)}`;
+    }
+  }
+}
+
+/** "in Goals", "in Summary and Goals", "in Summary and 3 others". */
+export function inSections(sections: string[]): string {
+  if (!sections.length) return "";
+  if (sections.length === 1) return ` in ${sections[0]}`;
+  if (sections.length === 2) return ` in ${sections[0]} and ${sections[1]}`;
+  return ` in ${sections[0]} and ${sections.length - 1} others`;
+}
+
+/** One line saying what a turn did. */
+export function turnSummary(turn: TurnInfo): string {
+  if (turn.baseline) return "Already here when you opened the project";
+  const where = inSections(turn.sections);
+  switch (turn.authorKind) {
+    case "user":
+      return plural(turn.revisions, "edit") + where;
+    case "git": {
+      const parts = [turn.gitCommit ? `Commit ${shortCommit(turn.gitCommit)}` : "A git operation"];
+      if (turn.aiAssisted) parts.push("AI-assisted");
+      return parts.join(" · ") + where;
+    }
+    case "ai":
+      return plural(turn.changes, "change") + where;
+    case "external":
+      return "Changed outside Margin" + (where ? ` ·${where.replace(" in ", " ")}` : "");
+  }
+}
+
+export interface PointOption {
+  point: Point;
+  label: string;
+  detail: string;
+  mark: "ring" | "diamond" | AuthorKind;
+}
+
+/** Every point a comparison can start or end at, newest first. */
+export function pointOptions(timeline: Timeline | null, now = Date.now()): PointOption[] {
+  const out: PointOption[] = [
+    { point: { type: "now" }, label: "Now", detail: "The file on disk", mark: "ring" },
+  ];
+  const lastRead: PointOption = {
+    point: { type: "lastRead" },
+    label: "Last read",
+    detail: "Where you finished reading",
+    mark: "ring",
+  };
+  let placed = false;
+  for (const entry of timeline?.entries ?? []) {
+    if (entry.type === "commit") {
+      out.push({
+        point: { type: "commit", id: entry.id },
+        label: `Commit ${shortCommit(entry.id)}`,
+        detail: entry.summary,
+        mark: "diamond",
+      });
+      continue;
+    }
+    if (!placed && timeline?.readRev != null && entry.lastRev <= timeline.readRev) {
+      out.push(lastRead);
+      placed = true;
+    }
+    // The newest turn ends at "Now", which is already listed.
+    if (entry.lastRev === timeline?.currentRev) continue;
+    out.push({
+      point: { type: "revision", id: entry.lastRev },
+      label: `${entry.baseline ? "First seen" : authorLabel(entry.authorKind, entry.authorName)} · ${stamp(entry.endedAt, now)}`,
+      detail: turnSummary(entry),
+      mark: entry.baseline ? "ring" : entry.authorKind === "git" ? "diamond" : entry.authorKind,
+    });
+  }
+  if (!placed) out.push(lastRead);
+  return out;
+}
