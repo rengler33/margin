@@ -1,6 +1,6 @@
 # Margin — v0 Spec
 
-> Status: Draft · Last updated 2026-12-03
+> Status: Draft · M0 and M1 built, M2 next · Last updated 2026-12-03
 
 ## What Margin is
 
@@ -98,10 +98,11 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 ### Data model (draft)
 
 ```
-projects    id, identity, path, name, created_at
-files       id, project_id, rel_path, current_blob, renamed_from
-blobs       hash (blake3), content (zstd)
-revisions   id, file_id, blob_hash, parent_id, author_kind, author_name, turn_id, created_at
+projects    id, identity, path, name, kind, created_at, last_opened_at
+files       id, project_id, rel_path, current_rev, current_blob, renamed_from, deleted_at, mtime_ns, size, git_oid
+blobs       hash (blake3), content (zstd), size
+revisions   id, file_id, blob_hash, parent_id, author_kind, author_name, turn_id, created_at,
+            head_commit, git_commit, ai_assisted, baseline
 turns       id, file_id, author_kind, author_name, agent_session, started_at, ended_at
 threads     id, file_id, kind, status, quote, prefix, suffix, offset_hint, created_rev, created_at
 comments    id, thread_id, author_kind, body, created_at
@@ -109,7 +110,7 @@ read_marks  file_id, rev_id, updated_at
 settings    key, value
 ```
 
-`author_kind` ∈ `user | ai | git | external`.
+`author_kind` ∈ `user | ai | git | external`. The schema lives in `crates/margin-core/src/store.rs`.
 
 ## Architecture
 
@@ -122,21 +123,22 @@ settings    key, value
 | Storage | SQLite via `rusqlite`; blobs hashed with blake3, compressed with zstd |
 | File watching | `notify` crate (FSEvents on macOS) |
 | Git (read-only) | `gix` (gitoxide) |
-| Frontend | TypeScript; framework TBD (Svelte or Solid favored for weight) |
+| Frontend | TypeScript, Svelte 5 |
 
 macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy, native menus and context menus, system font for the interface, spring animations, cold start under 300 ms.
 
 ## Milestones
 
 ### M0 — Spikes (de-risk)
-- Live-preview editor in CodeMirror 6 that round-trips any markdown byte-for-byte.
-- Tauri window with native Mac chrome and vibrancy — confirm it can look the part.
-- Watcher → snapshot → diff pipeline against a real repo with an agent editing files.
+- ✅ Live-preview editor in CodeMirror 6 that round-trips any markdown byte-for-byte.
+- ⚠️ Tauri window with native Mac chrome and vibrancy — written, but not yet run on a Mac.
+- ✅ Watcher → snapshot → diff pipeline against a real repo with an agent editing files.
 
 ### M1 — Reader and editor
-- Welcome window, open folder, sidebar file list with git status.
-- Read / Live / Source modes, reading settings.
-- Snapshots and the unread marker.
+- ✅ Welcome window, open folder, sidebar file list with git status.
+- ✅ Read / Live / Source modes, reading settings.
+- ✅ Snapshots and the unread marker.
+- Not yet: footnotes and images render as source; no find-in-document.
 
 ### M2 — History
 - Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
@@ -152,7 +154,6 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 
 ## Open questions
 
-- Frontend framework: Svelte vs Solid vs React.
 - How comments reach the AI: hooks + CLI, MCP server, or both.
 - Do we index non-`.md` text files (e.g. `.mdx`, `.txt`)?
 - Retention: prune old revisions, or keep everything (storage is cheap)?

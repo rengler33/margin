@@ -106,7 +106,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         app,
         "Document",
         true,
-        &[&item("mark-read", "Mark as Read", Some("CmdOrCtrl+Shift+R"))?],
+        &[&item(
+            "mark-read",
+            "Mark as Read",
+            Some("CmdOrCtrl+Shift+R"),
+        )?],
     )?;
 
     let window = Submenu::with_items(

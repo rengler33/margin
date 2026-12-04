@@ -22,7 +22,9 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 fn project(state: &AppState) -> CmdResult<Arc<Project>> {
-    state.project().ok_or_else(|| "No project is open".to_string())
+    state
+        .project()
+        .ok_or_else(|| "No project is open".to_string())
 }
 
 #[tauri::command(async)]
@@ -63,7 +65,9 @@ pub fn open_picked(
     app: &AppHandle,
     picked: Option<tauri_plugin_dialog::FilePath>,
 ) -> CmdResult<Option<ProjectState>> {
-    let Some(picked) = picked else { return Ok(None) };
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
     let path = picked.into_path().map_err(err)?;
     windows::open_project(app, &path).map(Some).map_err(err)
 }

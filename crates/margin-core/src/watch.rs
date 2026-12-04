@@ -221,10 +221,11 @@ impl Filter {
             let Ok(rel) = path.strip_prefix(&self.root) else {
                 continue;
             };
-            if rel
-                .components()
-                .any(|c| c.as_os_str().to_str().is_some_and(|s| NOISE.contains(&s) || s == ".git"))
-            {
+            if rel.components().any(|c| {
+                c.as_os_str()
+                    .to_str()
+                    .is_some_and(|s| NOISE.contains(&s) || s == ".git")
+            }) {
                 continue;
             }
             if let Some(single) = &self.single_file {
@@ -249,10 +250,13 @@ fn is_git_state(inside: &Path) -> bool {
     if name.ends_with(".lock") {
         return false;
     }
-    match inside.components().next().and_then(|c| c.as_os_str().to_str()) {
-        Some("HEAD" | "ORIG_HEAD" | "index" | "packed-refs" | "refs") => true,
-        _ => false,
-    }
+    matches!(
+        inside
+            .components()
+            .next()
+            .and_then(|c| c.as_os_str().to_str()),
+        Some("HEAD" | "ORIG_HEAD" | "index" | "packed-refs" | "refs")
+    )
 }
 
 #[cfg(test)]
@@ -284,9 +288,16 @@ mod tests {
     fn markdown_writes_are_collected_once() {
         let b = batch(
             &filter(),
-            &[(WRITE, "/p/specs/a.md"), (WRITE, "/p/specs/a.md"), (CREATE, "/p/b.md")],
+            &[
+                (WRITE, "/p/specs/a.md"),
+                (WRITE, "/p/specs/a.md"),
+                (CREATE, "/p/b.md"),
+            ],
         );
-        assert_eq!(b.paths, vec![PathBuf::from("/p/b.md"), PathBuf::from("/p/specs/a.md")]);
+        assert_eq!(
+            b.paths,
+            vec![PathBuf::from("/p/b.md"), PathBuf::from("/p/specs/a.md")]
+        );
         assert!(!b.rescan && !b.git);
     }
 
@@ -319,7 +330,10 @@ mod tests {
             single_file: Some("a.md".into()),
             git_dirs: vec![],
         };
-        let b = batch(&f, &[(WRITE, "/p/a.md"), (WRITE, "/p/b.md"), (CREATE, "/p/dir")]);
+        let b = batch(
+            &f,
+            &[(WRITE, "/p/a.md"), (WRITE, "/p/b.md"), (CREATE, "/p/dir")],
+        );
         assert_eq!(b.paths, vec![PathBuf::from("/p/a.md")]);
         assert!(!b.rescan);
     }

@@ -230,8 +230,7 @@ impl Store {
         })
     }
 
-    const PROJECT_COLS: &'static str =
-        "id, identity, path, name, kind, created_at, last_opened_at";
+    const PROJECT_COLS: &'static str = "id, identity, path, name, kind, created_at, last_opened_at";
 
     pub fn project(&self, id: &str) -> Result<Option<ProjectRow>> {
         Ok(self
@@ -765,8 +764,12 @@ mod tests {
     fn revisions_chain_and_dedupe_blobs() {
         let (store, file) = store_with_file();
         let r1 = store.record_revision(baseline(file, "one", 1)).unwrap();
-        let r2 = store.record_revision(rev(file, "two", AuthorKind::User, 2)).unwrap();
-        let r3 = store.record_revision(rev(file, "one", AuthorKind::User, 3)).unwrap();
+        let r2 = store
+            .record_revision(rev(file, "two", AuthorKind::User, 2))
+            .unwrap();
+        let r3 = store
+            .record_revision(rev(file, "one", AuthorKind::User, 3))
+            .unwrap();
 
         assert!(r1.baseline && r1.parent_id.is_none());
         assert_eq!(r2.parent_id, Some(r1.id));
@@ -787,24 +790,39 @@ mod tests {
         let min = 60_000;
         let base = store.record_revision(baseline(file, "0", 0)).unwrap();
         // Same author kind as the baseline, but the baseline stands alone.
-        let e1 = store.record_revision(rev(file, "1", AuthorKind::External, min)).unwrap();
-        let u1 = store.record_revision(rev(file, "2", AuthorKind::User, 2 * min)).unwrap();
-        let u2 = store.record_revision(rev(file, "3", AuthorKind::User, 5 * min)).unwrap();
+        let e1 = store
+            .record_revision(rev(file, "1", AuthorKind::External, min))
+            .unwrap();
+        let u1 = store
+            .record_revision(rev(file, "2", AuthorKind::User, 2 * min))
+            .unwrap();
+        let u2 = store
+            .record_revision(rev(file, "3", AuthorKind::User, 5 * min))
+            .unwrap();
         // The gap is measured from the last change, not the start of the turn.
-        let u3 = store.record_revision(rev(file, "4", AuthorKind::User, 14 * min)).unwrap();
-        let u4 = store.record_revision(rev(file, "5", AuthorKind::User, 30 * min)).unwrap();
+        let u3 = store
+            .record_revision(rev(file, "4", AuthorKind::User, 14 * min))
+            .unwrap();
+        let u4 = store
+            .record_revision(rev(file, "5", AuthorKind::User, 30 * min))
+            .unwrap();
 
         assert_ne!(base.turn_id, e1.turn_id);
         assert_ne!(e1.turn_id, u1.turn_id);
         assert_eq!(u1.turn_id, u2.turn_id);
         assert_eq!(u2.turn_id, u3.turn_id);
-        assert_ne!(u3.turn_id, u4.turn_id, "more than 10 idle minutes starts a new turn");
+        assert_ne!(
+            u3.turn_id, u4.turn_id,
+            "more than 10 idle minutes starts a new turn"
+        );
     }
 
     #[test]
     fn turns_split_on_author_name() {
         let (store, file) = store_with_file();
-        store.record_revision(rev(file, "0", AuthorKind::External, 0)).unwrap();
+        store
+            .record_revision(rev(file, "0", AuthorKind::External, 0))
+            .unwrap();
         let mut a = rev(file, "1", AuthorKind::Git, 1);
         a.author_name = Some("Sam");
         let mut b = rev(file, "2", AuthorKind::Git, 2);
@@ -817,22 +835,39 @@ mod tests {
     #[test]
     fn deleted_files_free_their_path() {
         let (store, file) = store_with_file();
-        assert!(store.insert_file("p", "a.md").is_err(), "live paths are unique");
+        assert!(
+            store.insert_file("p", "a.md").is_err(),
+            "live paths are unique"
+        );
         store.set_file_deleted(file, Some(10)).unwrap();
         let again = store.insert_file("p", "a.md").unwrap();
         assert_ne!(again, file);
-        assert_eq!(store.deleted_file_at("p", "a.md").unwrap().unwrap().id, file);
+        assert_eq!(
+            store.deleted_file_at("p", "a.md").unwrap().unwrap().id,
+            file
+        );
         assert_eq!(store.live_files("p").unwrap().len(), 1);
     }
 
     #[test]
     fn delete_project_removes_history_and_orphan_blobs() {
         let (store, file) = store_with_file();
-        let r = store.record_revision(rev(file, "one", AuthorKind::External, 1)).unwrap();
-        store.record_revision(rev(file, "two", AuthorKind::User, 2)).unwrap();
+        let r = store
+            .record_revision(rev(file, "one", AuthorKind::External, 1))
+            .unwrap();
+        store
+            .record_revision(rev(file, "two", AuthorKind::User, 2))
+            .unwrap();
         store.set_read_mark(file, r.id, 3).unwrap();
         store.delete_project("p").unwrap();
-        for table in ["projects", "files", "revisions", "turns", "read_marks", "blobs"] {
+        for table in [
+            "projects",
+            "files",
+            "revisions",
+            "turns",
+            "read_marks",
+            "blobs",
+        ] {
             let n: i64 = store
                 .conn
                 .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))

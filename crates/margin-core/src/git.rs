@@ -220,6 +220,8 @@ mod tests {
         ));
         assert!(has_claude_trailer("x\n\nco-authored-by:   Claude Opus 4"));
         assert!(!has_claude_trailer("Mention Claude in the body\n"));
-        assert!(!has_claude_trailer("x\n\nCo-Authored-By: Sam Rivera <sam@example.com>"));
+        assert!(!has_claude_trailer(
+            "x\n\nCo-Authored-By: Sam Rivera <sam@example.com>"
+        ));
     }
 }

@@ -60,7 +60,9 @@ pub fn scan_folder(root: &Path) -> Result<Scan> {
     for entry in walker {
         // Unreadable directories and the like are skipped, not fatal.
         let Ok(entry) = entry else { continue };
-        let Some(file_type) = entry.file_type() else { continue };
+        let Some(file_type) = entry.file_type() else {
+            continue;
+        };
         if file_type.is_dir() {
             scan.dirs.push(entry.path().to_path_buf());
             continue;
@@ -68,7 +70,9 @@ pub fn scan_folder(root: &Path) -> Result<Scan> {
         if !file_type.is_file() || !is_markdown(entry.path()) {
             continue;
         }
-        let Ok(rel) = entry.path().strip_prefix(root) else { continue };
+        let Ok(rel) = entry.path().strip_prefix(root) else {
+            continue;
+        };
         let Ok(meta) = entry.metadata() else { continue };
         scan.files.push(ScannedFile {
             rel_path: to_slash(rel),

@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use margin_core::watch::{Batch, ProjectWatcher, Targets};
-use margin_core::{AuthorKind, Engine, FileChangeKind, GitStatus, Project, ProjectKind, SaveOutcome};
+use margin_core::{
+    AuthorKind, Engine, FileChangeKind, GitStatus, Project, ProjectKind, SaveOutcome,
+};
 use tempfile::TempDir;
 
 struct Fixture {
@@ -140,28 +142,44 @@ fn first_open_baselines_everything_as_read() {
     assert!(state.git.is_none());
     assert_eq!(state.revision_count, 2);
 
-    let doc = project.read_file(file_id(&project, "specs/auth.md")).unwrap();
+    let doc = project
+        .read_file(file_id(&project, "specs/auth.md"))
+        .unwrap();
     assert_eq!(doc.content, "# Auth\n\nDraft.\n");
     assert!(doc.revision.baseline);
     assert!(doc.unread.is_none());
 
-    assert_eq!(tree(&fx.root), before, "opening a project writes nothing into it");
+    assert_eq!(
+        tree(&fx.root),
+        before,
+        "opening a project writes nothing into it"
+    );
 }
 
 #[test]
 fn unexplained_disk_changes_are_external_and_unread() {
     let fx = Fixture::new();
-    fx.write("spec.md", "# Spec\n\nNo change for current users.\n\n## Open\n\n- one\n");
+    fx.write(
+        "spec.md",
+        "# Spec\n\nNo change for current users.\n\n## Open\n\n- one\n",
+    );
     let project = fx.open();
     let id = file_id(&project, "spec.md");
 
-    fx.write("spec.md", "# Spec\n\nNo change for existing users.\n\n## Open\n\n- one\n- two\n");
+    fx.write(
+        "spec.md",
+        "# Spec\n\nNo change for existing users.\n\n## Open\n\n- one\n- two\n",
+    );
     let changes = project.reconcile(&[fx.root.join("spec.md")]).unwrap();
 
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].kind, FileChangeKind::Modified);
     let rev = changes[0].revision.as_ref().unwrap();
-    assert_eq!(rev.author_kind, AuthorKind::External, "never guessed to be an AI");
+    assert_eq!(
+        rev.author_kind,
+        AuthorKind::External,
+        "never guessed to be an AI"
+    );
     assert!(!rev.baseline);
 
     assert!(project.state().unwrap().files[0].unread);
@@ -177,7 +195,10 @@ fn unexplained_disk_changes_are_external_and_unread() {
     assert!(project.read_file(id).unwrap().unread.is_none());
 
     // Nothing changed: reconciling again records nothing.
-    assert!(project.reconcile(&[fx.root.join("spec.md")]).unwrap().is_empty());
+    assert!(project
+        .reconcile(&[fx.root.join("spec.md")])
+        .unwrap()
+        .is_empty());
     assert_eq!(project.history(id).unwrap().len(), 2);
 }
 
@@ -207,15 +228,24 @@ fn saving_is_yours_byte_exact_and_leaves_no_trace() {
     let edited = "# Spec\r\n\r\nBody, edited — ✓\r\n";
     let hash = saved(project.save_file(id, edited, &doc.hash).unwrap());
 
-    assert_eq!(fs::read(fx.root.join("spec.md")).unwrap(), edited.as_bytes());
+    assert_eq!(
+        fs::read(fx.root.join("spec.md")).unwrap(),
+        edited.as_bytes()
+    );
     assert_eq!(tree(&fx.root), before, "no temp or sidecar files");
     let doc = project.read_file(id).unwrap();
     assert_eq!(doc.hash, hash);
     assert_eq!(doc.revision.author_kind, AuthorKind::User);
-    assert!(doc.unread.is_none(), "your own edit doesn't need your attention");
+    assert!(
+        doc.unread.is_none(),
+        "your own edit doesn't need your attention"
+    );
 
     // The watcher will report our own write; it must not become a revision.
-    assert!(project.reconcile(&[fx.root.join("spec.md")]).unwrap().is_empty());
+    assert!(project
+        .reconcile(&[fx.root.join("spec.md")])
+        .unwrap()
+        .is_empty());
     // Saving the same content again is a no-op.
     saved(project.save_file(id, edited, &hash).unwrap());
     assert_eq!(project.history(id).unwrap().len(), 2);
@@ -237,7 +267,11 @@ fn saving_over_an_unseen_change_is_a_conflict() {
     };
     assert_eq!(disk.content, "theirs\n");
     assert_eq!(disk.revision.author_kind, AuthorKind::External);
-    assert_eq!(fx.read("spec.md"), "theirs\n", "their write is not clobbered");
+    assert_eq!(
+        fx.read("spec.md"),
+        "theirs\n",
+        "their write is not clobbered"
+    );
 
     // After merging against the new base, the save goes through.
     saved(project.save_file(id, "theirs\nmine\n", &disk.hash).unwrap());
@@ -248,7 +282,10 @@ fn saving_over_an_unseen_change_is_a_conflict() {
         .iter()
         .map(|r| r.author_kind)
         .collect();
-    assert_eq!(kinds, [AuthorKind::User, AuthorKind::External, AuthorKind::External]);
+    assert_eq!(
+        kinds,
+        [AuthorKind::User, AuthorKind::External, AuthorKind::External]
+    );
 }
 
 #[test]
@@ -260,7 +297,11 @@ fn editing_an_unread_file_keeps_it_unread() {
 
     fx.write("spec.md", "one\ntwo\n");
     let doc = project.read_file(id).unwrap();
-    saved(project.save_file(id, "one\ntwo\nthree\n", &doc.hash).unwrap());
+    saved(
+        project
+            .save_file(id, "one\ntwo\nthree\n", &doc.hash)
+            .unwrap(),
+    );
 
     let unread = project.read_file(id).unwrap().unread.expect("still unread");
     let kinds: Vec<_> = unread.authors.iter().map(|a| a.kind).collect();
@@ -289,25 +330,37 @@ fn new_files_are_unread_with_no_marker() {
 #[test]
 fn history_follows_renames_deletes_and_returns() {
     let fx = Fixture::new();
-    fx.write("rate-limit.md", "# Rate limits\n\nline 1\nline 2\nline 3\nline 4\n");
+    fx.write(
+        "rate-limit.md",
+        "# Rate limits\n\nline 1\nline 2\nline 3\nline 4\n",
+    );
     fx.write("other.md", "unrelated\n");
     let project = fx.open();
     let id = file_id(&project, "rate-limit.md");
 
     // Plain rename.
-    fs::rename(fx.root.join("rate-limit.md"), fx.root.join("rate-limits.md")).unwrap();
+    fs::rename(
+        fx.root.join("rate-limit.md"),
+        fx.root.join("rate-limits.md"),
+    )
+    .unwrap();
     let changes = project.reconcile(&[]).unwrap();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].file_id, id);
     assert_eq!(
         changes[0].kind,
-        FileChangeKind::Renamed { from: "rate-limit.md".into() }
+        FileChangeKind::Renamed {
+            from: "rate-limit.md".into()
+        }
     );
     assert!(changes[0].revision.is_none());
 
     // Renamed and edited in one go.
     fs::remove_file(fx.root.join("rate-limits.md")).unwrap();
-    fx.write("specs/limits.md", "# Rate limits\n\nline 1\nline 2\nline 3\nline 4\nline 5\n");
+    fx.write(
+        "specs/limits.md",
+        "# Rate limits\n\nline 1\nline 2\nline 3\nline 4\nline 5\n",
+    );
     let changes = project.reconcile(&[]).unwrap();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].file_id, id);
@@ -345,7 +398,14 @@ fn git_status_and_branch() {
     assert_eq!(git.branch.as_deref(), Some("main"));
     assert_eq!(git.uncommitted, 2);
     assert_eq!(git.head.unwrap().len(), 7);
-    let status = |rel: &str| state.files.iter().find(|f| f.rel_path == rel).unwrap().git_status;
+    let status = |rel: &str| {
+        state
+            .files
+            .iter()
+            .find(|f| f.rel_path == rel)
+            .unwrap()
+            .git_status
+    };
     assert_eq!(status("clean.md"), None);
     assert_eq!(status("docs/modified.md"), Some(GitStatus::Modified));
     assert_eq!(status("new.md"), Some(GitStatus::Untracked));
@@ -389,7 +449,10 @@ fn committed_changes_that_arrive_are_attributed_to_git() {
     fx.write("spec.md", "v3\n");
     fx.commit_all("Fix typo");
     fx.git(&["checkout", "-q", "main"]);
-    assert!(project.reconcile(&[]).unwrap().is_empty(), "back on main: nothing changed");
+    assert!(
+        project.reconcile(&[]).unwrap().is_empty(),
+        "back on main: nothing changed"
+    );
     fx.git(&["merge", "-q", "--ff-only", "theirs"]);
 
     let changes = project.reconcile(&[fx.root.join("spec.md")]).unwrap();
@@ -397,7 +460,10 @@ fn committed_changes_that_arrive_are_attributed_to_git() {
     assert_eq!(rev.author_kind, AuthorKind::Git);
     assert_eq!(rev.author_name.as_deref(), Some("Sam Rivera"));
     assert!(rev.git_commit.is_some());
-    assert!(rev.ai_assisted, "a commit in the range has a Claude trailer");
+    assert!(
+        rev.ai_assisted,
+        "a commit in the range has a Claude trailer"
+    );
     assert!(project.read_file(id).unwrap().unread.is_some());
 }
 
@@ -413,7 +479,10 @@ fn committing_your_own_edit_is_not_a_git_change() {
 
     saved(project.save_file(id, "v2\n", &doc.hash).unwrap());
     fx.commit_all("Mine");
-    assert!(project.reconcile(&[fx.root.join("spec.md")]).unwrap().is_empty());
+    assert!(project
+        .reconcile(&[fx.root.join("spec.md")])
+        .unwrap()
+        .is_empty());
 
     // A later uncommitted edit from outside is External, even though HEAD
     // has moved since the file's last revision.
@@ -456,7 +525,12 @@ fn a_moved_project_is_recognised_by_its_git_identity() {
     let clone = fx.root.with_file_name("example-clone");
     git(
         moved.parent().unwrap(),
-        &["clone", "-q", moved.to_str().unwrap(), clone.to_str().unwrap()],
+        &[
+            "clone",
+            "-q",
+            moved.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
     );
     let second = fx.engine.open_project(&clone).unwrap();
     assert_ne!(second.id(), project_id);
