@@ -3,7 +3,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { dismissable } from "../actions";
-  import { avatarColor, initials, shortcut } from "../format";
+  import { shortcut } from "../format";
   import type { RecentProject } from "../types";
   import Icon from "./Icon.svelte";
 
@@ -38,7 +38,7 @@
     <div class="label">Recent projects</div>
     {#each recents as project (project.id)}
       <button role="menuitem" onclick={() => pick(() => backend.openProject(project.path))}>
-        <span class="avatar" style:background={avatarColor(project.name)}>{initials(project.name)}</span>
+        <span class="glyph"><Icon name={project.kind === "file" ? "file" : "folder"} /></span>
         <span class="name">{project.name}</span>
         {#if project.unread > 0}<span class="dot" aria-label="Has unread changes"></span>{/if}
       </button>
@@ -112,18 +112,6 @@
   button:focus-visible kbd,
   button:focus-visible .glyph {
     color: inherit;
-  }
-  .avatar {
-    width: 18px;
-    height: 18px;
-    border-radius: 5px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    font-size: 8px;
-    font-weight: 700;
   }
   .glyph {
     width: 18px;

@@ -49,21 +49,6 @@ export function dayLabel(ms: number, now = Date.now()): string {
   return (sameYear ? dateFormat : dateYearFormat).format(ms);
 }
 
-/** Two letters for a project's avatar: "example-api" → "AT". */
-export function initials(name: string): string {
-  const letters = name.replace(/[^\p{L}\p{N}]+/gu, "");
-  return (letters.slice(0, 2) || "?").toUpperCase();
-}
-
-const AVATAR_COLORS = ["#1D1D1F", "#2F5D50", "#5B4B8A", "#7A4B2A", "#1F4E79", "#6B2D4F"];
-
-/** A stable colour per project name. */
-export function avatarColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
-}
-
 /** How an author is named in the interface. Never guesses at "Claude". */
 export function authorLabel(kind: AuthorKind, name: string | null): string {
   switch (kind) {

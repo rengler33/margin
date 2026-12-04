@@ -137,7 +137,6 @@
     <div class="messages">
       {#each thread.comments as comment (comment.id)}
         <div class="message">
-          <span class="avatar" aria-hidden="true">Y</span>
           <div class="text">
             <span class="byline">
               <strong>{authorLabel(comment.authorKind, null)}</strong>
@@ -349,19 +348,6 @@
   .message {
     display: flex;
     gap: 10px;
-  }
-  .avatar {
-    width: 22px;
-    height: 22px;
-    flex-shrink: 0;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    font-size: 11px;
-    font-weight: 600;
   }
   .text {
     min-width: 0;

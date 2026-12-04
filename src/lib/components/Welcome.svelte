@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { backend } from "../ipc";
-  import { avatarColor, dayLabel, initials, plural, shortcut } from "../format";
+  import { dayLabel, plural, shortcut } from "../format";
   import type { RecentProject } from "../types";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
@@ -118,13 +118,6 @@
         {#each recents as project (project.id)}
           <li>
             <button class="recent" onclick={() => openRecent(project)} disabled={busy}>
-              {#if project.missing}
-                <span class="avatar missing"><Icon name="relink" stroke={1.6} /></span>
-              {:else}
-                <span class="avatar" style:background={avatarColor(project.name)}>
-                  {initials(project.name)}
-                </span>
-              {/if}
               <span class="meta">
                 <span class="name">{project.name}</span>
                 {#if project.missing}
@@ -305,23 +298,6 @@
   .recent:hover,
   .recent:focus-visible {
     background: var(--fill-selected);
-  }
-  .avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    font-weight: 600;
-    font-size: 12px;
-  }
-  .avatar.missing {
-    background: var(--bg-raised);
-    border: 1px dashed var(--text-4);
-    color: var(--text-2);
   }
   .meta {
     flex: 1;
