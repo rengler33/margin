@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "../app.svelte";
+  import Checkpoints from "./Checkpoints.svelte";
   import Threads from "./Threads.svelte";
   import Timeline from "./Timeline.svelte";
 
@@ -27,19 +28,29 @@
         role="tab"
         aria-selected={tab === "threads"}
         disabled={app.review !== null}
-        onclick={() => (app.inspectorTab = "threads")}
+        onclick={() => app.showTab("threads")}
       >
         Threads{open ? ` · ${open}` : ""}
       </button>
-      <button role="tab" aria-selected={tab === "changes"} onclick={() => (app.inspectorTab = "changes")}>
+      <button role="tab" aria-selected={tab === "changes"} onclick={() => app.showTab("changes")}>
         Changes
+      </button>
+      <button
+        role="tab"
+        aria-selected={tab === "history"}
+        disabled={app.review !== null}
+        onclick={() => app.showTab("history")}
+      >
+        History
       </button>
     </div>
   </div>
   {#if tab === "threads"}
     <Threads {now} {onShowThread} {onPrompt} />
-  {:else}
+  {:else if tab === "changes"}
     <Timeline {now} />
+  {:else}
+    <Checkpoints {now} />
   {/if}
 </aside>
 

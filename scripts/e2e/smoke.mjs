@@ -182,7 +182,7 @@ try {
   await page.waitFor(`!document.querySelector(".banner")`, { what: "mark as read" });
   check("mark as read clears the banner", true);
 
-  // ── History ─────────────────────────────────────────────────────────────
+  // ── Changes ─────────────────────────────────────────────────────────────
   await click(".tabs button", "Changes");
   await page.waitFor(`document.querySelectorAll(".timeline .row").length >= 4`, { what: "the timeline" });
   const who = await page.evaluate(`[...document.querySelectorAll(".timeline .row .who")].map((e) => e.textContent.trim())`);
@@ -201,6 +201,35 @@ try {
   await page.run(`document.querySelectorAll(".timeline .row")[3].click();`);
   await page.waitFor(`!document.querySelectorAll(".timeline .row")[1].querySelector(".end.below")`, { what: "the wider comparison" });
   check("a second click moves Old below the other change", (await ends()) === ",New,,Old,", await ends());
+
+  // ── History ─────────────────────────────────────────────────────────────
+  await click(".actions button", "Done");
+  await page.waitFor(`!document.querySelector(".review")`, { what: "the review to close" });
+  await click(".tabs button", "History");
+  await page.waitFor(`document.querySelectorAll(".checkpoints .row").length >= 4`, { what: "the checkpoints" });
+  const points = await page.evaluate(
+    `JSON.stringify([...document.querySelectorAll(".checkpoints .row")].map((r) => r.textContent.replace(/\\s+/g, " ").trim()))`,
+  );
+  const listed = JSON.parse(points);
+  check(
+    "the History tab lists the file's checkpoints, back to the first",
+    listed.length === 5 && listed[0].endsWith("Current") && listed.at(-1).startsWith("First seen"),
+    points,
+  );
+  await page.run(`[...document.querySelectorAll(".checkpoints .row")].at(-1).click();`);
+  await page.waitFor(`document.querySelector(".version .cm-content")?.textContent.includes("A test project")`, {
+    what: "the old version",
+  });
+  const old = await text(".version .cm-content");
+  check(
+    "a checkpoint shows the whole file as it was then",
+    !old.includes("Typed in Margin") && !old.includes("An introduction") && (await text(".asof .when")).startsWith("As of"),
+    old,
+  );
+  check("the file on disk is untouched by looking", readFileSync(readme, "utf8").includes("An introduction"));
+  await click(".asof button", "Back to current");
+  await page.waitFor(`!document.querySelector(".version")`, { what: "the live document" });
+  check("Back to current returns to the live document", true);
 } catch (error) {
   check("completed without error", false, error.message);
 }

@@ -79,9 +79,10 @@ class App {
   /** Where each open thread's text is now; `null` when it can't be found. */
   places = $state<Record<number, ThreadPlace | null>>({});
   activeThread = $state<number | null>(null);
-  inspectorTab = $state<"threads" | "changes">("threads");
-  /** The full history view is showing. */
-  historyOpen = $state(false);
+  inspectorTab = $state<"threads" | "changes" | "history">("threads");
+  /** The checkpoint of the selected file being looked at in place of the
+   * live document: the revision the file was at then. `null` is the present. */
+  asOf = $state<number | null>(null);
   /** The document is scrolled away from its top. */
   scrolled = $state(false);
   /** Why the selected file couldn't be shown, if it couldn't. */
@@ -176,13 +177,23 @@ class App {
   focusThread(id: number | null) {
     this.activeThread = id;
     if (id === null) return;
+    // Threads are anchored in the document as it is now.
+    this.asOf = null;
     this.inspectorTab = "threads";
     if (!this.inspector) this.toggleInspector();
   }
 
   /** Enter review. With no argument: what changed since the last read. */
   startReview(review: Review = { from: { type: "lastRead" }, to: { type: "now" } }) {
+    this.asOf = null;
     this.review = review;
+  }
+
+  /** Which of the panel's tabs is showing. Old versions are looked at from
+   * the History tab; leaving it returns to the present. */
+  showTab(tab: App["inspectorTab"]) {
+    if (tab !== "history") this.asOf = null;
+    this.inspectorTab = tab;
   }
 
   endReview() {
@@ -210,6 +221,7 @@ class App {
     }
     if (switched) {
       this.endReview();
+      this.asOf = null;
       this.timeline = null;
       this.filter = "";
       this.collapsed = new Set();
@@ -255,6 +267,7 @@ class App {
     if (id !== this.selectedId) {
       this.endReview();
       this.activeThread = null;
+      this.asOf = null;
     }
     this.selectedId = id;
     const file = this.project?.files.find((f) => f.id === id);

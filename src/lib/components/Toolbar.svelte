@@ -99,9 +99,6 @@
         <span class="badge">{changes}</span>
       </button>
     {/if}
-    <button class="icon-button" aria-label="Full history" title="Full history" onclick={() => (app.historyOpen = true)}>
-      <Icon name="history" size={18} />
-    </button>
     <div class="anchor">
       <button
         class="icon-button aa"
@@ -117,7 +114,7 @@
     </div>
     <button
       class="icon-button"
-      aria-label={app.inspector ? "Hide threads and changes" : "Show threads and changes"}
+      aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
       aria-pressed={app.inspector}
       onclick={() => app.toggleInspector()}
     >

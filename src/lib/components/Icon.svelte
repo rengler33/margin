@@ -16,7 +16,6 @@
     branch:
       '<circle cx="6" cy="4.5" r="2"/><circle cx="6" cy="15.5" r="2"/><circle cx="14" cy="7" r="2"/><path d="M6 6.5v7M14 9c0 3-8 2-8 4.5"/>',
     changes: '<path d="M10 3v8M6 7h8M5 15.5h10"/>',
-    history: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/>',
     check: '<path d="M4 10.5l4 4 8-9"/>',
     relink: '<path d="M10 4v8M6.5 8.5L10 12l3.5-3.5M4 15h12"/>',
     close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',

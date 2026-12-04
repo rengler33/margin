@@ -63,7 +63,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 - **Diff views:** Redline (inline, rendered), Side by side (rendered, aligned, linked scrolling, unchanged sections collapsed), Source (line diff).
 - Compare **any two points**: last read, any revision, any commit, now.
 - Per-change **Keep / Revert**.
-- **Full history window:** this file or whole project; 7-day activity strip; filters by author type; search changed text; preview any revision read-only; Compare with now / previous; Restore this version…; Copy as markdown.
+- **History tab:** this file's checkpoints, one per change back to when it was first seen. Pick one to read that version whole, in place of the document, read-only; Compare with now; Restore. (The mockups' separate history window, with its project-wide list, activity strip, author filters and search, is not built; see the decisions log.)
 
 ## Attribution model
 
@@ -145,7 +145,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 
 ### M2 — History
 - ✅ Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
-- ✅ Git detection and the External label; full history (as a view in the main window).
+- ✅ Git detection and the External label; a History tab for reading any earlier version of the file.
 - Not yet: dragging across the timeline to pick a range (click the newest change, then the oldest, instead).
 
 ### M3 — Threads
