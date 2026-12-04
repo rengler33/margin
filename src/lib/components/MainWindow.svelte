@@ -2,8 +2,9 @@
   import { onMount } from "svelte";
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
-  import type { FileChange, ProjectState } from "../types";
+  import type { FileChange, ProjectState, TurnInfo } from "../types";
   import Editor from "./Editor.svelte";
+  import HistoryView from "./HistoryView.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
   import ReviewToolbar from "./ReviewToolbar.svelte";
@@ -53,6 +54,17 @@
       await editor?.flush();
       await backend.restoreVersion(fileId, target);
       app.endReview();
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  /** Bring back the version a turn ended at, from the history view. */
+  async function restoreTurn(turn: TurnInfo) {
+    try {
+      await editor?.flush();
+      await backend.restoreVersion(turn.fileId, { type: "revision", id: turn.lastRev });
+      if (turn.fileId === app.selectedId) await editor?.reloadInfo();
     } catch (e) {
       app.fail(e);
     }
@@ -132,6 +144,9 @@
       case "mark-read":
         void markRead();
         break;
+      case "show-history":
+        app.historyOpen = !app.historyOpen;
+        break;
       case "review-changes":
         if (app.review) app.endReview();
         else review();
@@ -157,8 +172,10 @@
     "3": "mode-source",
     p: "filter-files",
     ",": "reading-settings",
+    y: "show-history",
   };
   function onKey(event: KeyboardEvent) {
+    if (app.historyOpen) return;
     if (event.key === "Escape" && app.review && !event.defaultPrevented) {
       app.endReview();
       return;
@@ -249,6 +266,10 @@
       </div>
     </div>
   </div>
+
+  {#if app.historyOpen}
+    <HistoryView {now} onRestore={restoreTurn} />
+  {/if}
 
   {#if projectMenu}
     <ProjectMenu onClose={() => (projectMenu = false)} onOpen={replaceProject} />

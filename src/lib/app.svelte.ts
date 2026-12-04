@@ -71,6 +71,8 @@ class App {
   diff = $state<FileDiff | null>(null);
   /** History of the selected file. */
   timeline = $state<Timeline | null>(null);
+  /** The full history view is showing. */
+  historyOpen = $state(false);
   /** The document is scrolled away from its top. */
   scrolled = $state(false);
   /** Why the selected file couldn't be shown, if it couldn't. */

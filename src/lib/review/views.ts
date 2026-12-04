@@ -7,7 +7,7 @@ import { EditorState, StateEffect, StateField, type Extension, type Range } from
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 
-import { documentExtensions } from "../editor/setup";
+import { changedField, documentExtensions, setChanged, type ChangedRange } from "../editor/setup";
 import { linkHandler } from "../editor/preview";
 import { authorLabel, clockTime } from "../format";
 import type { FileDiff, Hunk } from "../types";
@@ -215,4 +215,20 @@ export function splitView(parent: HTMLElement, oldText: string, newText: string)
 /** Line positions (in the "after" editor) of each change, for navigation. */
 export function chunkStarts(view: EditorView): number[] {
   return getChunks(view.state)?.chunks.map((c) => c.fromB) ?? [];
+}
+
+// ── A past version, on its own ───────────────────────────────────────────────
+
+/** A read-only rendering of one version, with the lines a turn changed marked. */
+export function versionState(text: string, changed: ChangedRange[], author: string): EditorState {
+  const state = EditorState.create({
+    doc: text,
+    extensions: [
+      documentExtensions("read"),
+      readOnly,
+      changedField,
+      EditorView.contentAttributes.of({ "aria-label": "This version" }),
+    ],
+  });
+  return state.update({ effects: setChanged.of({ ranges: changed, author }) }).state;
 }

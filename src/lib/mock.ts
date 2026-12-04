@@ -556,6 +556,10 @@ export function mockBackend(): Backend {
         .sort((a, b) => b.endedAt - a.endedAt)
         .slice(0, limit);
     },
+    projectCommits: async () => [
+      { id: "a3f91c2d0b6e4f5a8c7d9e1f2a3b4c5d6e7f8091", author: "You", at: minutesAgo(175), summary: "Draft auth redesign spec", aiAssisted: false },
+      { id: "7c02e4b19a3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f", author: "You", at: minutesAgo(60 * 26), summary: "Add auth spec skeleton", aiAssisted: false },
+    ],
     contentAt: async (fileId, point) => resolve(get(fileId), point).content,
     fileDiff: async (fileId, from, to) => diffOf(get(fileId), from, to),
     keepChange: async (fileId, ref) => {

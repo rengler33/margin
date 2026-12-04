@@ -76,7 +76,7 @@ export interface ChangedRange {
 /** Replace the set of lines marked as changed since the read marker. */
 export const setChanged = StateEffect.define<{ ranges: ChangedRange[]; author: string }>();
 
-const changedField = StateField.define<DecorationSet>({
+export const changedField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, tr) {
     value = value.map(tr.changes);

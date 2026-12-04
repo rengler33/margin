@@ -7,6 +7,7 @@
  */
 
 import type {
+  CommitInfo,
   FileDiff,
   FileDoc,
   HunkRef,
@@ -43,6 +44,7 @@ export interface Backend {
 
   fileTimeline(fileId: number): Promise<Timeline>;
   projectTimeline(limit: number, query: string | null): Promise<TurnInfo[]>;
+  projectCommits(limit: number): Promise<CommitInfo[]>;
   contentAt(fileId: number, point: Point): Promise<string>;
   fileDiff(fileId: number, from: Point, to: Point): Promise<FileDiff>;
   /** Accept one change into the read baseline; returns the diff afterwards. */
@@ -102,6 +104,7 @@ async function tauriBackend(): Promise<Backend> {
 
     fileTimeline: (fileId) => invoke("file_timeline", { fileId }),
     projectTimeline: (limit, query) => invoke("project_timeline", { limit, query }),
+    projectCommits: (limit) => invoke("project_commits", { limit }),
     contentAt: (fileId, point) => invoke("content_at", { fileId, point }),
     fileDiff: (fileId, from, to) => invoke("file_diff", { fileId, from, to }),
     keepChange: (fileId, hunk) => invoke("keep_change", { fileId, hunk }),

@@ -69,6 +69,9 @@
         <span class="badge">{changes}</span>
       </button>
     {/if}
+    <button class="icon-button" aria-label="Full history" title="Full history" onclick={() => (app.historyOpen = true)}>
+      <Icon name="history" size={18} />
+    </button>
     <div class="anchor">
       <button
         class="icon-button aa"
