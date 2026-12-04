@@ -17,7 +17,35 @@ The v0 milestones in the spec are built:
 - Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history; restore an older version.
 - Comment threads anchored to text, which follow the text as it is edited, with Copy as prompt.
 
-It has only been run on Linux. The macOS window chrome (overlay title bar, vibrancy) is written but has never been compiled, and Windows is untried; CI builds all three once the repository is on GitHub.
+It has only been run on Linux. The macOS window chrome (overlay title bar, vibrancy) is written but has never been compiled, and Windows is untried; CI builds all three on every push.
+
+## Install on a Mac
+
+Margin has never been run on a Mac, and there is no release to download yet. Until there is, build it from source.
+
+### Build it yourself
+
+You need the Xcode command line tools (`xcode-select --install`), [Rust](https://rustup.rs), Node and pnpm (`npm install -g pnpm`).
+
+```sh
+git clone https://github.com/rengler33/margin.git
+cd margin
+pnpm install
+pnpm tauri build --bundles app,dmg    # a few minutes the first time
+open target/release/bundle/dmg        # the disk image; drag Margin to Applications
+```
+
+An app you build yourself opens without a warning.
+
+### From a release
+
+Pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`) makes CI build a universal `.dmg`, for Apple silicon and Intel, and attach it to a draft on the [Releases](https://github.com/rengler33/margin/releases) page. Once a release is published there: download the `.dmg`, open it, and drag Margin to Applications.
+
+The app is not signed with an Apple Developer ID or notarised, so macOS will refuse to open a downloaded copy the first time. Either open **System Settings ▸ Privacy & Security** and choose **Open Anyway** next to the message about Margin, or clear the download flag:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Margin.app
+```
 
 ## Develop
 
