@@ -57,6 +57,14 @@ export const READING_LIMITS = {
   ],
 } as const;
 
+/** How wide the two side panels are, and may be dragged to. */
+export const PANELS = {
+  sidebar: { standard: 264, min: 200, max: 480 },
+  inspector: { standard: 320, min: 260, max: 520 },
+  /** What the document is always left with. */
+  document: 360,
+} as const;
+
 class App {
   project = $state<ProjectState | null>(null);
   selectedId = $state<number | null>(null);
@@ -91,6 +99,9 @@ class App {
   /** Folder paths the user has collapsed in the sidebar. */
   collapsed = $state<Set<string>>(new Set());
 
+  sidebarWidth = $state<number>(PANELS.sidebar.standard);
+  inspectorWidth = $state<number>(PANELS.inspector.standard);
+
   /** The window is too narrow to show both side panels at once. */
   compact = $state(false);
   /** The sidebar is on screen: in a narrow window it yields to the panel on
@@ -120,6 +131,8 @@ class App {
     this.applySetting("sidebar", stored.sidebar);
     this.applySetting("inspector", stored.inspector);
     this.applySetting("diffStyle", stored.diffStyle);
+    this.applySetting("sidebarWidth", stored.sidebarWidth);
+    this.applySetting("inspectorWidth", stored.inspectorWidth);
   }
 
   /** Apply one stored setting; unknown or malformed values are ignored. */
@@ -142,6 +155,12 @@ class App {
         case "diffStyle":
           if (value === "redline" || value === "split" || value === "source") this.diffStyle = value;
           break;
+        case "sidebarWidth":
+          this.sidebarWidth = within(PANELS.sidebar, Number(value));
+          break;
+        case "inspectorWidth":
+          this.inspectorWidth = within(PANELS.inspector, Number(value));
+          break;
       }
     } catch {
       // A corrupt setting falls back to its default.
@@ -156,6 +175,20 @@ class App {
     if (this.mode === mode) return;
     this.mode = mode;
     this.persist("mode", mode);
+  }
+
+  /** Drag a side panel to a width. `room` is what the window can spare it
+   * once the other panel and the document have theirs. */
+  resizePanel(panel: "sidebar" | "inspector", width: number, room = Infinity) {
+    const fitted = within(PANELS[panel], Math.min(width, room));
+    if (panel === "sidebar") this.sidebarWidth = fitted;
+    else this.inspectorWidth = fitted;
+  }
+
+  /** Remember the panels' widths, once a drag has ended. */
+  keepPanelWidths() {
+    this.persist("sidebarWidth", String(this.sidebarWidth));
+    this.persist("inspectorWidth", String(this.inspectorWidth));
   }
 
   toggleSidebar() {
@@ -319,6 +352,12 @@ class App {
   dismissError() {
     this.error = null;
   }
+}
+
+/** `width` held inside a panel's limits; its standard width if it isn't a number. */
+function within(limits: { standard: number; min: number; max: number }, width: number): number {
+  if (!Number.isFinite(width)) return limits.standard;
+  return Math.round(Math.min(limits.max, Math.max(limits.min, width)));
 }
 
 export const app = new App();

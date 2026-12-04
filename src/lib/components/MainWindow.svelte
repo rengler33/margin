@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { app } from "../app.svelte";
+  import { app, PANELS } from "../app.svelte";
   import { backend } from "../ipc";
   import type { FileChange, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
+  import Resizer from "./Resizer.svelte";
   import ReviewToolbar from "./ReviewToolbar.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Toolbar from "./Toolbar.svelte";
@@ -17,6 +18,35 @@
   let sidebar = $state<Sidebar>();
   let inspector = $state<InspectorPanel>();
   let projectMenu = $state(false);
+  // ── Panel widths ──────────────────────────────────────────────────────────
+  let windowWidth = $state(window.innerWidth);
+  let resizing = $state(false);
+
+  // Below this width the sidebar and the right-hand panel don't both fit
+  // beside a readable document.
+  $effect(() => {
+    app.compact = windowWidth < app.sidebarWidth + app.inspectorWidth + 456;
+  });
+
+  /** Drag a panel, leaving the other one and the document their room. */
+  function resize(panel: "sidebar" | "inspector", width: number, done = false) {
+    const other =
+      panel === "sidebar"
+        ? showTimeline
+          ? app.inspectorWidth
+          : 0
+        : app.sidebarShown
+          ? app.sidebarWidth
+          : 0;
+    resizing = !done;
+    app.resizePanel(panel, width, windowWidth - other - PANELS.document);
+    if (done) app.keepPanelWidths();
+  }
+  function settle() {
+    resizing = false;
+    app.keepPanelWidths();
+  }
+
   /** Something other than the live document is in the document area: a
    * comparison, or the file as it was at a checkpoint. */
   const covered = $derived(app.review !== null || app.asOf !== null);
@@ -263,26 +293,36 @@
     window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("keydown", onKey);
     const clock = setInterval(() => (now = Date.now()), 30_000);
-    // Below this width the sidebar and the right-hand panel don't both fit.
-    const narrow = matchMedia("(max-width: 1040px)");
-    const onNarrow = () => (app.compact = narrow.matches);
-    onNarrow();
-    narrow.addEventListener("change", onNarrow);
+    const onResize = () => (windowWidth = window.innerWidth);
+    window.addEventListener("resize", onResize);
 
     return () => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("mouseup", onMouseUp);
       window.removeEventListener("keydown", onKey);
       clearInterval(clock);
-      narrow.removeEventListener("change", onNarrow);
+      window.removeEventListener("resize", onResize);
       for (const s of subscriptions) void s.then((off) => off());
     };
   });
 </script>
 
-<div class="window">
+<div
+  class="window"
+  class:resizing
+  style:--sidebar-width="{app.sidebarWidth}px"
+  style:--inspector-width="{app.inspectorWidth}px"
+>
   <div class="slot left" class:closed={!app.sidebarShown} inert={!app.sidebarShown}>
     <Sidebar bind:this={sidebar} onSelect={selectFile} onSwitchProject={() => (projectMenu = true)} />
+    <Resizer
+      edge="right"
+      label="Sidebar width"
+      width={app.sidebarWidth}
+      onResize={(width) => resize("sidebar", width)}
+      onCommit={settle}
+      onReset={() => resize("sidebar", PANELS.sidebar.standard, true)}
+    />
   </div>
 
   <div class="main">
@@ -328,6 +368,14 @@
           onShowThread={(id) => editor?.showThread(id)}
           onPrompt={(id) => editor?.promptFor(id) ?? null}
         />
+        <Resizer
+          edge="left"
+          label="Panel width"
+          width={app.inspectorWidth}
+          onResize={(width) => resize("inspector", width)}
+          onCommit={settle}
+          onReset={() => resize("inspector", PANELS.inspector.standard, true)}
+        />
       </div>
     </div>
   </div>
@@ -351,10 +399,19 @@
     display: flex;
     overflow: hidden;
   }
+  /* While a panel is being dragged, everything follows the pointer at once
+     and the pointer keeps its shape wherever it strays. */
+  .window.resizing {
+    cursor: col-resize;
+  }
+  .window.resizing :global(*) {
+    transition: none !important;
+  }
 
   /* Panels slide rather than pop. The slot keeps the panel's width so its
      content doesn't reflow mid-animation. */
   .slot {
+    position: relative;
     flex-shrink: 0;
     display: flex;
     min-height: 0;
