@@ -64,7 +64,7 @@ The owner asked for explanatory text to go, in several places where the mockups 
 - **Welcome:** no tagline under the name, no "Comments and history stay on this Mac…" note at the foot, and a recent project shows its path without "· N markdown files".
 - **Sidebar footer:** the branch only. The uncommitted count and "History saved on this Mac · N revisions" are gone; each file still carries its `M`.
 - **History panel:** one line per row: who, when, and the words added and removed. No "N revisions on this Mac" at the top, no instructions at the foot, and no second line saying what a turn did ("6 edits in …", "Changed outside Margin"). A commit keeps its message, and a turn that came from git shows the commit's id. Rows keep a tooltip saying what a click does.
-- **Full history view:** the header names the project and nothing else, the activity strip has no "Bar height = words changed" note, and a row shows its file without a line saying what the turn did.
+- **Full history view:** the header names the project and nothing else, a row shows its file without a line saying what the turn did, and the 7-day activity strip from the mockup is gone altogether.
 - **Threads panel:** an empty panel says "No open threads" and nothing more, and there is no "Select text and press ⌥⌘M to comment" line at the foot. The shortcut is in the Document menu.
 
 ### Starting up
