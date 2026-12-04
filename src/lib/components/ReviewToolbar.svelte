@@ -36,12 +36,15 @@
   const pick = (end: "from" | "to") => (point: Point) => app.startReview({ ...review, [end]: point });
 </script>
 
-<header class="toolbar" class:edge={!app.sidebar} data-tauri-drag-region>
-  {#if !app.sidebar}
+<header class="toolbar" class:edge={!app.sidebarShown} data-tauri-drag-region>
+  {#if !app.sidebarShown}
     <TrafficLights />
-    <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
-      <Icon name="sidebar" size={18} />
-    </button>
+    <!-- In a narrow window the timeline has taken the sidebar's room. -->
+    {#if !app.compact}
+      <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
+        <Icon name="sidebar" size={18} />
+      </button>
+    {/if}
   {/if}
 
   <div class="titles" data-tauri-drag-region>
@@ -103,6 +106,7 @@
 
 <style>
   .toolbar {
+    container-type: inline-size;
     height: var(--toolbar-height);
     flex-shrink: 0;
     display: flex;
@@ -122,8 +126,20 @@
   .titles {
     display: flex;
     flex-direction: column;
-    min-width: 60px;
-    flex: 0 1 auto;
+    min-width: 0;
+    flex: 0 2 auto;
+  }
+  /* As the bar narrows: drop the label, then the title. */
+  @container (max-width: 860px) {
+    .word,
+    .rule {
+      display: none;
+    }
+  }
+  @container (max-width: 720px) {
+    .titles {
+      display: none;
+    }
   }
   .title {
     font-weight: 600;
@@ -145,6 +161,18 @@
     justify-content: center;
     align-items: center;
     gap: 8px;
+  }
+  .compare :global(.picker) {
+    flex: 0 1 auto;
+    min-width: 68px;
+  }
+  .compare .segmented,
+  .arrow,
+  .word {
+    flex-shrink: 0;
+  }
+  .compare .segmented button {
+    padding: 0 10px;
   }
   .word {
     font-size: 12px;

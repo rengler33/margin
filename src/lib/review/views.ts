@@ -196,20 +196,76 @@ export function sourceDiffState(oldText: string, newText: string): EditorState {
 
 // ── Side by side ─────────────────────────────────────────────────────────────
 
-export function splitView(parent: HTMLElement, oldText: string, newText: string): MergeView {
+/**
+ * The engine hunk a merge-view chunk corresponds to. The two are computed
+ * separately and usually coincide; where they don't, the hunk that overlaps
+ * the chunk's lines is the one the reader is pointing at.
+ */
+function hunkForChunk(view: MergeView, chunkIndex: number, hunks: readonly Hunk[]): number {
+  const chunk = view.chunks[chunkIndex];
+  if (!chunk) return -1;
+  const doc = view.b.state.doc;
+  const first = doc.lineAt(Math.min(chunk.fromB, doc.length)).number - 1;
+  const last = chunk.toB > chunk.fromB ? doc.lineAt(Math.min(chunk.toB - 1, doc.length)).number - 1 : first;
+  return hunks.findIndex((h) =>
+    h.newLines ? h.newStart <= last && h.newStart + h.newLines > first : h.newStart >= first && h.newStart <= last + 1,
+  );
+}
+
+export function splitView(
+  parent: HTMLElement,
+  oldText: string,
+  newText: string,
+  hunks: readonly Hunk[],
+  actions: HunkActions,
+): MergeView {
   const side = (label: string): Extension => [
     documentExtensions("read", false),
     readOnly,
     EditorView.contentAttributes.of({ "aria-label": label }),
   ];
-  return new MergeView({
+  const withControls = actions.canKeep || actions.canRevert;
+
+  // The merge view places one control per change between the two sides and
+  // tags it with the change's index. Ours asks the engine to act instead of
+  // editing the right-hand side in place.
+  const control = () => {
+    const box = document.createElement("div");
+    box.className = "rv-gutter-control";
+    const button = (label: string, cls: string, path: string, run: (index: number) => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.appendChild(icon(path));
+      // Stop the merge view's own handler, which would apply the revert
+      // locally without saving it.
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      b.addEventListener("click", () => {
+        const index = hunkForChunk(view, Number(box.dataset.chunk), hunks);
+        if (index !== -1) run(index);
+      });
+      box.appendChild(b);
+    };
+    if (actions.canRevert) button("Revert this change", "rv-revert", "M7 5L3 9l4 4|M3 9h9a5 5 0 0 1 0 10h-2", actions.onRevert);
+    if (actions.canKeep) button("Keep this change", "rv-keep", "M4 10.5l4 4 8-9", actions.onKeep);
+    return box;
+  };
+
+  const view: MergeView = new MergeView({
     parent,
     a: { doc: oldText, extensions: side("Before") },
     b: { doc: newText, extensions: side("After") },
     highlightChanges: true,
     gutter: false,
     collapseUnchanged: { margin: 2, minSize: 6 },
+    ...(withControls ? { revertControls: "a-to-b" as const, renderRevertControl: control } : {}),
   });
+  return view;
 }
 
 /** Line positions (in the "after" editor) of each change, for navigation. */

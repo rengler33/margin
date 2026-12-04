@@ -89,6 +89,14 @@ class App {
   /** Folder paths the user has collapsed in the sidebar. */
   collapsed = $state<Set<string>>(new Set());
 
+  /** The window is too narrow to show both side panels at once. */
+  compact = $state(false);
+  /** The sidebar is on screen: in a narrow window it yields to the panel on
+   * the right, which is what the reader just asked for. */
+  sidebarShown = $derived(
+    this.sidebar && !(this.compact && (this.inspector || this.review !== null)),
+  );
+
   selected = $derived<FileEntry | null>(
     this.project?.files.find((f) => f.id === this.selectedId) ?? null,
   );
@@ -143,6 +151,11 @@ class App {
   }
 
   toggleSidebar() {
+    if (this.sidebar && !this.sidebarShown) {
+      // It is on, just crowded out: make room for it instead.
+      if (this.inspector && !this.review) this.toggleInspector();
+      return;
+    }
     this.sidebar = !this.sidebar;
     this.persist("sidebar", String(this.sidebar));
   }

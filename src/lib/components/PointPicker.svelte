@@ -59,6 +59,7 @@
   }
   .trigger {
     height: 28px;
+    width: 100%;
     max-width: 220px;
     display: flex;
     align-items: center;

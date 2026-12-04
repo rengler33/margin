@@ -183,10 +183,14 @@
 .md-editor .cm-merge-b .cm-insertedLine {
   background: color-mix(in srgb, var(--ins-bg) 55%, transparent);
 }
+/* Spacing around the bar is border, not margin: CodeMirror measures a
+   widget's box, and a margin would throw off everything positioned from it. */
 .md-editor .cm-editor .cm-collapsedLines {
   padding: 8px 0;
-  margin: 6px 0;
-  background: var(--fill-quiet);
+  border: solid transparent;
+  border-width: 6px 0;
+  background-clip: padding-box;
+  background-color: var(--fill-quiet);
   color: var(--text-2);
   font-family: var(--font-ui);
   font-size: 12px;
@@ -195,10 +199,58 @@
   border-radius: 6px;
 }
 .md-editor .cm-editor .cm-collapsedLines:hover {
-  background: var(--fill);
+  background-color: var(--fill);
   color: var(--text);
 }
 .md-editor .cm-editor .cm-collapsedLines::before,
 .md-editor .cm-editor .cm-collapsedLines::after {
   content: none;
+}
+
+/* The strip between the two sides, with a control per change. */
+.md-editor .cm-merge-revert {
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+}
+.md-editor .rv-gutter-control {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  /* Positions are measured from the top of the text, below its padding. */
+  margin-top: 28px;
+}
+.md-editor .rv-gutter-control button {
+  /* The merge view positions its own single button absolutely. */
+  position: static;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text);
+  transition:
+    background-color 120ms,
+    opacity 120ms;
+}
+.md-editor .rv-gutter-control button:hover {
+  background: var(--fill-hover);
+}
+.md-editor .rv-gutter-control .rv-keep {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.md-editor .rv-gutter-control .rv-keep:hover {
+  background: var(--ink);
+  opacity: 0.85;
 }
