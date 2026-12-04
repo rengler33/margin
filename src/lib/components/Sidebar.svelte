@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
-  import { avatarColor, fileName, initials, plural, shortcut } from "../format";
+  import { fileName, plural, shortcut } from "../format";
   import { buildTree, filterFiles, type FolderNode } from "../tree";
   import type { FileEntry } from "../types";
   import Icon from "./Icon.svelte";
@@ -102,7 +102,6 @@
   {#if project}
     <div class="head">
       <button class="project" onclick={onSwitchProject} title="Switch project">
-        <span class="avatar" style:background={avatarColor(project.name)}>{initials(project.name)}</span>
         <span class="project-meta">
           <span class="project-name">{project.name}</span>
           <span class="project-path">{project.displayPath}</span>
@@ -203,18 +202,6 @@
   }
   .project:hover {
     background: var(--fill-hover);
-  }
-  .avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    font-weight: 600;
-    font-size: 12px;
   }
   .project-meta {
     flex: 1;
