@@ -37,19 +37,21 @@
 </script>
 
 <header class="toolbar" class:edge={!app.sidebarShown} data-tauri-drag-region>
-  {#if !app.sidebarShown}
-    <TrafficLights />
-    <!-- In a narrow window the timeline has taken the sidebar's room. -->
-    {#if !app.compact}
-      <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
-        <Icon name="sidebar" size={18} />
-      </button>
+  <div class="lead" data-tauri-drag-region>
+    {#if !app.sidebarShown}
+      <TrafficLights />
+      <!-- In a narrow window the timeline has taken the sidebar's room. -->
+      {#if !app.compact}
+        <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
+          <Icon name="sidebar" size={18} />
+        </button>
+      {/if}
     {/if}
-  {/if}
 
-  <div class="titles" data-tauri-drag-region>
-    <span class="title" data-tauri-drag-region>{app.selected ? fileName(app.selected.relPath) : ""}</span>
-    <span class="subtitle" data-tauri-drag-region>Reviewing changes</span>
+    <div class="titles" data-tauri-drag-region>
+      <span class="title" data-tauri-drag-region>{app.selected ? fileName(app.selected.relPath) : ""}</span>
+      <span class="subtitle" data-tauri-drag-region>Reviewing changes</span>
+    </div>
   </div>
 
   <div class="compare" data-tauri-drag-region>
@@ -105,40 +107,67 @@
 </header>
 
 <style>
+  /* The comparison stays centred over the document, whatever sits either
+     side of it. The document is the bar less the history panel, which is
+     always open in review: two equal columns flank the comparison, and the
+     last column stands over the panel. */
   .toolbar {
     container-type: inline-size;
     height: var(--toolbar-height);
     flex-shrink: 0;
-    display: flex;
+    display: grid;
+    grid-template-columns:
+      minmax(min-content, 1fr) auto minmax(min-content, 1fr)
+      var(--inspector-width);
     align-items: center;
-    gap: 12px;
-    padding: 0 12px 0 20px;
     background: var(--bg-bar);
     border-bottom: 1px solid var(--border);
   }
-  .toolbar.edge {
+  .lead {
+    height: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-left: 20px;
+  }
+  .edge .lead {
     padding-left: 0;
     gap: 8px;
   }
-  :global(:root:not([data-platform="macos"])) .toolbar.edge {
+  :global(:root:not([data-platform="macos"])) .edge .lead {
     padding-left: 12px;
   }
   .titles {
     display: flex;
     flex-direction: column;
+    /* Takes what room there is without asking for any: the title gives way
+       before the comparison is pushed off centre. */
+    flex: 1 1 0;
+    width: 0;
     min-width: 0;
-    flex: 0 2 auto;
   }
-  /* As the bar narrows: drop the label, then the title. */
-  @container (max-width: 860px) {
+  /* As the bar narrows: drop the label, then the title, so that what is
+     left of the comparison still fits centred over the document. */
+  @container (max-width: 1240px) {
     .word,
     .rule {
       display: none;
     }
   }
-  @container (max-width: 720px) {
+  @container (max-width: 1100px) {
     .titles {
       display: none;
+    }
+  }
+  /* Narrower still and it can't be centred without being cut off: let it
+     take the room between the two ends instead. */
+  @container (max-width: 840px) {
+    .toolbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+    .actions {
+      grid-column: 3;
     }
   }
   .title {
@@ -155,12 +184,12 @@
     text-overflow: ellipsis;
   }
   .compare {
-    flex: 1;
     min-width: 0;
     display: flex;
     justify-content: center;
     align-items: center;
     gap: 8px;
+    padding: 0 12px;
   }
   .compare :global(.picker) {
     flex: 0 1 auto;
@@ -189,10 +218,13 @@
     background: var(--border-strong);
   }
   .actions {
+    grid-column: 3 / 5;
+    justify-self: end;
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-shrink: 0;
+    padding-right: 12px;
+    min-width: max-content;
   }
   .anchor {
     position: relative;
