@@ -361,23 +361,24 @@
           </div>
         {/if}
       </main>
-      <div class="slot right" class:closed={!showTimeline} inert={!showTimeline}>
-        <InspectorPanel
-          bind:this={inspector}
-          {now}
-          onShowThread={(id) => editor?.showThread(id)}
-          onPrompt={(id) => editor?.promptFor(id) ?? null}
-        />
-        <Resizer
-          edge="left"
-          label="Panel width"
-          width={app.inspectorWidth}
-          onResize={(width) => resize("inspector", width)}
-          onCommit={settle}
-          onReset={() => resize("inspector", PANELS.inspector.standard, true)}
-        />
-      </div>
     </div>
+  </div>
+
+  <div class="slot right" class:closed={!showTimeline} inert={!showTimeline}>
+    <InspectorPanel
+      bind:this={inspector}
+      {now}
+      onShowThread={(id) => editor?.showThread(id)}
+      onPrompt={(id) => editor?.promptFor(id) ?? null}
+    />
+    <Resizer
+      edge="left"
+      label="Panel width"
+      width={app.inspectorWidth}
+      onResize={(width) => resize("inspector", width)}
+      onCommit={settle}
+      onReset={() => resize("inspector", PANELS.inspector.standard, true)}
+    />
   </div>
 
   {#if projectMenu}
@@ -427,6 +428,11 @@
     margin-left: calc(var(--sidebar-width) * -1 - var(--panel-gap));
     visibility: hidden;
     transition-delay: 0s, 260ms;
+  }
+  /* The right-hand panel floats too, and is opaque: its slot paints the gap
+     around it, which on macOS would otherwise show the window through. */
+  .slot.right {
+    background: var(--bg);
   }
   .slot.right.closed {
     margin-right: calc(var(--inspector-width) * -1);
