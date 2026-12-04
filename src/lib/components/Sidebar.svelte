@@ -350,16 +350,15 @@
     flex-shrink: 0;
     background: var(--unread);
   }
-  /* Open threads: a quiet badge, the way a sidebar counts on macOS. */
+  /* Open threads, in the colour their text is marked with in the document. */
   .count {
     flex-shrink: 0;
     min-width: 18px;
     padding: 1px 6px;
     border-radius: var(--radius-control);
-    background: var(--fill);
-    color: var(--text-2);
+    background: var(--thread-q-bg);
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
