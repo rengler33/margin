@@ -61,6 +61,9 @@
   --ai-soft: #f1e4fa;
   --external: #8e8e93;
   --git: #1d1d1f;
+  /* Source-control marks in the file tree, in the colours editors use. */
+  --git-modified: #9a6700;
+  --git-untracked: #1a7f37;
   /* Unread is the accent's dot, as it is in Mail. */
   --unread: var(--accent-fill);
   --warning-text: #b54708;
@@ -171,6 +174,8 @@
     --ai-soft: rgba(191, 108, 240, 0.2);
     --external: #8e8e93;
     --git: #ececee;
+    --git-modified: #d29922;
+    --git-untracked: #3fb950;
     --warning-text: #f5a35c;
 
     --ins-text: #a6ebb8;
