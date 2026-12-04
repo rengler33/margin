@@ -49,20 +49,21 @@ const highlight = HighlightStyle.define([
 // Structure only; everything visual lives in styles/editor.css, whose
 // selectors are specific enough to win over CodeMirror's own base theme.
 const baseTheme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "transparent", color: "inherit" },
+  "&": { backgroundColor: "transparent", color: "inherit" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": {
-    fontFamily: "inherit",
-    lineHeight: "inherit",
-    overflowX: "hidden",
-    overflowY: "auto",
-  },
+  ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
   ".cm-content": { caretColor: "var(--accent)" },
   ".cm-gutters": {
     backgroundColor: "transparent",
     border: "none",
     color: "var(--text-4)",
   },
+});
+
+/** For an editor that fills its container and scrolls inside it. */
+const fillTheme = EditorView.theme({
+  "&": { height: "100%" },
+  ".cm-scroller": { overflowX: "hidden", overflowY: "auto" },
 });
 
 // ── Changed-since-last-read markers ─────────────────────────────────────────
@@ -146,25 +147,37 @@ export interface EditorOptions {
   onLink?: (href: string) => void;
 }
 
+/**
+ * Everything that makes a buffer look like a Margin document: markdown
+ * parsing, highlighting, live preview and the mode. Shared by the editor and
+ * by the read-only views that show a document in review.
+ */
+export function documentExtensions(mode: Mode, fill = true): Extension {
+  return [
+    markdown({ base: markdownLanguage, codeLanguages: languages }),
+    syntaxHighlighting(highlight),
+    EditorView.lineWrapping,
+    EditorState.tabSize.of(4),
+    baseTheme,
+    fill ? fillTheme : [],
+    livePreview(),
+    modeCompartment.of(modeExtension(mode)),
+  ];
+}
+
 export function createState(options: EditorOptions): EditorState {
   return EditorState.create({
     doc: options.text,
     extensions: [
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
-      syntaxHighlighting(highlight),
-      EditorView.lineWrapping,
-      EditorState.tabSize.of(4),
+      documentExtensions(options.mode),
       EditorView.contentAttributes.of({
         spellcheck: "true",
         autocapitalize: "sentences",
         "aria-label": "Document",
       }),
-      baseTheme,
-      livePreview(),
       changedField,
-      modeCompartment.of(modeExtension(options.mode)),
       linkHandler.of((href) => options.onLink?.(href)),
       EditorView.updateListener.of((update) => {
         if (update.focusChanged && !update.view.hasFocus) options.onBlur?.();

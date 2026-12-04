@@ -1,0 +1,218 @@
+/**
+ * The three ways of looking at a comparison, each a read-only CodeMirror view
+ * so that a diff is typeset exactly like the document it is about.
+ */
+
+import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
+
+import { documentExtensions } from "../editor/setup";
+import { linkHandler } from "../editor/preview";
+import { authorLabel, clockTime } from "../format";
+import type { FileDiff, Hunk } from "../types";
+import { buildRedline, type Redline } from "./redline";
+
+const readOnly: Extension = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
+
+export interface HunkActions {
+  canKeep: boolean;
+  canRevert: boolean;
+  onKeep(index: number): void;
+  onRevert(index: number): void;
+  onFocus(index: number): void;
+}
+
+// ── Redline ──────────────────────────────────────────────────────────────────
+
+/** Which change is the one being stepped through. */
+export const focusHunk = StateEffect.define<number>();
+
+const icon = (path: string) => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of path.split("|")) {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  }
+  return svg;
+};
+
+/** The line above a change: who made it, when, and what to do about it. */
+class HunkHeader extends WidgetType {
+  constructor(
+    readonly index: number,
+    readonly hunk: Hunk,
+    readonly actions: HunkActions,
+  ) {
+    super();
+  }
+  eq(other: HunkHeader) {
+    return other.index === this.index && other.hunk === this.hunk;
+  }
+  toDOM() {
+    const { hunk, actions, index } = this;
+    const row = document.createElement("div");
+    row.className = `rv-hunk-head rv-author-${hunk.author?.kind ?? "none"}`;
+
+    if (hunk.author) {
+      const who = document.createElement("span");
+      who.className = "rv-who";
+      who.textContent = authorLabel(hunk.author.kind, hunk.author.name);
+      const when = document.createElement("span");
+      when.className = "rv-when";
+      when.textContent = clockTime(hunk.author.at);
+      row.append(who, when);
+    }
+    const spacer = document.createElement("span");
+    spacer.className = "rv-spacer";
+    row.appendChild(spacer);
+
+    const button = (label: string, cls: string, path: string, run: () => void) => {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.type = "button";
+      b.append(icon(path), label);
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", run);
+      row.appendChild(b);
+    };
+    if (actions.canRevert) {
+      button("Revert", "rv-revert", "M7 5L3 9l4 4|M3 9h9a5 5 0 0 1 0 10h-2", () => actions.onRevert(index));
+    }
+    if (actions.canKeep) {
+      button("Keep", "rv-keep", "M4 10.5l4 4 8-9", () => actions.onKeep(index));
+    }
+    row.addEventListener("mousedown", () => actions.onFocus(index));
+    return row;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function redlineDecorations(redline: Redline, diff: FileDiff, actions: HunkActions, focused: number, doc: EditorState["doc"]) {
+  const out: Range<Decoration>[] = [];
+  for (const mark of redline.marks) {
+    out.push(Decoration.mark({ class: mark.kind === "ins" ? "rv-ins" : "rv-del" }).range(mark.from, mark.to));
+  }
+  for (const span of redline.hunks) {
+    const hunk = diff.hunks[span.index];
+    const first = doc.lineAt(span.from);
+    const last = doc.lineAt(span.to);
+    out.push(
+      Decoration.widget({ widget: new HunkHeader(span.index, hunk, actions), block: true, side: -1 }).range(first.from),
+    );
+    for (let n = first.number; n <= last.number; n++) {
+      const classes = ["rv-hunk", `rv-author-${hunk.author?.kind ?? "none"}`];
+      if (n === first.number) classes.push("rv-hunk-first");
+      if (n === last.number) classes.push("rv-hunk-last");
+      if (span.index === focused) classes.push("rv-hunk-focus");
+      out.push(Decoration.line({ class: classes.join(" ") }).range(doc.line(n).from));
+    }
+  }
+  return Decoration.set(out, true);
+}
+
+export interface RedlineView {
+  state: EditorState;
+  redline: Redline;
+}
+
+export function redlineState(
+  diff: FileDiff,
+  oldText: string,
+  newText: string,
+  actions: HunkActions,
+  onLink: (href: string) => void,
+): RedlineView {
+  const redline = buildRedline(oldText, newText, diff.hunks);
+  const field = StateField.define<{ focused: number; set: DecorationSet }>({
+    create: (state) => ({ focused: -1, set: redlineDecorations(redline, diff, actions, -1, state.doc) }),
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(focusHunk) && effect.value !== value.focused) {
+          return {
+            focused: effect.value,
+            set: redlineDecorations(redline, diff, actions, effect.value, tr.state.doc),
+          };
+        }
+      }
+      return value;
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.set),
+  });
+  const state = EditorState.create({
+    doc: redline.text,
+    extensions: [
+      documentExtensions("read"),
+      readOnly,
+      field,
+      linkHandler.of(onLink),
+      EditorView.contentAttributes.of({ "aria-label": "Changes, shown inline" }),
+    ],
+  });
+  return { state, redline };
+}
+
+/** Scroll a change into view and mark it as the focused one. */
+export function showHunk(view: EditorView, redline: Redline, index: number) {
+  const span = redline.hunks.find((h) => h.index === index);
+  if (!span) return;
+  view.dispatch({
+    effects: [focusHunk.of(index), EditorView.scrollIntoView(span.from, { y: "start", yMargin: 96 })],
+  });
+}
+
+// ── Source ───────────────────────────────────────────────────────────────────
+
+/** A unified line diff of the raw markdown. */
+export function sourceDiffState(oldText: string, newText: string): EditorState {
+  return EditorState.create({
+    doc: newText,
+    extensions: [
+      documentExtensions("source"),
+      readOnly,
+      unifiedMergeView({
+        original: oldText,
+        mergeControls: false,
+        highlightChanges: true,
+        gutter: false,
+        syntaxHighlightDeletions: true,
+      }),
+      EditorView.contentAttributes.of({ "aria-label": "Changes, as source" }),
+    ],
+  });
+}
+
+// ── Side by side ─────────────────────────────────────────────────────────────
+
+export function splitView(parent: HTMLElement, oldText: string, newText: string): MergeView {
+  const side = (label: string): Extension => [
+    documentExtensions("read", false),
+    readOnly,
+    EditorView.contentAttributes.of({ "aria-label": label }),
+  ];
+  return new MergeView({
+    parent,
+    a: { doc: oldText, extensions: side("Before") },
+    b: { doc: newText, extensions: side("After") },
+    highlightChanges: true,
+    gutter: false,
+    collapseUnchanged: { margin: 2, minSize: 6 },
+  });
+}
+
+/** Line positions (in the "after" editor) of each change, for navigation. */
+export function chunkStarts(view: EditorView): number[] {
+  return getChunks(view.state)?.chunks.map((c) => c.fromB) ?? [];
+}

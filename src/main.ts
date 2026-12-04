@@ -4,6 +4,7 @@ import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/editor.css";
+import "./styles/review.css";
 
 import { mount } from "svelte";
 import App from "./App.svelte";

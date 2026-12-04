@@ -6,7 +6,7 @@
   import ReadingSettings from "./ReadingSettings.svelte";
   import TrafficLights from "./TrafficLights.svelte";
 
-  let { onNextChange, now }: { onNextChange: () => void; now: number } = $props();
+  let { onReview, now }: { onReview: () => void; now: number } = $props();
 
   let settingsOpen = $state(false);
   export function openSettings() {
@@ -63,7 +63,7 @@
 
   <div class="actions" data-tauri-drag-region>
     {#if changes > 0}
-      <button class="changes" onclick={onNextChange} title="Go to the next change since you last read">
+      <button class="changes" onclick={onReview} title="Review what changed since you last read">
         <Icon name="changes" />
         Changes
         <span class="badge">{changes}</span>

@@ -1,0 +1,204 @@
+/* Diff views. Classes prefixed rv- come from src/lib/review/views.ts; the
+   cm-* ones from @codemirror/merge. Insertions are green and underlined,
+   deletions red and struck through — never colour alone. */
+
+.md-editor .cm-editor .rv-ins,
+.md-editor .cm-editor .cm-insertedLine .cm-changedText,
+.md-editor .cm-merge-b .cm-changedText {
+  color: var(--ins-text);
+  background: var(--ins-bg);
+  text-decoration: none;
+  border-bottom: 1.5px solid var(--ins-line);
+  border-radius: 2px;
+}
+.md-editor .cm-editor .rv-del,
+.md-editor .cm-editor .cm-deletedChunk .cm-deletedText,
+.md-editor .cm-merge-a .cm-changedText {
+  color: var(--del-text);
+  background: var(--del-bg);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+}
+/* Formatting inside a mark keeps the mark's colour. */
+.md-editor .cm-editor .rv-ins *,
+.md-editor .cm-editor .rv-del * {
+  color: inherit;
+}
+
+/* ── Redline: one change ──────────────────────────────────────────────────── */
+
+.md-editor .cm-editor .rv-hunk::before {
+  content: "";
+  position: absolute;
+  left: -24px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--external);
+}
+.md-editor .cm-editor .rv-hunk-first::before {
+  border-radius: 2px 2px 0 0;
+}
+.md-editor .cm-editor .rv-hunk-last::before {
+  border-radius: 0 0 2px 2px;
+}
+.md-editor .cm-editor .rv-hunk.rv-author-user::before {
+  background: var(--you);
+}
+.md-editor .cm-editor .rv-hunk.rv-author-ai::before {
+  background: var(--ai);
+}
+.md-editor .cm-editor .rv-hunk.rv-author-git::before {
+  background: var(--git);
+}
+.md-editor .cm-editor .rv-hunk-focus {
+  background: var(--fill-hover);
+  box-shadow:
+    -12px 0 0 var(--fill-hover),
+    12px 0 0 var(--fill-hover);
+}
+
+.md-editor .cm-editor .rv-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin-top: 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-2);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+.md-editor .cm-editor .rv-who {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.md-editor .cm-editor .rv-author-user .rv-who {
+  color: var(--you);
+}
+.md-editor .cm-editor .rv-author-ai .rv-who {
+  color: var(--ai-text);
+}
+.md-editor .cm-editor .rv-author-git .rv-who {
+  color: var(--text);
+}
+.md-editor .cm-editor .rv-spacer {
+  flex: 1;
+}
+.md-editor .cm-editor .rv-hunk-head button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  transition:
+    background-color 120ms,
+    opacity 120ms;
+}
+.md-editor .cm-editor .rv-revert {
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.md-editor .cm-editor .rv-revert:hover {
+  background: var(--fill-hover);
+}
+.md-editor .cm-editor .rv-keep {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+}
+.md-editor .cm-editor .rv-keep:hover {
+  opacity: 0.85;
+}
+
+/* ── Source: unified line diff ────────────────────────────────────────────── */
+
+.md-editor .cm-editor .cm-deletedChunk {
+  padding-left: 0;
+  background: var(--del-bg);
+  font-family: var(--source-font);
+}
+.md-editor .cm-editor .cm-deletedChunk .cm-deletedLine,
+.md-editor .cm-editor .cm-deletedChunk del {
+  text-decoration: none;
+  color: var(--text);
+}
+.md-editor .cm-editor .cm-insertedLine,
+.md-editor .cm-editor .cm-changedLine {
+  background: var(--ins-bg);
+}
+.md-editor .cm-editor .cm-deletedChunk .cm-deletedText {
+  background: color-mix(in srgb, var(--del-text) 22%, transparent);
+  text-decoration: none;
+  color: var(--text);
+}
+.md-editor .md-mode-source .cm-insertedLine .cm-changedText,
+.md-editor .md-mode-source .cm-changedLine .cm-changedText {
+  background: color-mix(in srgb, var(--ins-line) 30%, transparent);
+  border-bottom: 0;
+  color: var(--text);
+}
+
+/* ── Side by side ─────────────────────────────────────────────────────────── */
+
+.md-editor.rv-split {
+  --gutter: 32px;
+  overflow: hidden;
+}
+.md-editor .cm-mergeView {
+  height: 100%;
+  overflow-y: auto;
+}
+.md-editor .cm-mergeViewEditors {
+  display: flex;
+  align-items: stretch;
+  min-height: 100%;
+}
+.md-editor .cm-mergeViewEditor {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.md-editor .cm-mergeViewEditor:first-child {
+  background: var(--bg-inspector);
+  border-right: 1px solid var(--border);
+}
+.md-editor.rv-split .cm-editor .cm-content {
+  max-width: none;
+  margin: 0;
+  padding: 28px var(--gutter) 40vh;
+  font-size: calc(var(--reading-size) * 0.94);
+}
+.md-editor .cm-merge-a .cm-changedLine,
+.md-editor .cm-merge-a .cm-deletedLine {
+  background: color-mix(in srgb, var(--del-bg) 55%, transparent);
+}
+.md-editor .cm-merge-b .cm-changedLine,
+.md-editor .cm-merge-b .cm-insertedLine {
+  background: color-mix(in srgb, var(--ins-bg) 55%, transparent);
+}
+.md-editor .cm-editor .cm-collapsedLines {
+  padding: 8px 0;
+  margin: 6px 0;
+  background: var(--fill-quiet);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.md-editor .cm-editor .cm-collapsedLines:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+.md-editor .cm-editor .cm-collapsedLines::before,
+.md-editor .cm-editor .cm-collapsedLines::after {
+  content: none;
+}

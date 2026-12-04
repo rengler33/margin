@@ -489,4 +489,138 @@ mod tests {
             }),
         );
     }
+
+    #[test]
+    fn review_wire_format_matches_the_frontend() {
+        assert_eq!(
+            to_value(Point::LastRead).unwrap(),
+            json!({ "type": "lastRead" })
+        );
+        assert_eq!(to_value(Point::Now).unwrap(), json!({ "type": "now" }));
+        assert_eq!(
+            to_value(Point::Revision { id: 4 }).unwrap(),
+            json!({ "type": "revision", "id": 4 })
+        );
+        let commit: Point =
+            serde_json::from_value(json!({ "type": "commit", "id": "abc" })).unwrap();
+        assert_eq!(commit, Point::Commit { id: "abc".into() });
+
+        let hunk = Hunk {
+            old_start: 1,
+            old_lines: 2,
+            new_start: 3,
+            new_lines: 4,
+            words_added: 5,
+            words_removed: 6,
+            author: Some(HunkAuthor {
+                kind: AuthorKind::User,
+                name: None,
+                revision_id: 7,
+                turn_id: 2,
+                at: 9,
+            }),
+            section: Some("Goals".into()),
+        };
+        assert_eq!(
+            to_value(&hunk).unwrap(),
+            json!({
+                "oldStart": 1, "oldLines": 2, "newStart": 3, "newLines": 4,
+                "wordsAdded": 5, "wordsRemoved": 6, "section": "Goals",
+                "author": { "kind": "user", "name": null, "revisionId": 7, "turnId": 2, "at": 9 },
+            })
+        );
+        // The frontend sends a hunk back by its four coordinates.
+        let back: crate::HunkRef = serde_json::from_value(to_value(&hunk).unwrap()).unwrap();
+        assert_eq!(
+            (
+                back.old_start,
+                back.old_lines,
+                back.new_start,
+                back.new_lines
+            ),
+            (1, 2, 3, 4)
+        );
+
+        let point = PointInfo {
+            point: Point::Now,
+            at: Some(1),
+            revision: None,
+            commit: Some(CommitInfo {
+                id: "abc".into(),
+                author: "Sam".into(),
+                at: 2,
+                summary: "Draft".into(),
+                ai_assisted: true,
+            }),
+        };
+        let diff = FileDiff {
+            file_id: 3,
+            rel_path: "a.md".into(),
+            from: point.clone(),
+            to: point,
+            old: "o".into(),
+            new: "n".into(),
+            hunks: vec![],
+            stats: DiffStats {
+                changes: 0,
+                words_added: 0,
+                words_removed: 0,
+            },
+            can_keep: true,
+            can_revert: false,
+        };
+        let value = to_value(diff).unwrap();
+        assert_eq!(value["canKeep"], json!(true));
+        assert_eq!(value["relPath"], json!("a.md"));
+        assert_eq!(
+            value["stats"],
+            json!({ "changes": 0, "wordsAdded": 0, "wordsRemoved": 0 })
+        );
+        assert_eq!(
+            value["from"],
+            json!({
+                "point": { "type": "now" }, "at": 1, "revision": null,
+                "commit": { "id": "abc", "author": "Sam", "at": 2, "summary": "Draft", "aiAssisted": true },
+            })
+        );
+
+        let turn = TurnInfo {
+            id: 2,
+            file_id: 3,
+            rel_path: "a.md".into(),
+            author_kind: AuthorKind::External,
+            author_name: None,
+            started_at: 1,
+            ended_at: 2,
+            parent_rev: None,
+            last_rev: 7,
+            revisions: 1,
+            baseline: false,
+            git_commit: None,
+            ai_assisted: false,
+            changes: 1,
+            words_added: 2,
+            words_removed: 3,
+            sections: vec!["Goals".into()],
+        };
+        assert_eq!(
+            to_value(Timeline {
+                entries: vec![TimelineEntry::Turn(turn)],
+                read_rev: None,
+                current_rev: 7,
+                revision_count: 1,
+            })
+            .unwrap(),
+            json!({
+                "readRev": null, "currentRev": 7, "revisionCount": 1,
+                "entries": [{
+                    "type": "turn", "id": 2, "fileId": 3, "relPath": "a.md",
+                    "authorKind": "external", "authorName": null,
+                    "startedAt": 1, "endedAt": 2, "parentRev": null, "lastRev": 7,
+                    "revisions": 1, "baseline": false, "gitCommit": null, "aiAssisted": false,
+                    "changes": 1, "wordsAdded": 2, "wordsRemoved": 3, "sections": ["Goals"],
+                }],
+            })
+        );
+    }
 }

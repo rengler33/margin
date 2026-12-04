@@ -2,12 +2,16 @@
 
 import { backend } from "./ipc";
 import type {
+  DiffStyle,
+  FileDiff,
   FileDoc,
   FileEntry,
   Mode,
   ProjectState,
   ReadingSettings,
+  Review,
   RevisionInfo,
+  Timeline,
   UnreadInfo,
 } from "./types";
 
@@ -60,6 +64,13 @@ class App {
   filter = $state("");
   /** The document currently loaded in the editor. */
   doc = $state<DocInfo | null>(null);
+  /** The comparison being reviewed, when the window is in review. */
+  review = $state<Review | null>(null);
+  diffStyle = $state<DiffStyle>("redline");
+  /** The loaded result of `review`. */
+  diff = $state<FileDiff | null>(null);
+  /** History of the selected file. */
+  timeline = $state<Timeline | null>(null);
   /** The document is scrolled away from its top. */
   scrolled = $state(false);
   /** Why the selected file couldn't be shown, if it couldn't. */
@@ -82,6 +93,7 @@ class App {
     this.applySetting("mode", stored.mode);
     this.applySetting("sidebar", stored.sidebar);
     this.applySetting("inspector", stored.inspector);
+    this.applySetting("diffStyle", stored.diffStyle);
   }
 
   /** Apply one stored setting; unknown or malformed values are ignored. */
@@ -100,6 +112,9 @@ class App {
           break;
         case "inspector":
           this.inspector = value === "true";
+          break;
+        case "diffStyle":
+          if (value === "redline" || value === "split" || value === "source") this.diffStyle = value;
           break;
       }
     } catch {
@@ -127,6 +142,21 @@ class App {
     this.persist("inspector", String(this.inspector));
   }
 
+  /** Enter review. With no argument: what changed since the last read. */
+  startReview(review: Review = { from: { type: "lastRead" }, to: { type: "now" } }) {
+    this.review = review;
+  }
+
+  endReview() {
+    this.review = null;
+    this.diff = null;
+  }
+
+  setDiffStyle(style: DiffStyle) {
+    this.diffStyle = style;
+    this.persist("diffStyle", style);
+  }
+
   setReading(patch: Partial<ReadingSettings>) {
     this.reading = { ...this.reading, ...patch };
     this.persist("reading", JSON.stringify(this.reading));
@@ -141,6 +171,8 @@ class App {
       return;
     }
     if (switched) {
+      this.endReview();
+      this.timeline = null;
       this.filter = "";
       this.collapsed = new Set();
       this.selectedId = null;
@@ -158,6 +190,7 @@ class App {
   }
 
   select(id: number) {
+    if (id !== this.selectedId) this.endReview();
     this.selectedId = id;
     const file = this.project?.files.find((f) => f.id === id);
     if (this.project && file) {

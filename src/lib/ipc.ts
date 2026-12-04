@@ -7,12 +7,16 @@
  */
 
 import type {
+  FileDiff,
   FileDoc,
+  HunkRef,
   Platform,
+  Point,
   ProjectState,
   RecentProject,
-  RevisionInfo,
   SaveOutcome,
+  Timeline,
+  TurnInfo,
 } from "./types";
 
 export type Unlisten = () => void;
@@ -36,8 +40,16 @@ export interface Backend {
   readFile(fileId: number): Promise<FileDoc>;
   saveFile(fileId: number, content: string, baseHash: string): Promise<SaveOutcome>;
   markRead(fileId: number): Promise<void>;
-  fileHistory(fileId: number): Promise<RevisionInfo[]>;
-  revisionContent(revId: number): Promise<string>;
+
+  fileTimeline(fileId: number): Promise<Timeline>;
+  projectTimeline(limit: number, query: string | null): Promise<TurnInfo[]>;
+  contentAt(fileId: number, point: Point): Promise<string>;
+  fileDiff(fileId: number, from: Point, to: Point): Promise<FileDiff>;
+  /** Accept one change into the read baseline; returns the diff afterwards. */
+  keepChange(fileId: number, hunk: HunkRef): Promise<FileDiff>;
+  /** Undo one change on disk; returns the diff afterwards. */
+  revertChange(fileId: number, from: Point, hunk: HunkRef): Promise<FileDiff>;
+  restoreVersion(fileId: number, point: Point): Promise<FileDoc>;
 
   getSettings(): Promise<Record<string, string>>;
   setSetting(key: string, value: string): Promise<void>;
@@ -87,8 +99,14 @@ async function tauriBackend(): Promise<Backend> {
     readFile: (fileId) => invoke("read_file", { fileId }),
     saveFile: (fileId, content, baseHash) => invoke("save_file", { fileId, content, baseHash }),
     markRead: (fileId) => invoke("mark_read", { fileId }),
-    fileHistory: (fileId) => invoke("file_history", { fileId }),
-    revisionContent: (revId) => invoke("revision_content", { revId }),
+
+    fileTimeline: (fileId) => invoke("file_timeline", { fileId }),
+    projectTimeline: (limit, query) => invoke("project_timeline", { limit, query }),
+    contentAt: (fileId, point) => invoke("content_at", { fileId, point }),
+    fileDiff: (fileId, from, to) => invoke("file_diff", { fileId, from, to }),
+    keepChange: (fileId, hunk) => invoke("keep_change", { fileId, hunk }),
+    revertChange: (fileId, from, hunk) => invoke("revert_change", { fileId, from, hunk }),
+    restoreVersion: (fileId, point) => invoke("restore_version", { fileId, point }),
 
     getSettings: () => invoke("get_settings"),
     setSetting: (key, value) => invoke("set_setting", { key, value }),

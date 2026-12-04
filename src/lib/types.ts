@@ -114,3 +114,104 @@ export interface ReadingSettings {
   sourceFont: SourceFont;
   sourceSize: number;
 }
+
+// ── Review ───────────────────────────────────────────────────────────────────
+
+export type Point =
+  | { type: "lastRead" }
+  | { type: "now" }
+  | { type: "revision"; id: number }
+  | { type: "commit"; id: string };
+
+export interface CommitInfo {
+  id: string;
+  author: string;
+  at: number;
+  summary: string;
+  aiAssisted: boolean;
+}
+
+export interface PointInfo {
+  point: Point;
+  at: number | null;
+  revision: RevisionInfo | null;
+  commit: CommitInfo | null;
+}
+
+export interface HunkAuthor {
+  kind: AuthorKind;
+  name: string | null;
+  revisionId: number;
+  turnId: number;
+  at: number;
+}
+
+/** Zero-based, half-open line ranges; line `n` is the editor's line `n + 1`. */
+export interface HunkRef {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+}
+
+export interface Hunk extends HunkRef {
+  wordsAdded: number;
+  wordsRemoved: number;
+  author: HunkAuthor | null;
+  section: string | null;
+}
+
+export interface DiffStats {
+  changes: number;
+  wordsAdded: number;
+  wordsRemoved: number;
+}
+
+export interface FileDiff {
+  fileId: number;
+  relPath: string;
+  from: PointInfo;
+  to: PointInfo;
+  old: string;
+  new: string;
+  hunks: Hunk[];
+  stats: DiffStats;
+  canKeep: boolean;
+  canRevert: boolean;
+}
+
+export interface TurnInfo {
+  id: number;
+  fileId: number;
+  relPath: string;
+  authorKind: AuthorKind;
+  authorName: string | null;
+  startedAt: number;
+  endedAt: number;
+  parentRev: number | null;
+  lastRev: number;
+  revisions: number;
+  baseline: boolean;
+  gitCommit: string | null;
+  aiAssisted: boolean;
+  changes: number;
+  wordsAdded: number;
+  wordsRemoved: number;
+  sections: string[];
+}
+
+export type TimelineEntry = ({ type: "turn" } & TurnInfo) | ({ type: "commit" } & CommitInfo);
+
+export interface Timeline {
+  entries: TimelineEntry[];
+  readRev: number | null;
+  currentRev: number;
+  revisionCount: number;
+}
+
+export type DiffStyle = "redline" | "split" | "source";
+
+export interface Review {
+  from: Point;
+  to: Point;
+}

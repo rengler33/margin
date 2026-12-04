@@ -107,7 +107,9 @@
     const unread = doc.unread;
     if (unread?.sinceRev != null) {
       try {
-        const before = fromRaw(await backend.revisionContent(unread.sinceRev), "").text;
+        // The read baseline, which includes any changes already kept.
+        const seen = await backend.contentAt(doc.fileId, { type: "lastRead" });
+        const before = fromRaw(seen, "").text;
         if (mine !== generation || !view) return;
         changesBetween(before, view.state.doc.toString()).iterChangedRanges(
           (_fromA, _toA, fromB, toB) => ranges.push({ from: fromB, to: toB }),
@@ -130,6 +132,22 @@
   /** The open file changed on disk. */
   export function refresh(): Promise<void> {
     return session?.refresh() ?? Promise.resolve();
+  }
+
+  /** Re-read what is unread about the open file, after a review changed it. */
+  export async function reloadInfo() {
+    const id = session?.fileId;
+    if (id === undefined) return;
+    const mine = generation;
+    try {
+      await session?.refresh();
+      const doc = await backend.readFile(id);
+      if (mine !== generation) return;
+      app.doc = docInfo(doc);
+      await markChanges(doc);
+    } catch (e) {
+      app.fail(e);
+    }
   }
 
   /** Scroll to the next change since the read marker, wrapping at the end. */

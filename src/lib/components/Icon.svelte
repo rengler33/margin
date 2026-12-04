@@ -20,6 +20,10 @@
     close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
     minus: '<path d="M5 10h10"/>',
     plus: '<path d="M10 5v10M5 10h10"/>',
+    "arrow-right": '<path d="M4 10h12M12 6l4 4-4 4"/>',
+    "arrow-up": '<path d="M5 12.5l5-5 5 5"/>',
+    "arrow-down": '<path d="M5 7.5l5 5 5-5"/>',
+    eye: '<path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/>',
   } as const;
 
   export type IconName = keyof typeof ICONS;
