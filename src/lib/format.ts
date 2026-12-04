@@ -30,15 +30,6 @@ const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 
 export const clockTime = (ms: number) => timeFormat.format(ms);
 
-/** "4 min ago", "2 hr ago", "Yesterday", "Nov 28". */
-export function relativeTime(ms: number, now = Date.now()): string {
-  const diff = now - ms;
-  if (diff < 45_000) return "just now";
-  if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))} min ago`;
-  if (startOfDay(ms) === startOfDay(now)) return `${Math.round(diff / 3_600_000)} hr ago`;
-  return dayLabel(ms, now);
-}
-
 /** "Today", "Yesterday", "Monday", "Nov 28", "Nov 28, 2025". */
 export function dayLabel(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);

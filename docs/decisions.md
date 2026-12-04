@@ -56,6 +56,12 @@ Decisions made while building M2 and M3.
 
 - **The middle of the toolbar is centred over the document, not over the bar.** Read / Live / Source, and in review the comparison pickers, sit midway between the sidebar and the panel on the right, whatever is either side of them and whether or not the panel is open. The title and the buttons give way first: the file name is dropped from the bar when there is no room for it beside a centred control (in review at the default window size, with the sidebar open, it shows in the sidebar only). At the minimum window size there isn't room to centre, and the control sits as near as it can without overlapping anything.
 
+### Naming and placement
+
+- **The middle mode is called Edit, not Live.** The code and the mockups still say `live`. While an old version is on screen the option isn't offered at all, since there is nothing to edit; Read shows as chosen in its place.
+- **Reading settings (Aa) sit at the foot of the right-hand panel**, not in the toolbar. View ▸ Reading Settings… opens the panel if it is closed.
+- **The toolbar's second line is only the folder the file is in.** "Edited by you 39 min ago" is gone, and a file at the top of the project has no second line. The bar over an old version has no "As of …" either: the History tab's highlighted row says which version it is.
+
 ### Less explaining
 
 The owner asked for explanatory text to go, in several places where the mockups have it:

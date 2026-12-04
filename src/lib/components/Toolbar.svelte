@@ -1,41 +1,27 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { authorLabel, dirName, fileName, relativeTime } from "../format";
+  import { dirName, fileName } from "../format";
   import type { Mode } from "../types";
   import Icon from "./Icon.svelte";
-  import ReadingSettings from "./ReadingSettings.svelte";
   import TrafficLights from "./TrafficLights.svelte";
 
-  let { onReview, now }: { onReview: () => void; now: number } = $props();
-
-  let settingsOpen = $state(false);
-  export function openSettings() {
-    settingsOpen = true;
-  }
+  let { onReview }: { onReview: () => void } = $props();
 
   const MODES: Array<{ id: Mode; label: string }> = [
     { id: "read", label: "Read" },
-    { id: "live", label: "Live" },
+    { id: "live", label: "Edit" },
     { id: "source", label: "Source" },
   ];
 
   const title = $derived(app.selected ? fileName(app.selected.relPath) : (app.project?.name ?? ""));
 
-  const subtitle = $derived.by(() => {
-    const doc = app.doc;
-    if (!doc || !app.selected) return "";
-    const parts: string[] = [];
-    const dir = dirName(doc.relPath);
-    if (dir) parts.push(dir);
-    const when = relativeTime(doc.revision.createdAt, now);
-    if (doc.revision.baseline) {
-      parts.push(`First seen ${when}`);
-    } else {
-      const who = authorLabel(doc.revision.authorKind, doc.revision.authorName);
-      parts.push(`Edited by ${who === "You" ? "you" : who} ${when}`);
-    }
-    return parts.join(" · ");
-  });
+  /** The folder the file is in, when it isn't the project's own. */
+  const subtitle = $derived(app.doc && app.selected ? dirName(app.doc.relPath) : "");
+
+  // An old version can be read, rendered or as source, but not edited.
+  const past = $derived(app.asOf !== null);
+  const modes = $derived(past ? MODES.filter((m) => m.id !== "live") : MODES);
+  const mode = $derived<Mode>(past && app.mode === "live" ? "read" : app.mode);
 
   const changes = $derived(app.doc?.unread?.changes ?? 0);
   const back = $derived(app.backTarget);
@@ -79,9 +65,9 @@
   </div>
 
   <div class="segmented" role="group" aria-label="View mode">
-    {#each MODES as mode (mode.id)}
-      <button aria-pressed={app.mode === mode.id} onclick={() => app.setMode(mode.id)}>
-        {mode.label}
+    {#each modes as option (option.id)}
+      <button aria-pressed={mode === option.id} onclick={() => app.setMode(option.id)}>
+        {option.label}
       </button>
     {/each}
   </div>
@@ -99,19 +85,6 @@
         <span class="badge">{changes}</span>
       </button>
     {/if}
-    <div class="anchor">
-      <button
-        class="icon-button aa"
-        aria-label="Reading font and size"
-        aria-expanded={settingsOpen}
-        onclick={() => (settingsOpen = !settingsOpen)}
-      >
-        Aa
-      </button>
-      {#if settingsOpen}
-        <ReadingSettings onClose={() => (settingsOpen = false)} />
-      {/if}
-    </div>
     <button
       class="icon-button"
       aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
@@ -257,15 +230,5 @@
     .badge {
       color: #1c1c1e;
     }
-  }
-  .anchor {
-    position: relative;
-  }
-  .aa {
-    width: auto;
-    padding: 0 10px;
-    font-family: var(--font-serif);
-    font-size: 16px;
-    color: var(--text);
   }
 </style>

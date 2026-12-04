@@ -73,7 +73,7 @@ try {
   });
 
   // ── Type, autosave ──────────────────────────────────────────────────────
-  check("switches to Live mode", await click(".toolbar .segmented button", "Live"));
+  check("switches to Edit mode", await click(".toolbar .segmented button", "Edit"));
   await page.waitFor(`!!document.querySelector(".md-mode-live")`);
   await page.run(`
     const content = document.querySelector(".cm-content");
@@ -98,7 +98,6 @@ try {
     JSON.stringify(after),
   );
   check("your own edit raises no unread banner", (await text(".banner")) === null);
-  check("the toolbar credits you", (await text(".subtitle"))?.includes("Edited by you"));
 
   // ── Something else edits the file ───────────────────────────────────────
   writeFileSync(readme, after.replace("A test project.", "A test project, edited by an agent."));
@@ -223,7 +222,7 @@ try {
   const old = await text(".version .cm-content");
   check(
     "a checkpoint shows the whole file as it was then",
-    !old.includes("Typed in Margin") && !old.includes("An introduction") && (await text(".asof .when")).startsWith("As of"),
+    !old.includes("Typed in Margin") && !old.includes("An introduction"),
     old,
   );
   check("the file on disk is untouched by looking", readFileSync(readme, "utf8").includes("An introduction"));

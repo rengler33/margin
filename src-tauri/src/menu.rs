@@ -89,7 +89,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         true,
         &[
             &item("mode-read", "Read", Some("CmdOrCtrl+1"))?,
-            &item("mode-live", "Live", Some("CmdOrCtrl+2"))?,
+            &item("mode-live", "Edit", Some("CmdOrCtrl+2"))?,
             &item("mode-source", "Source", Some("CmdOrCtrl+3"))?,
             &separator()?,
             &item(
