@@ -38,9 +38,11 @@
   const gitTitle = (file: FileEntry) =>
     file.gitStatus === "untracked" ? "Not committed yet" : "Uncommitted changes";
 
-  /** How far each level of the tree steps in. A file sits under its
-   * folder's icon. */
+  /** How far each level of the tree steps in. */
   const INDENT = 10;
+  /** Where a file's name starts within its folder's level: a little way in
+   * from the folder's icon, so it reads as inside the folder. */
+  const FILE_INSET = 34;
 </script>
 
 {#snippet signals(file: FileEntry)}
@@ -88,7 +90,7 @@
     {#if !closed}
       {@render folderRows(folder, depth + 1)}
       {#each folder.files as file (file.id)}
-        {@render fileRow(file, 26 + depth * INDENT, false, fileName(file.relPath), true)}
+        {@render fileRow(file, FILE_INSET + depth * INDENT, false, fileName(file.relPath), true)}
       {/each}
     {/if}
   {/each}

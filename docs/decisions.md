@@ -65,7 +65,7 @@ Decisions made while building M2 and M3.
 
 - **The button is "Restore this version" in both places it appears**, without an ellipsis, though it still asks before doing it.
 - **The sidebar's thread count is in the colour threads are marked with** in the document, so the number and the highlights read as the same thing.
-- **The file tree steps in 10 px a level**, with a file under its folder's icon.
+- **The file tree steps in 10 px a level** (16 in the mockups, which pushed deep files too far across), with a file's name set in from its folder's icon as before so it still reads as inside the folder.
 
 ### Less explaining
 
