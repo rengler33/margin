@@ -49,6 +49,10 @@ Decisions made while building M2 and M3.
 - **A change inside it is said to be "in frontmatter"** in the timeline and on threads, where a heading would otherwise be named. A `# comment` in the YAML is not taken for a heading.
 - **Parsing:** CodeMirror's own YAML-frontmatter grammar wraps the markdown parser, switched on only when the document has a closed block; on its own it would swallow the rest of a document after any leading `---`.
 
+### Toolbars
+
+- **The middle of the toolbar is centred over the document, not over the bar.** Read / Live / Source, and in review the comparison pickers, sit midway between the sidebar and the panel on the right, whatever is either side of them and whether or not the panel is open. The title and the buttons give way first: the file name is dropped from the bar when there is no room for it beside a centred control (in review at the default window size, with the sidebar open, it shows in the sidebar only). At the minimum window size there isn't room to centre, and the control sits as near as it can without overlapping anything.
+
 ### Less explaining
 
 The owner asked for explanatory text to go, in several places where the mockups have it:
