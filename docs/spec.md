@@ -40,7 +40,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 - Three modes over one CodeMirror buffer, switchable instantly and losslessly:
   - **Read** — fully rendered, not editable.
   - **Edit** (called Live in the mockups and in the code) — rendered in place; markdown syntax appears only on the line or selection being edited.
-  - **Source** — raw markdown with line numbers.
+  - **Raw** (Source in the mockups and the code) — raw markdown with line numbers.
 - **Reading settings (Aa):** reading font (serif / sans / mono, user choice), size, line width, line height. Mono font for source is separately configurable.
 - GitHub-flavored markdown: tables, task lists, fenced code with highlighting, footnotes. Mermaid is post-v0.
 - YAML frontmatter is shown as a block of YAML, and tracked like the rest of the file.
@@ -60,7 +60,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 
 - Every change to a tracked file becomes a **revision**; consecutive revisions by the same author group into a **turn**.
 - **Changes since last read:** a banner when a file changed since you finished reading it; one click opens the diff. "Mark as read" moves the read marker.
-- **Diff views:** Redline (inline, rendered), Side by side (rendered, aligned, linked scrolling, unchanged sections collapsed), Source (line diff).
+- **Diff views:** Redline (inline, rendered), Side by side (rendered, aligned, linked scrolling, unchanged sections collapsed), Raw (line diff of the markdown).
 - Compare **any two points**: last read, any revision, any commit, now.
 - Per-change **Keep / Revert**.
 - **History tab:** this file's checkpoints, one per change back to when it was first seen. Pick one to read that version whole, in place of the document, read-only; Compare with now; Restore. (The mockups' separate history window, with its project-wide list, activity strip, author filters and search, is not built; see the decisions log.)
@@ -138,7 +138,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 
 ### M1 — Reader and editor
 - ✅ Welcome window, open folder, sidebar file list with git status.
-- ✅ Read / Edit / Source modes, reading settings.
+- ✅ Read / Edit / Raw modes, reading settings.
 - ✅ Snapshots and the unread marker.
 - ✅ Footnotes, images from inside the project, find in document.
 - ✅ Back and forward between documents.

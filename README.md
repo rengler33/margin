@@ -10,7 +10,7 @@ A Mac-first app for reading, editing and reviewing the markdown specs you write 
 
 The v0 milestones in the spec are built:
 
-- Open a folder or a single file; read and edit in Read / Edit / Source.
+- Open a folder or a single file; read and edit in Read / Edit / Raw.
 - See what changed on disk since you last read each file, attributed to You, Git or External.
 - Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history; restore an older version.
 - Comment threads anchored to text, which follow the text as it is edited, with Copy as prompt.
