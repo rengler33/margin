@@ -416,3 +416,26 @@ fn read_markers_survive_the_schema_upgrade_path() {
     let diff = project.diff(id, &Point::LastRead, &Point::Now).unwrap();
     assert_eq!(diff.hunks.len(), 2);
 }
+
+#[test]
+fn undoing_every_unread_change_reads_the_file() {
+    let fx = Fixture::new();
+    fx.write("spec.md", BASE);
+    let project = fx.open();
+    let id = file_id(&project, "spec.md");
+    fx.write("spec.md", &BASE.replace("- one", "- uno"));
+    project.reconcile(&[fx.root.join("spec.md")]).unwrap();
+
+    // Whoever changed it changes it back.
+    fx.write("spec.md", BASE);
+    project.reconcile(&[fx.root.join("spec.md")]).unwrap();
+
+    assert!(project.read_file(id).unwrap().unread.is_none());
+    let timeline = project.timeline(id).unwrap();
+    assert_eq!(
+        timeline.read_rev,
+        Some(timeline.current_rev),
+        "nothing pending after the marker"
+    );
+    assert_eq!(timeline.revision_count, 3);
+}

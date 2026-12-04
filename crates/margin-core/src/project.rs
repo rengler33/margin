@@ -406,7 +406,7 @@ impl Project {
         content: &str,
         who: Attribution,
     ) -> Result<RevisionInfo> {
-        pass.store.record_revision(NewRevision {
+        let revision = pass.store.record_revision(NewRevision {
             file_id,
             content: content.as_bytes(),
             author_kind: who.kind,
@@ -416,7 +416,9 @@ impl Project {
             ai_assisted: who.ai_assisted,
             baseline: who.baseline,
             at: pass.now,
-        })
+        })?;
+        settle_read_mark(pass.store, &revision)?;
+        Ok(revision)
     }
 
     fn remember_stat(
@@ -648,6 +650,8 @@ impl Project {
                 // You wrote it, so you've read it — unless there were unread
                 // changes underneath, which stay unread.
                 store.set_read_mark(file_id, revision.id, revision.created_at)?;
+            } else {
+                settle_read_mark(store, &revision)?;
             }
             revision
         };
@@ -691,4 +695,16 @@ impl Project {
         self.owned_file(&store, file_id)?;
         store.revisions(file_id, None)
     }
+}
+
+/// A file that has come back to exactly what the reader last saw (a change
+/// was undone, by anyone) is read again: move the marker up to the revision
+/// that got it there, so history shows nothing pending after it.
+fn settle_read_mark(store: &Store, revision: &RevisionInfo) -> Result<()> {
+    if let Some(mark) = store.read_mark(revision.file_id)? {
+        if mark.rev_id != revision.id && mark.blob_hash == revision.blob_hash {
+            store.set_read_mark(revision.file_id, revision.id, revision.created_at)?;
+        }
+    }
+    Ok(())
 }

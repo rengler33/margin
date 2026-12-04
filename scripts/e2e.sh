@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# End-to-end smoke test of the real app on Linux, in a headless session.
+# Needs a debug build (`cargo build -p margin` with `pnpm dev` running, or
+# `pnpm tauri build --debug --no-bundle`), plus git and node.
+#
+#   scripts/e2e.sh [screenshot-dir]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+out=$(realpath -m "${1:-$(mktemp -d)}")
+work=$(mktemp -d)
+mkdir -p "$out" "$work/atlas"
+printf '# Atlas\n\nA test project.\n' > "$work/atlas/README.md"
+git -C "$work/atlas" init -q -b main
+git -C "$work/atlas" add -A
+git -C "$work/atlas" -c user.name=Test -c user.email=test@example.com commit -q -m init
+
+port=9223
+export WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:$port"
+export MARGIN_DATA_DIR="$work/data"
+export E2E_REPORT="$out/report.json"
+export STEPS="node scripts/e2e/smoke.mjs $port '$work/atlas' > '$out/smoke.log' 2>&1 || true"
+
+scripts/headless-shot.sh "$out/app.png" "$work/atlas" >/dev/null
+cat "$out/smoke.log"
+
+# The repository must hold nothing but what a user would expect.
+if [[ -n "$(git -C "$work/atlas" status --short | grep -v '^ M README.md$' || true)" ]]; then
+  echo "FAIL the project folder contains files Margin should not have written"
+  git -C "$work/atlas" status --short
+  exit 1
+fi
+echo "ok   the project folder holds only the edited markdown file"
+grep -q '^FAIL' "$out/smoke.log" && exit 1
+echo "screenshots and report: $out"
