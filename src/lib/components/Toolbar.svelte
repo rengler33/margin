@@ -40,8 +40,8 @@
   const changes = $derived(app.doc?.unread?.changes ?? 0);
 </script>
 
-<header class="toolbar" class:edge={!app.sidebar} data-tauri-drag-region>
-  {#if !app.sidebar}
+<header class="toolbar" class:edge={!app.sidebarShown} data-tauri-drag-region>
+  {#if !app.sidebarShown}
     <TrafficLights />
     <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
       <Icon name="sidebar" size={18} />

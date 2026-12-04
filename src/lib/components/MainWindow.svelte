@@ -228,18 +228,24 @@
     window.addEventListener("blur", onBlur);
     window.addEventListener("keydown", onKey);
     const clock = setInterval(() => (now = Date.now()), 30_000);
+    // Below this width the sidebar and the right-hand panel don't both fit.
+    const narrow = matchMedia("(max-width: 1040px)");
+    const onNarrow = () => (app.compact = narrow.matches);
+    onNarrow();
+    narrow.addEventListener("change", onNarrow);
 
     return () => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("keydown", onKey);
       clearInterval(clock);
+      narrow.removeEventListener("change", onNarrow);
       for (const s of subscriptions) void s.then((off) => off());
     };
   });
 </script>
 
 <div class="window">
-  <div class="slot left" class:closed={!app.sidebar} inert={!app.sidebar}>
+  <div class="slot left" class:closed={!app.sidebarShown} inert={!app.sidebarShown}>
     <Sidebar bind:this={sidebar} onSelect={selectFile} onSwitchProject={() => (projectMenu = true)} />
   </div>
 

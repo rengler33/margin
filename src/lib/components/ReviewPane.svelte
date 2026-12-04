@@ -76,26 +76,21 @@
     const before = fromRaw(result.old, "").text;
     const after = fromRaw(result.new, "").text;
 
+    const actions = {
+      canKeep: result.canKeep,
+      canRevert: result.canRevert,
+      onKeep: (index: number) => void act("keep", result.hunks[index]),
+      onRevert: (index: number) => void act("revert", result.hunks[index]),
+      onFocus: (index: number) => (current = index),
+    };
     if (app.diffStyle === "split") {
-      split = splitView(host, before, after);
+      split = splitView(host, before, after, result.hunks, actions);
       total = chunkStarts(split.b).length;
     } else if (app.diffStyle === "source") {
       single = new EditorView({ parent: host, state: sourceDiffState(before, after) });
       total = chunkStarts(single).length;
     } else {
-      const built = redlineState(
-        result,
-        before,
-        after,
-        {
-          canKeep: result.canKeep,
-          canRevert: result.canRevert,
-          onKeep: (index) => void act("keep", result.hunks[index]),
-          onRevert: (index) => void act("revert", result.hunks[index]),
-          onFocus: (index) => (current = index),
-        },
-        followLink,
-      );
+      const built = redlineState(result, before, after, actions, followLink);
       redline = built.redline;
       single = new EditorView({ parent: host, state: built.state });
       total = result.hunks.length;
@@ -275,11 +270,22 @@
 
 <style>
   .review {
+    container-type: inline-size;
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
     background: var(--bg);
+  }
+  @container (max-width: 560px) {
+    .words {
+      display: none;
+    }
+  }
+  @container (max-width: 420px) {
+    .author {
+      display: none;
+    }
   }
   .summary {
     flex-shrink: 0;
@@ -293,6 +299,7 @@
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
+    overflow: hidden;
   }
   .author {
     display: flex;
