@@ -167,6 +167,7 @@
   }
   .chrome {
     height: var(--toolbar-height);
+    align-self: stretch;
     margin: 0 -48px;
     display: flex;
     align-items: center;
@@ -177,15 +178,16 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    align-items: flex-start;
-    gap: 20px;
+    align-items: center;
+    gap: 16px;
+    /* The icon and the name sit on the window's optical centre. */
+    padding-bottom: var(--toolbar-height);
   }
   h1 {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 40px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     line-height: 1.1;
   }
 
@@ -193,16 +195,16 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: 300px;
-    margin-top: 8px;
+    width: 280px;
+    margin-top: 12px;
   }
   .actions button {
     height: 36px;
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 14px;
-    border-radius: 9px;
+    padding: 0 16px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     transition:
       background-color 120ms,
@@ -231,22 +233,23 @@
     opacity: 0.85;
   }
   .secondary {
-    background: var(--bg-raised);
-    border: 1px solid var(--border-strong);
+    background: var(--fill);
   }
   .secondary:hover {
-    background: var(--fill-hover);
+    background: var(--fill-selected);
   }
   .secondary kbd {
     color: var(--text-2);
   }
   button:disabled {
     opacity: 0.6;
+    cursor: default;
   }
 
   .error {
     margin: 0;
     max-width: 340px;
+    text-align: center;
     font-size: 12px;
     line-height: 1.45;
     color: var(--del-text);
@@ -259,17 +262,36 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    padding: var(--toolbar-height) 20px 20px;
+    /* The same floating glass as the main window's sidebar; see there for
+       what the pseudo-element is doing. */
+    position: relative;
+    isolation: isolate;
+    margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
+    padding: 20px 12px 12px;
     background: var(--bg-sidebar);
-    border-left: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    box-shadow:
+      inset 0 0 0 1px var(--panel-edge),
+      var(--panel-shadow);
+  }
+  .recents::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: 0 0 0 calc(var(--panel-gap) + var(--radius-panel)) var(--bg);
+    clip-path: inset(
+      calc(var(--panel-gap) * -1) calc(var(--panel-gap) * -1) calc(var(--panel-gap) * -1) 0
+    );
+    pointer-events: none;
   }
   h2 {
     margin: 0;
     padding: 0 12px 8px;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   ul {
     list-style: none;
@@ -286,8 +308,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px;
-    border-radius: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-row);
     text-align: left;
     transition: background-color 120ms;
   }

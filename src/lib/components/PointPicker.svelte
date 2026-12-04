@@ -64,9 +64,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 10px;
+    padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 7px;
+    border-radius: var(--radius-control);
     background: var(--bg-raised);
     font-size: 12px;
     color: var(--text);

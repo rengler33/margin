@@ -120,7 +120,10 @@
       minmax(min-content, 1fr) auto minmax(min-content, 1fr)
       var(--inspector-width);
     align-items: center;
-    background: var(--bg-bar);
+    /* The document's own surface, as the main bar is, so the floating
+       sidebar's gap reads as one piece with it. The rule is what says this
+       is a mode: the main bar has none. */
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
   .lead {
@@ -223,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding-right: 12px;
+    padding-right: 14px;
     min-width: max-content;
   }
   .anchor {
@@ -232,8 +235,8 @@
   .plain,
   .primary {
     height: 28px;
-    padding: 0 12px;
-    border-radius: 7px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     white-space: nowrap;
     transition: background-color 120ms;
@@ -262,7 +265,7 @@
     padding: 14px;
     background: var(--bg-raised);
     border: 1px solid var(--border-strong);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--shadow-popover);
     animation: pop 160ms var(--ease-out);
   }

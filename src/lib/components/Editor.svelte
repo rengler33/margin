@@ -599,16 +599,14 @@
     align-items: center;
     gap: 2px;
     padding: 4px;
-    border-radius: 10px;
-    background: #1d1d1f;
-    color: #ffffff;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    /* Glass, like everything else that floats over the document. */
+    border-radius: var(--radius-control);
+    background: var(--glass);
+    color: var(--text);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     animation: rise 140ms var(--ease-out);
-  }
-  @media (prefers-color-scheme: dark) {
-    .selection-bar {
-      background: #3a3a3c;
-    }
   }
   @keyframes rise {
     from {
@@ -619,14 +617,14 @@
   .selection-bar button {
     min-width: 30px;
     height: 28px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
     color: inherit;
   }
   .selection-bar button:hover {
-    background: rgba(255, 255, 255, 0.16);
+    background: var(--glass-hover);
   }
   .bold {
     font-weight: 700;
@@ -645,16 +643,17 @@
     width: 1px;
     height: 18px;
     margin: 0 4px;
-    background: rgba(255, 255, 255, 0.2);
+    background: var(--border-strong);
   }
   .selection-bar .comment {
     gap: 6px;
-    padding: 0 10px;
-    background: rgba(255, 255, 255, 0.16);
+    padding: 0 12px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     font-size: 12px;
     font-weight: 500;
   }
   .selection-bar .comment:hover {
-    background: rgba(255, 255, 255, 0.26);
+    background: var(--accent-hover);
   }
 </style>

@@ -2,6 +2,22 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-03 — appearance: Glass
+
+The first look (warm off-white panels, Newsreader, a clay orange for unread and AI, a black pill button) read as the house style of the AI that drew it, not as a Mac app. The owner chose "Glass" from three directions in `design/proposals/appearance-directions.html`. Layout and behaviour are unchanged.
+
+- **The look is the system's.** Neutral greys with no warm tint; the accent is the one chosen in System Settings where the web view reports it (`AccentColor`, macOS only), system blue elsewhere. Authors keep fixed colours whatever the accent is.
+- **What floats is glass.** The sidebar is a rounded panel a gap in from the window's edge; the toolbar's controls, the unread notice and the selection bar are glass capsules. Controls are capsules throughout.
+- **The toolbar has no rule under it**; the document fades as it scrolls up to it. The document does not truly scroll *under* the toolbar: that would mean padding every pane, the find bar and every scroll-to. Worth revisiting once the look has been seen on a Mac.
+- **Review and "older version" bars sit on the document's surface with a rule**, not on a grey bar, so the gap around the floating sidebar is one colour in every mode.
+- **AI is purple, not orange.** Orange is one vendor's colour, and Margin attributes to whichever agent signalled.
+- **Unread is the accent's dot**, as in Mail. The open-thread count in the sidebar is a quiet grey badge.
+- **New York is the default reading face on macOS** (`ui-serif`); Newsreader stays bundled for other platforms. Source font choices are unchanged.
+- **"Keep" and "Review" are accent-filled**, not black. Black is left to the error toast and the git marks.
+- **The Welcome window is centred and plain**: icon, name in the system face, two capsule buttons, recents in the same floating panel.
+- **The app icon is light**: a white page with a highlighter-yellow note in its margin. Bundle icons regenerated with `tauri icon`.
+- **Not yet seen on a Mac.** The glass is CSS blur inside the web view plus the existing sidebar vibrancy; the traffic lights moved to (22, 22) to sit inside the floating sidebar. `AccentColor`, `ui-serif` and the light position all need checking there.
+
 ## 2026-12-03 — history, review and threads
 
 Decisions made while building M2 and M3.

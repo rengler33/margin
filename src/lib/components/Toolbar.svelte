@@ -63,13 +63,15 @@
   <div class="lead" data-tauri-drag-region>
     {#if !app.sidebarShown}
       <TrafficLights />
-      <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
-        <Icon name="sidebar" size={18} />
-      </button>
+      <div class="glass">
+        <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
+          <Icon name="sidebar" size={18} />
+        </button>
+      </div>
     {/if}
 
     {#if !past}
-      <div class="nav" role="group" aria-label="Document history">
+      <div class="nav glass" role="group" aria-label="Document history">
         <button
           class="icon-button"
           aria-label="Back"
@@ -97,7 +99,7 @@
     </div>
   </div>
 
-  <div class="segmented" role="group" aria-label="View mode">
+  <div class="segmented glass" role="group" aria-label="View mode">
     {#each modes as option (option.id)}
       <button
         class:edit={option.id === "live"}
@@ -142,7 +144,7 @@
     {:else}
       {#if changes > 0}
         <button
-          class="changes"
+          class="changes glass"
           onclick={onReview}
           aria-label="Changes"
           title="Review what changed since you last read"
@@ -152,14 +154,16 @@
           <span class="badge">{changes}</span>
         </button>
       {/if}
-      <button
-        class="icon-button"
-        aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
-        aria-pressed={app.inspector}
-        onclick={() => app.toggleInspector()}
-      >
-        <Icon name="inspector" size={18} />
-      </button>
+      <div class="glass">
+        <button
+          class="icon-button"
+          aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
+          aria-pressed={app.inspector}
+          onclick={() => app.toggleInspector()}
+        >
+          <Icon name="inspector" size={18} />
+        </button>
+      </div>
     {/if}
   </div>
 </header>
@@ -176,15 +180,35 @@
     display: grid;
     grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr) 0px;
     align-items: center;
+    position: relative;
+    z-index: 6;
     background: var(--bg);
-    border-bottom: 1px solid var(--border);
     /* In step with the panel sliding in and out. */
     transition: grid-template-columns 260ms var(--ease-out);
+  }
+  /* No rule under the bar: the document fades out as it scrolls up to the
+     glass, the way content meets a toolbar on macOS. */
+  .toolbar::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: -1;
+    height: 16px;
+    background: linear-gradient(var(--bg), transparent);
+    pointer-events: none;
+  }
+  .toolbar.beside-panel::after {
+    right: var(--inspector-width);
+  }
+  .toolbar.past::after {
+    display: none;
   }
   /* Looking at an old version is a mode of its own, as reviewing is, and the
      bar takes the same tone to say so. */
   .toolbar.past {
-    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border);
   }
   .past:not(.edge) .lead {
     padding-left: 20px;
@@ -200,7 +224,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding-left: 10px;
+    padding-left: 14px;
   }
   /* With the sidebar hidden the bar reaches the window edge, where the
      traffic lights sit on macOS. */
@@ -217,11 +241,7 @@
     flex-shrink: 0;
   }
   .nav .icon-button {
-    width: 28px;
-  }
-  /* The pair sits beside the sidebar button as one cluster. */
-  .edge .nav {
-    margin-left: -4px;
+    width: 30px;
   }
 
   .titles {
@@ -240,7 +260,7 @@
      will go into the history as yours. */
   .segmented > .edit[aria-pressed="true"] {
     background: var(--you);
-    color: var(--on-ink);
+    color: var(--on-accent);
     box-shadow: none;
   }
   .title {
@@ -262,8 +282,8 @@
     justify-self: end;
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-right: 12px;
+    gap: 8px;
+    padding-right: 14px;
     /* In a narrow window the title gives way, never these. */
     min-width: max-content;
   }
@@ -276,8 +296,8 @@
   .plain,
   .primary {
     height: 28px;
-    padding: 0 12px;
-    border-radius: 7px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     white-space: nowrap;
     transition: background-color 120ms;
@@ -306,7 +326,7 @@
     padding: 14px;
     background: var(--bg-raised);
     border: 1px solid var(--border-strong);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--shadow-popover);
     animation: pop 160ms var(--ease-out);
   }
@@ -329,20 +349,16 @@
     gap: 6px;
   }
   .changes {
-    height: 28px;
-    display: flex;
-    align-items: center;
     gap: 6px;
-    padding: 0 10px;
-    border-radius: 6px;
+    padding: 0 10px 0 12px;
     white-space: nowrap;
     transition: background-color 120ms;
   }
   .changes:hover {
-    background: var(--fill-hover);
+    background: color-mix(in srgb, var(--glass), var(--text) 5%);
   }
   .changes:active {
-    background: var(--fill);
+    background: color-mix(in srgb, var(--glass), var(--text) 10%);
   }
   /* Beside the panel in a narrow window there is no room left for a title
      once the switch is centred; a sliver of one is worse than none. */
@@ -363,16 +379,15 @@
     }
   }
   .badge {
-    padding: 1px 6px;
-    border-radius: 9px;
-    background: var(--ai-text);
-    color: #ffffff;
+    min-width: 18px;
+    padding: 2px 6px;
+    border-radius: var(--radius-control);
+    background: var(--accent-fill);
+    color: var(--on-accent);
     font-size: 11px;
     font-weight: 600;
-  }
-  @media (prefers-color-scheme: dark) {
-    .badge {
-      color: #1c1c1e;
-    }
+    line-height: 14px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
 </style>

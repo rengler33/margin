@@ -32,7 +32,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 - Welcome window: **Open Project Folder… (⌘O)**, **Open a Single File… (⇧⌘O)**, recent projects, drag-and-drop a folder.
 - The sidebar lists every `.md` file in the folder tree, respecting `.gitignore` (and always skipping `node_modules`, `.git`).
 - A **Needs your attention** section at the top lists files changed since you last read them.
-- Per-file signals: orange dot = unread changes, number = open threads, `M` = uncommitted in git.
+- Per-file signals: accent-coloured dot = unread changes, number = open threads, `M` = uncommitted in git.
 - Footer: current git branch.
 
 ### Read and edit
@@ -70,7 +70,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 | Source | Detection | Label |
 |---|---|---|
 | Edits in Margin | Direct | **You** (blue) |
-| Agent edits | Agent hook or MCP call reports file + content hash; matched to the watcher event | **Claude** (orange), with real turn boundaries |
+| Agent edits | Agent hook or MCP call reports file + content hash; matched to the watcher event | **Claude** (purple), with real turn boundaries |
 | Git operations | A ref moved (`.git/HEAD`, refs) and new content matches the committed blob | **Git · author**; commits with a `Co-Authored-By: Claude` trailer marked AI-assisted |
 | Anything else | No match | **External** (gray) |
 | Corrections | User right-clicks a turn | Reassigned |

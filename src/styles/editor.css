@@ -463,9 +463,9 @@
 .md-editor .cm-editor .cm-search .cm-textfield {
   height: 26px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-raised);
   color: var(--text);
   font: inherit;
@@ -479,9 +479,9 @@
 .md-editor .cm-editor .cm-search .cm-button {
   height: 26px;
   margin: 0;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-raised);
   background-image: none;
   color: var(--text);
@@ -512,7 +512,7 @@
 }
 .md-editor .cm-editor .cm-searchMatch-selected {
   background: var(--thread-q-line);
-  color: #1d1d1f;
+  color: var(--on-highlight);
 }
 /* The unread banner floats at the top of the pane; move it below the find
    bar while that is open. */

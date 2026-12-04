@@ -175,12 +175,35 @@
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    background: var(--bg-sidebar);
-    border-right: 1px solid var(--border);
     min-height: 0;
+    /* A panel of glass floating in the window, a gap in from its edge. */
+    position: relative;
+    isolation: isolate;
+    background: var(--bg-sidebar);
+    border-radius: var(--radius-panel);
+    box-shadow:
+      inset 0 0 0 1px var(--panel-edge),
+      var(--panel-shadow);
+  }
+  /* Paints that gap, and the corners the panel's rounding leaves, in the
+     document's colour: on macOS the window behind is see-through, and only
+     the panel should be. Nothing is painted on the document's side. */
+  .sidebar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: 0 0 0 calc(var(--panel-gap) + var(--radius-panel)) var(--bg);
+    clip-path: inset(
+      calc(var(--panel-gap) * -1) 0 calc(var(--panel-gap) * -1) calc(var(--panel-gap) * -1)
+    );
+    pointer-events: none;
   }
   .chrome {
-    height: var(--toolbar-height);
+    /* Level with the toolbar's controls, given the gap above the panel. */
+    height: calc(var(--toolbar-height) - var(--panel-gap) * 2);
+    --lights-inset: calc(22px - var(--panel-gap));
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -202,7 +225,7 @@
     align-items: center;
     gap: 10px;
     padding: 8px;
-    border-radius: 8px;
+    border-radius: var(--radius-row);
     text-align: left;
     transition: background-color 120ms;
   }
@@ -237,8 +260,8 @@
     align-items: center;
     gap: 6px;
     height: 28px;
-    padding: 0 8px;
-    border-radius: 7px;
+    padding: 0 9px;
+    border-radius: var(--radius-control);
     background: var(--fill-quiet);
     color: var(--text-2);
   }
@@ -267,7 +290,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px 12px 12px;
+    padding: 4px 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -277,8 +300,7 @@
     padding: 8px 8px 4px;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   h2.spaced {
     padding-top: 14px;
@@ -291,7 +313,7 @@
     align-items: center;
     gap: 8px;
     padding-right: 8px;
-    border-radius: 6px;
+    border-radius: var(--radius-row);
     text-align: left;
     color: var(--text);
   }
@@ -303,6 +325,7 @@
   }
   .row.selected {
     background: var(--fill-selected);
+    font-weight: 500;
   }
   .label {
     flex: 1;
@@ -311,13 +334,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .glyph,
   .chevron {
-    color: var(--text-2);
+    color: var(--text-3);
     display: flex;
   }
-  .folder-glyph {
-    color: var(--accent);
+  /* Sidebar icons take the accent, as they do in Finder and Mail. */
+  .glyph {
+    color: var(--accent-fill);
+    display: flex;
   }
   .dot {
     width: 7px;
@@ -326,14 +350,18 @@
     flex-shrink: 0;
     background: var(--unread);
   }
-  /* Open threads, in the colour their text is marked with in the document. */
+  /* Open threads: a quiet badge, the way a sidebar counts on macOS. */
   .count {
     flex-shrink: 0;
+    min-width: 18px;
     padding: 1px 6px;
-    border-radius: 9px;
-    background: var(--thread-q-bg);
+    border-radius: var(--radius-control);
+    background: var(--fill);
+    color: var(--text-2);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
   .git,
   .tally {
@@ -355,8 +383,7 @@
 
   footer {
     flex-shrink: 0;
-    padding: 11px 20px 12px;
-    border-top: 1px solid var(--border);
+    padding: 10px 18px 12px;
   }
   .branch {
     display: flex;

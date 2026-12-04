@@ -19,13 +19,16 @@
 
 <style>
   .lights {
-    width: 68px;
+    /* How far in from the edge they sit depends on what they sit in: the
+       floating sidebar starts a gap in from the window's edge. Must agree
+       with traffic_light_position in src-tauri/src/windows.rs. */
+    width: calc(var(--lights-inset, 22px) + 52px);
     height: 100%;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-left: 16px;
+    padding-left: var(--lights-inset, 22px);
   }
   span {
     width: 12px;

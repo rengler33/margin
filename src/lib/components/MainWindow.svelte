@@ -419,8 +419,12 @@
       margin 260ms var(--ease-out),
       visibility 0s linear 0s;
   }
+  /* The sidebar floats: a gap of the document's own surface on three sides. */
+  .slot.left {
+    padding: var(--panel-gap) 0 var(--panel-gap) var(--panel-gap);
+  }
   .slot.left.closed {
-    margin-left: calc(var(--sidebar-width) * -1);
+    margin-left: calc(var(--sidebar-width) * -1 - var(--panel-gap));
     visibility: hidden;
     transition-delay: 0s, 260ms;
   }
@@ -493,8 +497,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 8px 8px 14px;
-    border-radius: 12px;
+    padding: 8px 8px 8px 16px;
+    border-radius: var(--radius-control);
     background: var(--ink);
     color: var(--on-ink);
     box-shadow: var(--shadow-popover);
