@@ -11,6 +11,8 @@ import type {
   ReadingSettings,
   Review,
   RevisionInfo,
+  ThreadInfo,
+  ThreadPlace,
   Timeline,
   UnreadInfo,
 } from "./types";
@@ -71,6 +73,12 @@ class App {
   diff = $state<FileDiff | null>(null);
   /** History of the selected file. */
   timeline = $state<Timeline | null>(null);
+  /** Threads on the selected file, resolved ones included. */
+  threads = $state<ThreadInfo[]>([]);
+  /** Where each open thread's text is now; `null` when it can't be found. */
+  places = $state<Record<number, ThreadPlace | null>>({});
+  activeThread = $state<number | null>(null);
+  inspectorTab = $state<"threads" | "history">("threads");
   /** The full history view is showing. */
   historyOpen = $state(false);
   /** The document is scrolled away from its top. */
@@ -144,6 +152,14 @@ class App {
     this.persist("inspector", String(this.inspector));
   }
 
+  /** Show a thread in the panel (opening it if need be). */
+  focusThread(id: number | null) {
+    this.activeThread = id;
+    if (id === null) return;
+    this.inspectorTab = "threads";
+    if (!this.inspector) this.toggleInspector();
+  }
+
   /** Enter review. With no argument: what changed since the last read. */
   startReview(review: Review = { from: { type: "lastRead" }, to: { type: "now" } }) {
     this.review = review;
@@ -192,7 +208,10 @@ class App {
   }
 
   select(id: number) {
-    if (id !== this.selectedId) this.endReview();
+    if (id !== this.selectedId) {
+      this.endReview();
+      this.activeThread = null;
+    }
     this.selectedId = id;
     const file = this.project?.files.find((f) => f.id === id);
     if (this.project && file) {

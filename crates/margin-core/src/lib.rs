@@ -23,6 +23,7 @@ pub mod model;
 pub mod project;
 pub mod scan;
 pub mod store;
+pub mod threads;
 pub mod watch;
 
 pub use engine::Engine;
@@ -30,6 +31,7 @@ pub use error::{Error, Result};
 pub use history::HunkRef;
 pub use model::*;
 pub use project::Project;
+pub use threads::NewThread;
 
 /// Milliseconds since the Unix epoch. All timestamps in the store use this.
 pub fn now_ms() -> i64 {

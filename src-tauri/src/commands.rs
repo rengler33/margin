@@ -9,8 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use margin_core::{
-    CommitInfo, FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, Point, Project,
-    ProjectState, RecentProject, RevisionInfo, SaveOutcome, Timeline, TurnInfo,
+    CommitInfo, FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, NewThread, Point, Project,
+    ProjectState, RecentProject, RevisionInfo, SaveOutcome, ThreadInfo, ThreadStatus, Timeline,
+    TurnInfo,
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -251,6 +252,72 @@ fn announce_write(
         },
     );
     emit_project(app, project);
+}
+
+// ── Threads ─────────────────────────────────────────────────────────────────
+
+#[tauri::command(async)]
+pub fn list_threads(state: State<'_, AppState>, file_id: i64) -> CmdResult<Vec<ThreadInfo>> {
+    project(&state)?.threads(file_id).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn create_thread(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    thread: NewThread,
+) -> CmdResult<ThreadInfo> {
+    let project = project(&state)?;
+    let thread = project.create_thread(file_id, thread).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub fn reply_thread(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: i64,
+    body: String,
+) -> CmdResult<ThreadInfo> {
+    let project = project(&state)?;
+    let thread = project.reply(thread_id, &body).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub fn set_thread_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: i64,
+    status: ThreadStatus,
+) -> CmdResult<ThreadInfo> {
+    let project = project(&state)?;
+    let thread = project.set_thread_status(thread_id, status).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub fn delete_thread(app: AppHandle, state: State<'_, AppState>, thread_id: i64) -> CmdResult<()> {
+    let project = project(&state)?;
+    project.delete_thread(thread_id).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(())
+}
+
+/// Where the editor found each thread's text: `(thread id, offset)` pairs.
+#[tauri::command(async)]
+pub fn remember_anchors(
+    state: State<'_, AppState>,
+    file_id: i64,
+    found: Vec<(i64, i64)>,
+) -> CmdResult<()> {
+    project(&state)?
+        .remember_anchors(file_id, &found)
+        .map_err(err)
 }
 
 #[tauri::command(async)]

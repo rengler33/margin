@@ -24,6 +24,7 @@ import type {
   ProjectState,
   RecentProject,
   RevisionInfo,
+  ThreadInfo,
   Timeline,
   TimelineEntry,
   TurnInfo,
@@ -117,10 +118,9 @@ const FILES: Array<{
   content: string;
   unreadFrom?: string;
   git?: GitStatus;
-  threads?: number;
 }> = [
-  { path: "specs/auth-redesign.md", content: AUTH_V2, unreadFrom: AUTH_V1, git: "modified", threads: 2 },
-  { path: "specs/billing-v2.md", content: "# Billing v2\n\nInvoices split by workspace.\n", threads: 1 },
+  { path: "specs/auth-redesign.md", content: AUTH_V2, unreadFrom: AUTH_V1, git: "modified" },
+  { path: "specs/billing-v2.md", content: "# Billing v2\n\nInvoices split by workspace.\n" },
   { path: "specs/rate-limits.md", content: "# Rate limits\n\nPer-key token buckets.\n" },
   { path: "plans/rollout-plan.md", content: ROLLOUT, unreadFrom: "# Rollout plan\n", git: "modified" },
   { path: "plans/migration-tasks.md", content: "# Migration tasks\n\n- [ ] Backfill token families\n" },
@@ -242,7 +242,7 @@ export function mockBackend(): Backend {
         id: index + 1,
         relPath: seed.path,
         unread: false,
-        openThreads: seed.threads ?? 0,
+        openThreads: 0,
         gitStatus: seed.git ?? null,
         lastAuthorKind: "external",
         lastAuthorName: null,
@@ -272,6 +272,41 @@ export function mockBackend(): Backend {
   const readText = (file: MockFile): string | null =>
     file.readContent ?? file.revisions.find((r) => r.id === file.readRev)?.content ?? null;
   const isUnread = (file: MockFile) => readText(file) !== file.content;
+
+  // Threads, seeded with the conversation from the mockups.
+  let nextThread = 1;
+  let nextComment = 1;
+  const threads: ThreadInfo[] = [];
+  const seedThread = (path: string, kind: ThreadInfo["kind"], quote: string, bodies: string[], status: ThreadInfo["status"] = "open") => {
+    const file = [...files.values()].find((f) => f.entry.relPath === path)!;
+    const at = file.content.indexOf(quote);
+    threads.push({
+      id: nextThread++,
+      fileId: file.entry.id,
+      kind,
+      status,
+      quote,
+      prefix: file.content.slice(Math.max(0, at - 32), at),
+      suffix: file.content.slice(at + quote.length, at + quote.length + 32),
+      offsetHint: at,
+      createdRev: file.revisions[file.revisions.length - 1].id,
+      createdAt: minutesAgo(20),
+      comments: bodies.map((body, i) => ({ id: nextComment++, authorKind: "user", body, createdAt: minutesAgo(20 - i) })),
+    });
+  };
+  seedThread("specs/auth-redesign.md", "question", "stored in an httpOnly cookie scoped to `/auth`", [
+    "Why scope it to /auth instead of the whole domain?",
+  ]);
+  seedThread("specs/auth-redesign.md", "changeRequest", "**15 minutes**", ["Make the expiry configurable per client."]);
+  seedThread("specs/auth-redesign.md", "note", "No change to the sign-in flow", ["Double-check this with support."], "resolved");
+  seedThread("specs/billing-v2.md", "question", "Invoices split by workspace", ["Per workspace or per seat?"]);
+  const openThreads = (fileId: number) =>
+    threads.filter((t) => t.fileId === fileId && t.status === "open").length;
+  const thread = (id: number) => {
+    const found = threads.find((t) => t.id === id);
+    if (!found) throw new Error(`unknown thread ${id}`);
+    return found;
+  };
   const info = ({ content: _content, ...revision }: MockRevision): RevisionInfo => revision;
 
   const resolve = (file: MockFile, point: Point): { info: PointInfo; content: string; chain: number | null } => {
@@ -399,7 +434,7 @@ export function mockBackend(): Backend {
     displayPath: "~/code/example-api",
     kind: "folder",
     files: [...files.values()]
-      .map((f) => ({ ...f.entry, unread: isUnread(f) }))
+      .map((f) => ({ ...f.entry, unread: isUnread(f), openThreads: openThreads(f.entry.id) }))
       .sort((a, b) => a.relPath.localeCompare(b.relPath)),
     git: {
       branch: "main",
@@ -608,6 +643,48 @@ export function mockBackend(): Backend {
       });
       emit("project:updated", state());
       return docOf(file);
+    },
+
+    listThreads: async (fileId) =>
+      threads
+        .filter((t) => t.fileId === fileId)
+        .sort((a, b) => a.offsetHint - b.offsetHint)
+        .map((t) => structuredClone(t)),
+    createThread: async (fileId, draft) => {
+      const file = get(fileId);
+      const { body, ...selector } = draft;
+      const created: ThreadInfo = {
+        ...selector,
+        id: nextThread++,
+        fileId,
+        status: "open",
+        createdRev: file.revisions[file.revisions.length - 1].id,
+        createdAt: Date.now(),
+        comments: [{ id: nextComment++, authorKind: "user", body: body.trim(), createdAt: Date.now() }],
+      };
+      threads.push(created);
+      emit("project:updated", state());
+      return structuredClone(created);
+    },
+    replyThread: async (threadId, body) => {
+      const t = thread(threadId);
+      t.comments.push({ id: nextComment++, authorKind: "user", body: body.trim(), createdAt: Date.now() });
+      t.status = "open";
+      emit("project:updated", state());
+      return structuredClone(t);
+    },
+    setThreadStatus: async (threadId, status) => {
+      const t = thread(threadId);
+      t.status = status;
+      emit("project:updated", state());
+      return structuredClone(t);
+    },
+    deleteThread: async (threadId) => {
+      threads.splice(threads.indexOf(thread(threadId)), 1);
+      emit("project:updated", state());
+    },
+    rememberAnchors: async (_fileId, found) => {
+      for (const [id, offset] of found) thread(id).offsetHint = offset;
     },
 
     getSettings: async () => ({ ...settings }),

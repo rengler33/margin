@@ -11,11 +11,14 @@ import type {
   FileDiff,
   FileDoc,
   HunkRef,
+  NewThread,
   Platform,
   Point,
   ProjectState,
   RecentProject,
   SaveOutcome,
+  ThreadInfo,
+  ThreadStatus,
   Timeline,
   TurnInfo,
 } from "./types";
@@ -52,6 +55,14 @@ export interface Backend {
   /** Undo one change on disk; returns the diff afterwards. */
   revertChange(fileId: number, from: Point, hunk: HunkRef): Promise<FileDiff>;
   restoreVersion(fileId: number, point: Point): Promise<FileDoc>;
+
+  listThreads(fileId: number): Promise<ThreadInfo[]>;
+  createThread(fileId: number, thread: NewThread): Promise<ThreadInfo>;
+  replyThread(threadId: number, body: string): Promise<ThreadInfo>;
+  setThreadStatus(threadId: number, status: ThreadStatus): Promise<ThreadInfo>;
+  deleteThread(threadId: number): Promise<void>;
+  /** Tell the engine where each thread's text was found: [threadId, offset]. */
+  rememberAnchors(fileId: number, found: Array<[number, number]>): Promise<void>;
 
   getSettings(): Promise<Record<string, string>>;
   setSetting(key: string, value: string): Promise<void>;
@@ -110,6 +121,13 @@ async function tauriBackend(): Promise<Backend> {
     keepChange: (fileId, hunk) => invoke("keep_change", { fileId, hunk }),
     revertChange: (fileId, from, hunk) => invoke("revert_change", { fileId, from, hunk }),
     restoreVersion: (fileId, point) => invoke("restore_version", { fileId, point }),
+
+    listThreads: (fileId) => invoke("list_threads", { fileId }),
+    createThread: (fileId, thread) => invoke("create_thread", { fileId, thread }),
+    replyThread: (threadId, body) => invoke("reply_thread", { threadId, body }),
+    setThreadStatus: (threadId, status) => invoke("set_thread_status", { threadId, status }),
+    deleteThread: (threadId) => invoke("delete_thread", { threadId }),
+    rememberAnchors: (fileId, found) => invoke("remember_anchors", { fileId, found }),
 
     getSettings: () => invoke("get_settings"),
     setSetting: (key, value) => invoke("set_setting", { key, value }),

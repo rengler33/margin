@@ -106,19 +106,6 @@ export const changedField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-/** Start offsets of each run of changed lines, for "next change". */
-export function changedStarts(state: EditorState): number[] {
-  const starts: number[] = [];
-  let previousLine = -2;
-  const cursor = state.field(changedField).iter();
-  for (; cursor.value; cursor.next()) {
-    const line = state.doc.lineAt(cursor.from).number;
-    if (line !== previousLine + 1) starts.push(cursor.from);
-    previousLine = line;
-  }
-  return starts;
-}
-
 // ── Modes ───────────────────────────────────────────────────────────────────
 
 const modeCompartment = new Compartment();
@@ -145,6 +132,8 @@ export interface EditorOptions {
   onEdit?: (update: ViewUpdate) => void;
   onBlur?: () => void;
   onLink?: (href: string) => void;
+  /** Anything else the host wants in the editor. */
+  extra?: Extension;
 }
 
 /**
@@ -178,6 +167,7 @@ export function createState(options: EditorOptions): EditorState {
         "aria-label": "Document",
       }),
       changedField,
+      options.extra ?? [],
       linkHandler.of((href) => options.onLink?.(href)),
       EditorView.updateListener.of((update) => {
         if (update.focusChanged && !update.view.hasFocus) options.onBlur?.();

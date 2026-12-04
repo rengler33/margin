@@ -5,11 +5,11 @@
   import type { FileChange, ProjectState, TurnInfo } from "../types";
   import Editor from "./Editor.svelte";
   import HistoryView from "./HistoryView.svelte";
+  import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
   import ReviewToolbar from "./ReviewToolbar.svelte";
   import Sidebar from "./Sidebar.svelte";
-  import Timeline from "./Timeline.svelte";
   import Toolbar from "./Toolbar.svelte";
   import UnreadBanner from "./UnreadBanner.svelte";
 
@@ -144,6 +144,10 @@
       case "mark-read":
         void markRead();
         break;
+      case "comment":
+        if (app.review || app.historyOpen) break;
+        if (!editor?.comment()) app.fail("Select some text to comment on.");
+        break;
       case "show-history":
         app.historyOpen = !app.historyOpen;
         break;
@@ -180,7 +184,15 @@
       app.endReview();
       return;
     }
-    if (!backend.mock || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (!backend.mock || !(event.metaKey || event.ctrlKey)) return;
+    if (event.altKey) {
+      // ⌥⌘M; with Option held, macOS reports the key as "µ".
+      if (event.code === "KeyM") {
+        event.preventDefault();
+        onMenu("comment");
+      }
+      return;
+    }
     const id = KEYS[event.key.toLowerCase()];
     if (!id) return;
     event.preventDefault();
@@ -262,7 +274,11 @@
         {/if}
       </main>
       <div class="slot right" class:closed={!showTimeline} inert={!showTimeline}>
-        <Timeline {now} />
+        <InspectorPanel
+          {now}
+          onShowThread={(id) => editor?.showThread(id)}
+          onPrompt={(id) => editor?.promptFor(id) ?? null}
+        />
       </div>
     </div>
   </div>

@@ -98,11 +98,53 @@ try {
   await page.waitFor(`!document.querySelector(".review")`);
   check("nothing is left unread after the revert", (await text(".banner")) === null);
 
+  // ── Threads ─────────────────────────────────────────────────────────────
+  await page.run(`
+    const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("A test project"));
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) if (node.textContent.includes("test project")) break;
+    const start = node.textContent.indexOf("test project");
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + "test project".length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  `);
+  await page.waitFor(`!!document.querySelector(".selection-bar .comment")`, { what: "the selection toolbar" });
+  await click(".selection-bar .comment");
+  await page.waitFor(`!!document.querySelector(".popover textarea")`, { what: "the comment popover" });
+  check("the popover quotes the selection", (await text(".popover blockquote")) === "test project");
+  await page.run(`
+    const area = document.querySelector(".popover textarea");
+    area.value = "Which project?";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  await click(".popover .submit");
+  await page.waitFor(`document.querySelectorAll(".thread").length === 1`, { what: "the new thread" });
+  check("the thread appears in the panel", (await text(".thread .body")) === "Which project?");
+  check("its text is highlighted", (await text(".cm-thread")) === "test project");
+  check("the sidebar counts it", (await text("nav .row.selected .count")) === "1");
+
+  // The text moves and is lightly edited by someone else; the thread follows.
+  writeFileSync(readme, "An introduction.\n\n" + readFileSync(readme, "utf8").replace("A test project.", "A small test project."));
+  await page.waitFor(`document.querySelector(".cm-content").textContent.includes("An introduction")`, {
+    what: "the outside edit",
+  });
+  await sleep(300);
+  check("the highlight follows the text", (await text(".cm-thread")) === "test project", await text(".cm-thread"));
+  await click(".thread .resolve");
+  await page.waitFor(`!document.querySelector(".cm-thread")`, { what: "the thread to resolve" });
+  check("resolving removes the highlight", (await text(".resolved-toggle"))?.includes("1 resolved thread"));
+  await click(".banner .read");
+  await page.waitFor(`!document.querySelector(".banner")`, { what: "mark as read" });
+  check("mark as read clears the banner", true);
+
   // ── History ─────────────────────────────────────────────────────────────
-  await click('button[aria-label="Show history"]');
+  await click(".tabs button", "History");
   await page.waitFor(`document.querySelectorAll(".timeline .row").length >= 4`, { what: "the timeline" });
   const who = await page.evaluate(`[...document.querySelectorAll(".timeline .row .who")].map((e) => e.textContent.trim())`);
-  check("the timeline lists every turn", who.join(",") === "Now,You,External,You,First seen,Commit", who.join(","));
+  check("the timeline lists every turn", who.join(",") === "Now,External,You,External,You,First seen,Commit", who.join(","));
 } catch (error) {
   check("completed without error", false, error.message);
 }

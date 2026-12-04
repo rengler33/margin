@@ -231,6 +231,11 @@ impl Store {
         Ok(())
     }
 
+    /// The connection, for modules that own their own tables' queries.
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
     /// Run `f` inside a transaction; roll back if it fails.
     pub fn transaction<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let tx = self.conn.unchecked_transaction()?;

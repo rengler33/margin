@@ -63,6 +63,18 @@
   --quote-bar: rgba(0, 0, 0, 0.14);
   --rule: rgba(0, 0, 0, 0.12);
 
+  /* Thread highlights: question, change request, note. */
+  --thread-q-bg: #ffe9a8;
+  --thread-q-line: #e5b000;
+  --thread-q-chip: #fff3c4;
+  --thread-c-bg: rgba(10, 100, 216, 0.12);
+  --thread-c-line: #0a64d8;
+  --thread-c-chip: #e3eefc;
+  --thread-c-text: #0a4fa8;
+  --thread-n-bg: rgba(0, 0, 0, 0.06);
+  --thread-n-line: #8e8e93;
+  --thread-n-chip: rgba(0, 0, 0, 0.06);
+
   --hl-keyword: #9b2393;
   --hl-string: #c41a16;
   --hl-number: #1c00cf;
@@ -136,6 +148,17 @@
     --selection: rgba(76, 154, 255, 0.3);
     --quote-bar: rgba(255, 255, 255, 0.18);
     --rule: rgba(255, 255, 255, 0.14);
+
+    --thread-q-bg: rgba(229, 176, 0, 0.26);
+    --thread-q-line: #e5b000;
+    --thread-q-chip: rgba(229, 176, 0, 0.28);
+    --thread-c-bg: rgba(76, 154, 255, 0.2);
+    --thread-c-line: #4c9aff;
+    --thread-c-chip: rgba(76, 154, 255, 0.24);
+    --thread-c-text: #9cc6ff;
+    --thread-n-bg: rgba(255, 255, 255, 0.1);
+    --thread-n-line: #8e8e93;
+    --thread-n-chip: rgba(255, 255, 255, 0.1);
 
     --hl-keyword: #ff7ab2;
     --hl-string: #ff8170;

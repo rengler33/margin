@@ -64,13 +64,12 @@
   const sinceLastRead = $derived(app.review?.from.type === "lastRead" && app.review.to.type === "now");
 </script>
 
-<aside class="timeline" aria-label="History">
-  <div class="head">
-    <span class="heading">History</span>
-    {#if timeline}
+<div class="timeline">
+  {#if timeline}
+    <div class="head">
       <span class="tally">{plural(timeline.revisionCount, "revision")} on {thisMachine(backend.platform)}</span>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   <div class="list">
     {#if !app.doc}
@@ -159,27 +158,17 @@
     Click a turn to see what it changed; Shift-click another to compare across both. Only your
     markdown ever goes into git.
   </p>
-</aside>
+</div>
 
 <style>
   .timeline {
-    width: var(--inspector-width);
-    flex-shrink: 0;
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    min-height: 0;
-    background: var(--bg-inspector);
-    border-left: 1px solid var(--border);
   }
   .head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 14px 16px 6px;
-  }
-  .heading {
-    flex: 1;
-    font-weight: 600;
+    padding: 2px 20px 0;
   }
   .tally {
     font-size: 11px;
