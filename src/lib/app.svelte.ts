@@ -1,6 +1,7 @@
 /** Window-level state for the main window. */
 
 import { backend } from "./ipc";
+import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import type {
   DiffStyle,
   FileDiff,
@@ -101,6 +102,12 @@ class App {
     this.project?.files.find((f) => f.id === this.selectedId) ?? null,
   );
   unread = $derived<FileEntry[]>(this.project?.files.filter((f) => f.unread) ?? []);
+
+  /** The documents visited in this window, for going back and forward. */
+  private trail = $state.raw<Trail>(emptyTrail());
+  /** The document Back would return to, if there is one. */
+  backTarget = $derived<FileEntry | null>(this.destination("back"));
+  forwardTarget = $derived<FileEntry | null>(this.destination("forward"));
 
   private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -207,6 +214,7 @@ class App {
       this.filter = "";
       this.collapsed = new Set();
       this.selectedId = null;
+      this.trail = emptyTrail();
     }
     if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
     // Nothing selected (or the selected file is gone): pick somewhere sensible.
@@ -220,7 +228,30 @@ class App {
     this.selectedId = pick?.id ?? null;
   }
 
+  /** Open a document the reader chose: from the sidebar, a link, history. */
   select(id: number) {
+    this.trail = visit(this.trail, this.selectedId, id);
+    this.show(id);
+  }
+
+  /** Step back or forward through the documents visited. */
+  go(direction: Direction) {
+    const next = step(this.trail, this.selectedId, direction, (id) => this.hasFile(id));
+    if (!next) return;
+    this.trail = next.trail;
+    this.show(next.target);
+  }
+
+  private hasFile(id: number): boolean {
+    return this.project?.files.some((f) => f.id === id) ?? false;
+  }
+
+  private destination(direction: Direction): FileEntry | null {
+    const id = peek(this.trail, this.selectedId, direction, (id) => this.hasFile(id));
+    return this.project?.files.find((f) => f.id === id) ?? null;
+  }
+
+  private show(id: number) {
     if (id !== this.selectedId) {
       this.endReview();
       this.activeThread = null;

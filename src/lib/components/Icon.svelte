@@ -9,6 +9,8 @@
     search: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>',
     "chevron-down": '<path d="M6 8l4 4 4-4"/>',
     "chevron-right": '<path d="M8 6l4 4-4 4"/>',
+    back: '<path d="M12 5l-5 5 5 5"/>',
+    forward: '<path d="M8 5l5 5-5 5"/>',
     "chevron-up": '<path d="M5 12.5l5-5 5 5"/>',
     updown: '<path d="M7 8l3-3 3 3M7 12l3 3 3-3"/>',
     branch:
