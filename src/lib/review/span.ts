@@ -15,8 +15,6 @@ export interface Stop {
   parentRev: number | null;
   /** The revision the turn left the file at. */
   lastRev: number;
-  /** Not a change: the file as Margin first saw it. */
-  baseline: boolean;
 }
 
 /** Every change made after revision `after`, up to and including `upto`. */
@@ -27,16 +25,11 @@ export interface Bounds {
 
 /**
  * The stretch from one change to another, both included, whichever was
- * picked first. A change with itself is just that change.
- *
- * "First seen" isn't a change, so it can only be where a stretch starts
- * from; on its own it means everything since.
+ * picked first. A change with itself is just that change. `null` when the
+ * older one has nothing before it to compare against.
  */
-export function between(a: Stop, b: Stop, currentRev: number): Bounds | null {
+export function between(a: Stop, b: Stop): Bounds | null {
   const [newer, older] = a.lastRev >= b.lastRev ? [a, b] : [b, a];
-  if (older.baseline) {
-    return { after: older.lastRev, upto: newer.baseline ? currentRev : newer.lastRev };
-  }
   if (older.parentRev === null) return null;
   return { after: older.parentRev, upto: newer.lastRev };
 }
@@ -46,7 +39,7 @@ export function between(a: Stop, b: Stop, currentRev: number): Bounds | null {
  * ends are drawn. `stops` is newest first, as the panel lists them.
  */
 export function ends(stops: readonly Stop[], bounds: Bounds): { newest: number; oldest: number } | null {
-  const inside = stops.filter((s) => !s.baseline && s.lastRev > bounds.after && s.lastRev <= bounds.upto);
+  const inside = stops.filter((s) => s.lastRev > bounds.after && s.lastRev <= bounds.upto);
   if (!inside.length) return null;
   return { newest: inside[0].id, oldest: inside[inside.length - 1].id };
 }
