@@ -4,11 +4,12 @@
  */
 
 import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 
 import { changedField, documentExtensions, setChanged, type ChangedRange } from "../editor/setup";
-import { linkHandler } from "../editor/preview";
+import { linkHandler, restyleTables, tableRowStyle } from "../editor/preview";
+import type { RowStyle } from "../editor/widgets";
 import { authorLabel, clockTime } from "../format";
 import type { FileDiff, Hunk } from "../types";
 import { buildRedline, type Redline } from "./redline";
@@ -113,14 +114,49 @@ function redlineDecorations(redline: Redline, diff: FileDiff, actions: HunkActio
       Decoration.widget({ widget: new HunkHeader(span.index, hunk, actions), block: true, side: -1 }).range(first.from),
     );
     for (let n = first.number; n <= last.number; n++) {
-      const classes = ["rv-hunk", `rv-author-${hunk.author?.kind ?? "none"}`];
-      if (n === first.number) classes.push("rv-hunk-first");
-      if (n === last.number) classes.push("rv-hunk-last");
-      if (span.index === focused) classes.push("rv-hunk-focus");
-      out.push(Decoration.line({ class: classes.join(" ") }).range(doc.line(n).from));
+      const classes = hunkLineClasses(hunk, n === first.number, n === last.number, span.index === focused);
+      out.push(Decoration.line({ class: classes }).range(doc.line(n).from));
     }
   }
   return Decoration.set(out, true);
+}
+
+/** What marks a line as part of a change: the bar beside it, in its author's
+ * colour, and the highlight when it is the change being looked at. */
+function hunkLineClasses(hunk: Hunk, first: boolean, last: boolean, focused: boolean): string {
+  const classes = ["rv-hunk", `rv-author-${hunk.author?.kind ?? "none"}`];
+  if (first) classes.push("rv-hunk-first");
+  if (last) classes.push("rv-hunk-last");
+  if (focused) classes.push("rv-hunk-focus");
+  return classes.join(" ");
+}
+
+/** The same marking for the rows of a rendered table, which stands in for
+ * its lines and so never receives their decorations. */
+function tableRowStyler(redline: Redline, diff: FileDiff, actions: HunkActions, focused: number) {
+  return (from: number, to: number, firstRow: boolean): RowStyle | null => {
+    const span = redline.hunks.find((h) => h.from <= from && from <= h.to);
+    const mark = redline.marks.find((m) => m.from <= from && to <= m.to);
+    if (!span && !mark) return null;
+    const cell = mark ? (mark.kind === "ins" ? "rv-ins" : "rv-del") : "";
+    if (!span) return { row: "", cell, table: "" };
+    const isFocused = span.index === focused;
+    const hunk = diff.hunks[span.index];
+    // A hunk's extent runs from the start of its first line.
+    const starts = from === span.from;
+    return {
+      row: hunkLineClasses(hunk, starts, to >= span.to, isFocused),
+      cell,
+      table: isFocused ? "rv-hunk-focus" : "",
+      // A change that begins part-way down a table has its heading hidden
+      // along with the table's lines, so the table shows it instead. One
+      // that begins on the first row has it drawn above the table as usual.
+      above:
+        starts && !firstRow
+          ? { key: `hunk-${span.index}`, dom: () => new HunkHeader(span.index, hunk, actions).toDOM() }
+          : undefined,
+    };
+  };
 }
 
 export interface RedlineView {
@@ -136,20 +172,25 @@ export function redlineState(
   onLink: (href: string) => void,
 ): RedlineView {
   const redline = buildRedline(oldText, newText, diff.hunks);
-  const field = StateField.define<{ focused: number; set: DecorationSet }>({
-    create: (state) => ({ focused: -1, set: redlineDecorations(redline, diff, actions, -1, state.doc) }),
+  const marking = (focused: number, doc: EditorState["doc"]) => ({
+    focused,
+    set: redlineDecorations(redline, diff, actions, focused, doc),
+    rows: tableRowStyler(redline, diff, actions, focused),
+  });
+  const field = StateField.define<ReturnType<typeof marking>>({
+    create: (state) => marking(-1, state.doc),
     update(value, tr) {
       for (const effect of tr.effects) {
         if (effect.is(focusHunk) && effect.value !== value.focused) {
-          return {
-            focused: effect.value,
-            set: redlineDecorations(redline, diff, actions, effect.value, tr.state.doc),
-          };
+          return marking(effect.value, tr.state.doc);
         }
       }
       return value;
     },
-    provide: (f) => EditorView.decorations.from(f, (v) => v.set),
+    provide: (f) => [
+      EditorView.decorations.from(f, (v) => v.set),
+      tableRowStyle.from(f, (v) => v.rows),
+    ],
   });
   const state = EditorState.create({
     doc: redline.text,
@@ -219,9 +260,20 @@ export function splitView(
   hunks: readonly Hunk[],
   actions: HunkActions,
 ): MergeView {
-  const side = (label: string): Extension => [
+  // Changed lines are shaded by the merge view; a rendered table stands in
+  // for its lines, so its rows are shaded here.
+  const changedRows = (which: "a" | "b") =>
+    tableRowStyle.of((from, _to, _first, state) => {
+      const chunks = getChunks(state)?.chunks ?? [];
+      const changed = chunks.some((c) =>
+        which === "a" ? c.fromA <= from && from < c.endA : c.fromB <= from && from < c.endB,
+      );
+      return changed ? { row: "rv-row-changed", cell: "", table: "rv-table-changed" } : null;
+    });
+  const side = (label: string, which: "a" | "b"): Extension => [
     documentExtensions("read", false),
     readOnly,
+    changedRows(which),
     EditorView.contentAttributes.of({ "aria-label": label }),
   ];
   const withControls = actions.canKeep || actions.canRevert;
@@ -258,13 +310,16 @@ export function splitView(
 
   const view: MergeView = new MergeView({
     parent,
-    a: { doc: oldText, extensions: side("Before") },
-    b: { doc: newText, extensions: side("After") },
+    a: { doc: oldText, extensions: side("Before", "a") },
+    b: { doc: newText, extensions: side("After", "b") },
     highlightChanges: true,
     gutter: false,
     collapseUnchanged: { margin: 2, minSize: 6 },
     ...(withControls ? { revertControls: "a-to-b" as const, renderRevertControl: control } : {}),
   });
+  // The merge view works out what changed only after both sides exist, by
+  // which time their tables have been drawn unshaded.
+  for (const editor of [view.a, view.b]) editor.dispatch({ effects: restyleTables.of(null) });
   return view;
 }
 

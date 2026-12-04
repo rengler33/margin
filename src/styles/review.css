@@ -28,7 +28,7 @@
 
 /* ── Redline: one change ──────────────────────────────────────────────────── */
 
-.md-editor .cm-editor .rv-hunk::before {
+.md-editor .cm-editor .cm-line.rv-hunk::before {
   content: "";
   position: absolute;
   left: -24px;
@@ -37,26 +37,89 @@
   width: 3px;
   background: var(--external);
 }
-.md-editor .cm-editor .rv-hunk-first::before {
+.md-editor .cm-editor .cm-line.rv-hunk-first::before {
   border-radius: 2px 2px 0 0;
 }
-.md-editor .cm-editor .rv-hunk-last::before {
+.md-editor .cm-editor .cm-line.rv-hunk-last::before {
   border-radius: 0 0 2px 2px;
 }
-.md-editor .cm-editor .rv-hunk.rv-author-user::before {
+.md-editor .cm-editor .cm-line.rv-hunk.rv-author-user::before {
   background: var(--you);
 }
-.md-editor .cm-editor .rv-hunk.rv-author-ai::before {
+.md-editor .cm-editor .cm-line.rv-hunk.rv-author-ai::before {
   background: var(--ai);
 }
-.md-editor .cm-editor .rv-hunk.rv-author-git::before {
+.md-editor .cm-editor .cm-line.rv-hunk.rv-author-git::before {
   background: var(--git);
 }
-.md-editor .cm-editor .rv-hunk-focus {
+.md-editor .cm-editor .cm-line.rv-hunk-focus {
   background: var(--fill-hover);
   box-shadow:
     -12px 0 0 var(--fill-hover),
     12px 0 0 var(--fill-hover);
+}
+
+/* A rendered table stands in for its lines, so its rows carry the marking.
+   The table scrolls sideways and would clip a bar hung outside it; widen it
+   leftwards instead, so the bar sits where it does beside a line. */
+.md-editor .cm-editor .cm-md-table-marked {
+  margin-left: -24px;
+  padding-left: 24px;
+}
+.md-editor .cm-editor .cm-md-table tr.rv-hunk > :first-child {
+  position: relative;
+}
+.md-editor .cm-editor .cm-md-table tr.rv-hunk > :first-child::before {
+  content: "";
+  position: absolute;
+  left: -24px;
+  /* Over the rule between rows, so the bar is unbroken. */
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  background: var(--external);
+}
+/* Reach across the table's own padding to the lines above and below. */
+.md-editor .cm-editor .cm-md-table thead tr.rv-hunk:not(.rv-hunk-first) > :first-child::before {
+  top: -4px;
+}
+.md-editor .cm-editor .cm-md-table tbody tr.rv-hunk:last-child:not(.rv-hunk-last) > :first-child::before {
+  bottom: -4px;
+}
+.md-editor .cm-editor .cm-md-table tr.rv-hunk-first > :first-child::before {
+  top: 0;
+  border-radius: 2px 2px 0 0;
+}
+.md-editor .cm-editor .cm-md-table tr.rv-hunk-last > :first-child::before {
+  bottom: 0;
+  border-radius: 0 0 2px 2px;
+}
+.md-editor .cm-editor .cm-md-table tr.rv-author-user > :first-child::before {
+  background: var(--you);
+}
+.md-editor .cm-editor .cm-md-table tr.rv-author-ai > :first-child::before {
+  background: var(--ai);
+}
+.md-editor .cm-editor .cm-md-table tr.rv-author-git > :first-child::before {
+  background: var(--git);
+}
+/* The highlight of the change being looked at: the whole table when all of
+   it changed, lined up with the highlighted lines around it; otherwise just
+   the rows that did. */
+.md-editor .cm-editor .cm-md-table.rv-hunk-focus {
+  background: linear-gradient(to right, transparent 12px, var(--fill-hover) 12px);
+  box-shadow: 12px 0 0 var(--fill-hover);
+}
+.md-editor .cm-editor .cm-md-table:not(.rv-hunk-focus) tr.rv-hunk-focus {
+  background: var(--fill-hover);
+}
+/* Who changed these rows, and Keep / Revert, on a row of their own. */
+.md-editor .cm-editor .cm-md-table .cm-md-table-aside > td {
+  padding: 0;
+  border-bottom: 0;
+}
+.md-editor .cm-editor .cm-md-table .cm-md-table-aside .rv-hunk-head {
+  margin-top: 2px;
 }
 
 .md-editor .cm-editor .rv-hunk-head {
@@ -181,6 +244,20 @@
 }
 .md-editor .cm-merge-b .cm-changedLine,
 .md-editor .cm-merge-b .cm-insertedLine {
+  background: color-mix(in srgb, var(--ins-bg) 55%, transparent);
+}
+/* Tables: shaded whole when all of the table changed, like the lines round
+   it; otherwise row by row. */
+.md-editor .cm-mergeView .cm-editor .cm-md-table-marked {
+  margin-left: 0;
+  padding-left: 0;
+}
+.md-editor .cm-merge-a .cm-md-table.rv-table-changed,
+.md-editor .cm-merge-a .cm-md-table:not(.rv-table-changed) tr.rv-row-changed {
+  background: color-mix(in srgb, var(--del-bg) 55%, transparent);
+}
+.md-editor .cm-merge-b .cm-md-table.rv-table-changed,
+.md-editor .cm-merge-b .cm-md-table:not(.rv-table-changed) tr.rv-row-changed {
   background: color-mix(in srgb, var(--ins-bg) 55%, transparent);
 }
 /* Spacing around the bar is border, not margin: CodeMirror measures a
