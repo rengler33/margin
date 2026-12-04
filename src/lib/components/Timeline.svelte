@@ -54,12 +54,13 @@
   /** The row under the pointer (or holding the keyboard focus). */
   let pointed = $state<string | null>(null);
 
-  /** What a click on the pointed-at row would compare. */
+  /** Where a second click on the pointed-at row would stretch the
+   * comparison to. Before a first click there is nothing to stretch: the
+   * row's own highlight is all the pointer shows. */
   const preview = $derived.by<Selection | null>(() => {
+    const first = turns.find((t) => t.id === anchor);
     const entry = pointed === null ? null : entries.find((e) => key(e) === pointed);
-    if (!entry || !timeline) return null;
-    if (entry.type === "commit") return { commit: entry.id };
-    const first = turns.find((t) => t.id === anchor) ?? entry;
+    if (!first || !entry || entry.type !== "turn" || !timeline) return null;
     const bounds = between(first, entry, timeline.currentRev);
     return bounds && { bounds };
   });
@@ -109,8 +110,8 @@
   });
 
   /** The lines to draw, by the row they hang off. The comparison on screen
-   * keeps its two; while a row is pointed at, dashed ones show where a
-   * click would move them. */
+   * keeps its two; after a first click, a dashed one follows the pointer to
+   * show where a second click would move that end. */
   const lines = $derived.by(() => {
     const out = new Map<string, { above?: Line; below?: Line }>();
     const taken = new Map<string, Line["label"]>();
@@ -163,8 +164,9 @@
     }
   });
 
-  /** The first click picks one change; the second stretches the comparison
-   * from it to another; the third starts again. */
+  /** The first click picks one change. A second, made before the pointer
+   * leaves the panel, stretches the comparison from it to another. After
+   * that, or once the pointer has been away, a click starts again. */
   function pick(turn: TurnInfo) {
     if (!timeline) return;
     const first = turns.find((t) => t.id === anchor && t.id !== turn.id);
@@ -176,6 +178,12 @@
       from: { type: "revision", id: bounds.after },
       to: bounds.upto === timeline.currentRev ? { type: "now" } : { type: "revision", id: bounds.upto },
     });
+  }
+
+  /** The pointer has left the panel: the choice, as far as it got, stands. */
+  function leave() {
+    pointed = null;
+    anchor = null;
   }
 
   function pickCommit(id: string) {
@@ -208,7 +216,7 @@
 
 <div class="timeline">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="list" onpointerleave={() => (pointed = null)}>
+  <div class="list" onpointerleave={leave}>
     {#if !app.doc}
       <p class="note">Open a file to see its history.</p>
     {:else if timeline}
