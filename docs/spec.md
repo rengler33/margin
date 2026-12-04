@@ -1,6 +1,6 @@
 # Margin — v0 Spec
 
-> Status: Draft · M0–M3 built; macOS not yet run · Last updated 2026-12-03
+> Status: Draft · M0–M3 built; builds and installs on macOS · Last updated 2026-12-03
 
 ## What Margin is
 
@@ -133,7 +133,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 
 ### M0 — Spikes (de-risk)
 - ✅ Live-preview editor in CodeMirror 6 that round-trips any markdown byte-for-byte.
-- ⚠️ Tauri window with native Mac chrome and vibrancy — written, but not yet run on a Mac.
+- ⚠️ Tauri window with native Mac chrome and vibrancy — builds and installs on a Mac; its look there has not been reviewed against the designs.
 - ✅ Watcher → snapshot → diff pipeline against a real repo with an agent editing files.
 
 ### M1 — Reader and editor
@@ -152,7 +152,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 - ✅ Comment popover, threads inspector, anchoring and orphaning, Copy as prompt.
 
 ### Before calling v0 done
-- Run on macOS: title bar, traffic lights, vibrancy, Dock / Open With, native Undo and Redo. None of it has been compiled.
+- Run on macOS: title bar, traffic lights, vibrancy, Dock / Open With, native Undo and Redo. It compiles and installs; none of it has been checked by hand.
 - Windows has not been run either.
 
 ### Post-v0
