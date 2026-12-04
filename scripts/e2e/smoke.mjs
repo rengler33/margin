@@ -34,6 +34,35 @@ try {
   });
   check("an image inside the project is shown", true);
 
+  // ── Between documents ───────────────────────────────────────────────────
+  const title = () => text(".toolbar .title");
+  const enabled = (label) =>
+    page.evaluate(`!document.querySelector('.toolbar .nav button[aria-label="${label}"]').disabled`);
+  const showing = (name) =>
+    page.waitFor(`document.querySelector(".toolbar .title")?.textContent === ${JSON.stringify(name)}`, {
+      what: `${name} to open`,
+    });
+  check("there is nowhere to go back to at first", !(await enabled("Back")) && !(await enabled("Forward")));
+  await click("nav .row.file .label", "guide.md");
+  await showing("guide.md");
+  await page.waitFor(`!!document.querySelector(".cm-content [data-href]")`, { what: "the link" });
+  await page.run(`
+    const link = document.querySelector(".cm-content [data-href]");
+    link.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    link.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }));
+  `);
+  await showing("README.md");
+  check("a link opens the document it points to", true);
+  await click('.toolbar .nav button[aria-label="Back"]');
+  await showing("guide.md");
+  check("Back returns to the document before", await enabled("Forward"));
+  await click('.toolbar .nav button[aria-label="Forward"]');
+  await showing("README.md");
+  check("Forward goes on again", (await enabled("Back")) && !(await enabled("Forward")), await title());
+  await page.waitFor(`document.querySelector(".cm-content")?.textContent.includes("Atlas")`, {
+    what: "the readme to load again",
+  });
+
   // ── Type, autosave ──────────────────────────────────────────────────────
   check("switches to Live mode", await click(".toolbar .segmented button", "Live"));
   await page.waitFor(`!!document.querySelector(".md-mode-live")`);

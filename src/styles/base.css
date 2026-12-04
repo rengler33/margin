@@ -96,6 +96,11 @@ input:focus-visible,
   background: var(--fill);
   color: var(--text);
 }
+.icon-button:disabled {
+  background: none;
+  color: var(--text-4);
+  opacity: 0.6;
+}
 
 .segmented {
   display: inline-flex;

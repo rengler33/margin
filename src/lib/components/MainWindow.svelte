@@ -154,6 +154,12 @@
       case "show-history":
         app.historyOpen = !app.historyOpen;
         break;
+      case "go-back":
+        if (!app.historyOpen) app.go("back");
+        break;
+      case "go-forward":
+        if (!app.historyOpen) app.go("forward");
+        break;
       case "review-changes":
         if (app.review) app.endReview();
         else review();
@@ -188,7 +194,19 @@
       app.endReview();
       return;
     }
-    if (!backend.mock || !(event.metaKey || event.ctrlKey)) return;
+    if (!backend.mock) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      // ⌃⌘← / ⌃⌘→ on a Mac, Alt+← / Alt+→ elsewhere.
+      const held =
+        backend.platform === "macos"
+          ? event.metaKey && event.ctrlKey
+          : event.altKey && !event.metaKey && !event.ctrlKey;
+      if (!held) return;
+      event.preventDefault();
+      onMenu(event.key === "ArrowLeft" ? "go-back" : "go-forward");
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey)) return;
     if (event.altKey) {
       // ⌥⌘M; with Option held, macOS reports the key as "µ".
       if (event.code === "KeyM") {
@@ -226,6 +244,13 @@
     // Losing focus is the cue that an agent may be about to read the file.
     const onBlur = () => void editor?.flush();
     window.addEventListener("blur", onBlur);
+    // The back and forward buttons on the side of a mouse.
+    const onMouseUp = (event: MouseEvent) => {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      onMenu(event.button === 3 ? "go-back" : "go-forward");
+    };
+    window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("keydown", onKey);
     const clock = setInterval(() => (now = Date.now()), 30_000);
     // Below this width the sidebar and the right-hand panel don't both fit.
@@ -236,6 +261,7 @@
 
     return () => {
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("mouseup", onMouseUp);
       window.removeEventListener("keydown", onKey);
       clearInterval(clock);
       narrow.removeEventListener("change", onNarrow);

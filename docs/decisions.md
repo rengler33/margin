@@ -29,6 +29,13 @@ Decisions made while building M2 and M3.
 - **Notes can't be copied as a prompt.** They are the one thread type that is never meant for an AI.
 - **Replying to a resolved thread reopens it.**
 
+### Getting around
+
+- **Back and Forward step through the documents visited in this window**, like a browser: choosing a document from the sidebar, a link or history adds to the trail and drops whatever lay forward. Each document comes back at the scroll position it was left at. The trail is per window and not saved; it starts empty with each project.
+- **Deleted documents are passed over**, and a renamed one is still the same stop.
+- **The shortcuts are ⌃⌘← and ⌃⌘→ (Alt+← / Alt+→ off the Mac), not ⌘[ and ⌘]**, which indent in an editor. The side buttons on a mouse work too.
+- **The buttons live in the document toolbar only.** A review has its own bar, already full; the shortcuts still work there and leave the review, as picking another file does.
+
 ### Rendering
 
 - **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.

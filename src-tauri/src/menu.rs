@@ -29,6 +29,8 @@ const FORWARDED: &[&str] = &[
     "mark-read",
     "review-changes",
     "show-history",
+    "go-back",
+    "go-forward",
     "comment",
     "find",
 ];
@@ -108,6 +110,25 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         ],
     )?;
 
+    // Brackets would be the Safari habit, but in an editor ⌘[ and ⌘] indent.
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &item(
+                "go-back",
+                "Back",
+                Some(if mac { "Cmd+Ctrl+Left" } else { "Alt+Left" }),
+            )?,
+            &item(
+                "go-forward",
+                "Forward",
+                Some(if mac { "Cmd+Ctrl+Right" } else { "Alt+Right" }),
+            )?,
+        ],
+    )?;
+
     let document = Submenu::with_items(
         app,
         "Document",
@@ -153,9 +174,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &PredefinedMenuItem::quit(app, None)?,
             ],
         )?;
-        Menu::with_items(app, &[&app_menu, &file, &edit, &view, &document, &window])
+        Menu::with_items(
+            app,
+            &[&app_menu, &file, &edit, &view, &go, &document, &window],
+        )
     } else {
-        Menu::with_items(app, &[&file, &edit, &view, &document, &window])
+        Menu::with_items(app, &[&file, &edit, &view, &go, &document, &window])
     }
 }
 

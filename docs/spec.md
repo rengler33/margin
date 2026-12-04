@@ -44,6 +44,7 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 - **Reading settings (Aa):** reading font (serif / sans / mono, user choice), size, line width, line height. Mono font for source is separately configurable.
 - GitHub-flavored markdown: tables, task lists, fenced code with highlighting, footnotes. Mermaid is post-v0.
 - Saves write the file atomically. External changes reload in place, preserving scroll and cursor where possible.
+- **Back / Forward** (toolbar, ⌃⌘← / ⌃⌘→) step through the documents visited in the window, so following a link to another document is one step away from where you were.
 
 ### Comment threads
 
@@ -139,6 +140,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 - ✅ Read / Live / Source modes, reading settings.
 - ✅ Snapshots and the unread marker.
 - ✅ Footnotes, images from inside the project, find in document.
+- ✅ Back and forward between documents.
 
 ### M2 — History
 - ✅ Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
