@@ -47,6 +47,11 @@
   /** Where a file's name starts within its folder's level: a little way in
    * from the folder's icon, so it reads as inside the folder. */
   const FILE_INSET = 34;
+  /* Files have no icon of their own: only folders do. A flat list of files
+   * still leaves room on the left for a git mark. */
+  const GUTTER = 20;
+  /* Files at the top of the project start where the folders' icons do. */
+  const ROOT_INSET = 26;
 </script>
 
 {#snippet signals(file: FileEntry)}
@@ -60,7 +65,7 @@
   {/if}
 {/snippet}
 
-{#snippet fileRow(file: FileEntry, indent: number, icon: boolean, label: string, git: boolean)}
+{#snippet fileRow(file: FileEntry, indent: number, label: string, git: boolean)}
   <button
     class="row file"
     class:selected={file.id === app.selectedId}
@@ -78,7 +83,6 @@
         {file.gitStatus === "untracked" ? "U" : "M"}
       </span>
     {/if}
-    {#if icon}<span class="glyph"><Icon name="file" stroke={1.4} /></span>{/if}
     <span class="label">{label}</span>
     {@render signals(file)}
   </button>
@@ -101,7 +105,7 @@
     {#if !closed}
       {@render folderRows(folder, depth + 1)}
       {#each folder.files as file (file.id)}
-        {@render fileRow(file, FILE_INSET + depth * INDENT, false, fileName(file.relPath), true)}
+        {@render fileRow(file, FILE_INSET + depth * INDENT, fileName(file.relPath), true)}
       {/each}
     {/if}
   {/each}
@@ -167,7 +171,7 @@
     <nav aria-label="Markdown files">
       {#if filtered}
         {#each filtered as file (file.id)}
-          {@render fileRow(file, 18, true, file.relPath, true)}
+          {@render fileRow(file, GUTTER, file.relPath, true)}
         {:else}
           <p class="none">No files match “{app.filter.trim()}”</p>
         {/each}
@@ -175,14 +179,14 @@
         {#if app.unread.length}
           <h2>Needs your attention</h2>
           {#each app.unread as file (file.id)}
-            {@render fileRow(file, 8, true, fileName(file.relPath), false)}
+            {@render fileRow(file, 8, fileName(file.relPath), false)}
           {/each}
         {/if}
 
         <h2 class:spaced={app.unread.length > 0}>{project.kind === "file" ? "File" : "Project"}</h2>
         {@render folderRows(tree, 0)}
         {#each tree.files as file (file.id)}
-          {@render fileRow(file, 18, true, fileName(file.relPath), true)}
+          {@render fileRow(file, ROOT_INSET, fileName(file.relPath), true)}
         {/each}
         {#if !files.length}
           <p class="none">No markdown files in this folder yet.</p>
