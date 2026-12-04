@@ -77,11 +77,13 @@ export interface Backend {
   assetUrl(absolutePath: string): string | null;
   /** Record an unexpected error where a bug report can find it. */
   reportError(message: string): void;
+  /** Hand over the startup trace, when the app was asked to keep one. */
+  reportStartup?(marks: Array<[string, number]>): void;
 }
 
 declare global {
   interface Window {
-    __MARGIN__?: { platform: Platform };
+    __MARGIN__?: { platform: Platform; trace?: boolean };
     __TAURI_INTERNALS__?: unknown;
   }
 }
@@ -150,6 +152,9 @@ async function tauriBackend(): Promise<Backend> {
     openExternal: (url) => opener.openUrl(url),
     assetUrl: (path) => convertFileSrc(path),
     reportError: (message) => void invoke("report_error", { message }).catch(() => {}),
+    reportStartup: window.__MARGIN__?.trace
+      ? (marks) => void invoke("startup_trace", { marks }).catch(() => {})
+      : undefined,
   };
 }
 

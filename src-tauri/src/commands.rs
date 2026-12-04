@@ -344,3 +344,12 @@ pub fn set_setting(
 pub fn report_error(message: String) {
     eprintln!("margin: frontend error: {message}");
 }
+
+/// The web view's half of the startup trace: each stage it reached, as
+/// milliseconds since the Unix epoch. Only sent under `MARGIN_TRACE`.
+#[tauri::command(async)]
+pub fn startup_trace(marks: Vec<(String, f64)>) {
+    for (label, at) in marks {
+        crate::trace::point_at(at, &format!("page: {label}"));
+    }
+}

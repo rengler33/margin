@@ -21,4 +21,5 @@ Non-negotiables:
 - For anything that crosses the bridge or touches the shell, also run `pnpm e2e` (Linux) after `pnpm tauri build --debug --no-bundle`. It drives the real app; extend `scripts/e2e/smoke.mjs` when adding a user-facing flow.
 - UI work: `pnpm dev` and open http://localhost:1420 (mock backend; `?view=welcome` for Welcome). Compare against `design/mockups`.
 - The real shell on Linux, without opening a window on the desktop: `scripts/headless-shot.sh out.png <project>` after `cargo build -p margin` (uses the Vite dev server) or `pnpm tauri build --debug --no-bundle` (self-contained).
+- Startup time: `MARGIN_TRACE=1 <binary> <project>` prints each stage. Keep `font-family` lists short (see `src/styles/tokens.css`): on Linux every family named costs a lookup per size and weight.
 - macOS-only code (`#[cfg(target_os = "macos")]` in `src-tauri`) can't be compiled from Linux. Check API names against the Tauri source and say so when it hasn't been run on a Mac.

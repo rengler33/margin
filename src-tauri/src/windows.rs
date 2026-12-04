@@ -25,7 +25,8 @@ fn init_script() -> String {
     } else {
         "linux"
     };
-    format!("window.__MARGIN__ = {{ platform: {platform:?} }};")
+    let trace = crate::trace::enabled();
+    format!("window.__MARGIN__ = {{ platform: {platform:?}, trace: {trace} }};")
 }
 
 fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
@@ -94,6 +95,7 @@ fn show_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         builder = builder.menu(menu::build(app)?);
     }
     let window = builder.build()?;
+    crate::trace::point("window created");
 
     let handle = app.clone();
     window.on_window_event(move |event| match event {
@@ -114,6 +116,7 @@ fn show_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// Open `path` as the current project and bring up the main window.
 pub fn open_project(app: &AppHandle, path: &Path) -> Result<ProjectState, margin_core::Error> {
     let state = app.state::<AppState>().open(app, path)?;
+    crate::trace::point("project opened");
     let shown = (|| -> tauri::Result<()> {
         if app.get_webview_window(MAIN).is_some() {
             // Already showing a project: swap it in place.

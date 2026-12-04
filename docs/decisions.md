@@ -42,6 +42,11 @@ Decisions made while building M2 and M3.
 - **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.
 - **Images load from inside the project only.** They go through Tauri's asset protocol, scoped to the project folder when it is opened. Remote images are not fetched; they stay as text.
 
+### Starting up
+
+- **Font lists are short and per platform.** On Linux, WebKit asks fontconfig about every family named in a `font-family` list, for every size and weight in use, whether or not the font is installed; on a desktop with ~500 fonts each lookup measured about 10 ms. The interface list began with four Mac and Windows names, which cost roughly half a second before the first paint. The default lists now name only what exists everywhere (`system-ui, sans-serif`), and the Mac and Windows fonts are added under `data-platform`.
+- **`MARGIN_TRACE=1` prints where startup time goes**, from process start to the first document on screen, across the shell and the web view. Measured on Linux after the font change: about 0.9 s to a settled first document, of which ~0.3 s is creating the window, ~0.25 s loading the page and script, and ~0.25 s the first layout and paint. The spec's 300 ms cold start is not met.
+
 ### Testing
 
 - **The real app is tested end to end on Linux** by driving it through WebKitGTK's remote inspector in a headless session (`scripts/e2e.sh`). It covers what unit tests can't: real IPC, the watcher, the CSP of a built app.

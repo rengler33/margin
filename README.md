@@ -30,6 +30,13 @@ pnpm dev                     # just the UI in a browser, on a mock backend
 
 `pnpm dev` serves the interface at <http://localhost:1420> with an in-memory project, which is the quickest way to work on screens. Add `?view=welcome` for the Welcome window.
 
+`pnpm tauri dev` is for working on Margin, not for using it: it starts a dev server and compiles before the window appears. To use the app, build it once and run the binary, which needs neither pnpm nor Node:
+
+```sh
+pnpm tauri build --no-bundle          # a few minutes the first time
+./target/release/margin <path>        # MARGIN_TRACE=1 prints where startup time goes
+```
+
 ### Checks
 
 ```sh
