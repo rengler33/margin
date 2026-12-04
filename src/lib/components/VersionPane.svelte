@@ -49,7 +49,7 @@
     untrack(() => void load(fileId, rev));
   });
 
-  // Read and Source are two ways of looking at the same version.
+  // Read and Raw are two ways of looking at the same version.
   $effect(() => {
     void mode;
     untrack(show);

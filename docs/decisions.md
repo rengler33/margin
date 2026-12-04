@@ -59,9 +59,13 @@ Decisions made while building M2 and M3.
 
 ### Naming and placement
 
-- **The middle mode is called Edit, not Live.** The code and the mockups still say `live`. While an old version is on screen the option isn't offered at all, since there is nothing to edit; Read shows as chosen in its place.
+- **The modes are called Read, Edit and Raw.** The code and the mockups say `live` for Edit and `source` for Raw; the third diff view is Raw too, and the reading settings say "Raw font". While an old version is on screen the option isn't offered at all, since there is nothing to edit; Read shows as chosen in its place.
 - **Reading settings (Aa) sit at the foot of the right-hand panel**, not in the toolbar. View ▸ Reading Settings… opens the panel if it is closed.
 - **The toolbar's second line is only the folder the file is in.** "Edited by you 39 min ago" is gone, and a file at the top of the project has no second line. An old version has no "As of …" label either: the History tab's highlighted row says which version it is.
+
+- **The button is "Restore this version" in both places it appears**, without an ellipsis, though it still asks before doing it.
+- **The sidebar's thread count is in the colour threads are marked with** in the document, so the number and the highlights read as the same thing.
+- **The file tree steps in 10 px a level**, with a file under its folder's icon.
 
 ### Less explaining
 

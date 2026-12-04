@@ -97,8 +97,8 @@
   <hr />
 
   <div class="field">
-    <span class="name">Source font</span>
-    <div class="segmented fill" role="radiogroup" aria-label="Source font">
+    <span class="name">Raw font</span>
+    <div class="segmented fill" role="radiogroup" aria-label="Raw font">
       {#each SOURCE_FONTS as font (font.id)}
         <button
           role="radio"
@@ -112,7 +112,7 @@
   </div>
 
   <div class="field">
-    <span class="name">Source size</span>
+    <span class="name">Raw size</span>
     <div class="stepper">
       <button
         aria-label="Smaller source text"

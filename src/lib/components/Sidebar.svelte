@@ -37,6 +37,10 @@
 
   const gitTitle = (file: FileEntry) =>
     file.gitStatus === "untracked" ? "Not committed yet" : "Uncommitted changes";
+
+  /** How far each level of the tree steps in. A file sits under its
+   * folder's icon. */
+  const INDENT = 10;
 </script>
 
 {#snippet signals(file: FileEntry)}
@@ -72,7 +76,7 @@
     {@const closed = app.collapsed.has(folder.path)}
     <button
       class="row folder"
-      style:padding-left="{8 + depth * 16}px"
+      style:padding-left="{8 + depth * INDENT}px"
       aria-expanded={!closed}
       onclick={() => app.toggleFolder(folder.path)}
     >
@@ -84,7 +88,7 @@
     {#if !closed}
       {@render folderRows(folder, depth + 1)}
       {#each folder.files as file (file.id)}
-        {@render fileRow(file, 34 + depth * 16, false, fileName(file.relPath), true)}
+        {@render fileRow(file, 26 + depth * INDENT, false, fileName(file.relPath), true)}
       {/each}
     {/if}
   {/each}
@@ -320,11 +324,12 @@
     flex-shrink: 0;
     background: var(--unread);
   }
+  /* Open threads, in the colour their text is marked with in the document. */
   .count {
     flex-shrink: 0;
     padding: 1px 6px;
     border-radius: 9px;
-    background: var(--fill-selected);
+    background: var(--thread-q-bg);
     font-size: 11px;
     font-weight: 600;
   }

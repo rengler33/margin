@@ -18,7 +18,7 @@
   const MODES: Array<{ id: Mode; label: string }> = [
     { id: "read", label: "Read" },
     { id: "live", label: "Edit" },
-    { id: "source", label: "Source" },
+    { id: "source", label: "Raw" },
   ];
 
   const title = $derived(app.selected ? fileName(app.selected.relPath) : (app.project?.name ?? ""));
@@ -111,7 +111,7 @@
       <button class="plain" onclick={compare}>Compare with now</button>
       <div class="anchor">
         <button class="plain" aria-expanded={confirming} onclick={() => (confirming = !confirming)}>
-          Restore…
+          Restore this version
         </button>
         {#if confirming}
           <div class="confirm" role="dialog" aria-label="Restore this version" use:dismissable={() => (confirming = false)}>

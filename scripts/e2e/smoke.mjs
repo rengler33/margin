@@ -124,7 +124,7 @@ try {
   await click(".compare .segmented button", "Side by side");
   await page.waitFor(`document.querySelectorAll(".cm-mergeViewEditor").length === 2`, { what: "side by side" });
   check("side by side renders both versions", true);
-  await click(".compare .segmented button", "Source");
+  await click(".compare .segmented button", "Raw");
   await page.waitFor(`!!document.querySelector(".view .md-mode-source")`, { what: "source diff" });
   check("source diff renders", !!(await page.evaluate(`!!document.querySelector(".cm-deletedChunk")`)));
   await click(".compare .segmented button", "Redline");
@@ -230,7 +230,7 @@ try {
   check(
     "an old version can't be edited",
     (await page.evaluate(`[...document.querySelectorAll(".toolbar .segmented button")].map((b) => b.textContent.trim()).join(",")`)) ===
-      "Read,Source",
+      "Read,Raw",
   );
   await click(".toolbar .actions button", "Done");
   await page.waitFor(`!document.querySelector(".version")`, { what: "the live document" });
