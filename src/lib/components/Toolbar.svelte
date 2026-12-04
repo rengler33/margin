@@ -99,7 +99,11 @@
 
   <div class="segmented" role="group" aria-label="View mode">
     {#each modes as option (option.id)}
-      <button aria-pressed={mode === option.id} onclick={() => app.setMode(option.id)}>
+      <button
+        class:edit={option.id === "live"}
+        aria-pressed={mode === option.id}
+        onclick={() => app.setMode(option.id)}
+      >
         {option.label}
       </button>
     {/each}
@@ -231,6 +235,13 @@
   }
   .segmented {
     margin: 0 12px;
+  }
+  /* While you are editing, the switch wears your colour: what you type
+     will go into the history as yours. */
+  .segmented > .edit[aria-pressed="true"] {
+    background: var(--you);
+    color: var(--on-ink);
+    box-shadow: none;
   }
   .title {
     font-weight: 600;
