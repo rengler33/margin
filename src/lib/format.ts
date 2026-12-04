@@ -1,5 +1,6 @@
 /** Small presentation helpers shared across components. */
 
+import { FRONTMATTER } from "./markdown/sections";
 import type {
   AuthorKind,
   AuthorSummary,
@@ -154,12 +155,16 @@ export function pointLabel(info: PointInfo, now = Date.now()): string {
   }
 }
 
-/** "in Goals", "in Summary and Goals", "in Summary and 3 others". */
+/** A section by name. Headings are quoted so they read as headings: a
+ * document's title is often also its file name. */
+const named = (section: string) => (section === FRONTMATTER ? "the frontmatter" : `“${section}”`);
+
+/** `in “Goals”`, `in “Summary” and “Goals”`, `in “Summary” and 3 other sections`. */
 export function inSections(sections: string[]): string {
   if (!sections.length) return "";
-  if (sections.length === 1) return ` in ${sections[0]}`;
-  if (sections.length === 2) return ` in ${sections[0]} and ${sections[1]}`;
-  return ` in ${sections[0]} and ${sections.length - 1} others`;
+  if (sections.length === 1) return ` in ${named(sections[0])}`;
+  if (sections.length === 2) return ` in ${named(sections[0])} and ${named(sections[1])}`;
+  return ` in ${named(sections[0])} and ${sections.length - 1} other sections`;
 }
 
 /** One line saying what a turn did. */
