@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { authorLabel, clockTime, dayLabel, turnSummary } from "../format";
+  import { authorLabel, clockTime, dayLabel } from "../format";
   import type { Point, TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
@@ -74,8 +74,7 @@
           <div class="row still" class:selected={app.review?.to.type === "now" && !!range}>
             <span class="mark"><span class="ring"></span></span>
             <span class="body">
-              <span class="line"><span class="who">Now</span><span class="time">working copy</span></span>
-              <span class="what">{app.selected?.relPath ?? ""} on disk</span>
+              <span class="line"><span class="who">Now</span></span>
             </span>
           </div>
         {/if}
@@ -115,6 +114,9 @@
               <span class="body">
                 <span class="line">
                   <span class="who {entry.baseline ? '' : entry.authorKind}">{who(entry)}</span>
+                  {#if entry.authorKind === "git" && entry.gitCommit}
+                    <span class="sha">{entry.gitCommit.slice(0, 7)}</span>
+                  {/if}
                   <span class="time">{span(entry)}</span>
                   <span class="grow"></span>
                   {#if !entry.baseline && (entry.wordsAdded || entry.wordsRemoved)}
@@ -124,7 +126,6 @@
                     </span>
                   {/if}
                 </span>
-                {#if !entry.baseline}<span class="what">{turnSummary(entry)}</span>{/if}
               </span>
             </button>
             {#if readHere(entry)}
@@ -137,7 +138,6 @@
                 <span class="mark"><span class="ring"></span></span>
                 <span class="body">
                   <span class="line"><span class="who">Last read</span></span>
-                  <span class="what">You finished reading here</span>
                 </span>
               </button>
             {/if}
@@ -294,9 +294,6 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
-  }
-  .still .what {
-    color: var(--text-2);
   }
   .note {
     margin: 0;
