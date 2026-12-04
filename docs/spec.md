@@ -1,6 +1,6 @@
 # Margin — v0 Spec
 
-> Status: Draft · M0 and M1 built, M2 next · Last updated 2026-12-03
+> Status: Draft · M0–M3 built; macOS not yet run · Last updated 2026-12-03
 
 ## What Margin is
 
@@ -106,7 +106,7 @@ revisions   id, file_id, blob_hash, parent_id, author_kind, author_name, turn_id
 turns       id, file_id, author_kind, author_name, agent_session, started_at, ended_at
 threads     id, file_id, kind, status, quote, prefix, suffix, offset_hint, created_rev, created_at
 comments    id, thread_id, author_kind, body, created_at
-read_marks  file_id, rev_id, updated_at
+read_marks  file_id, rev_id, updated_at, blob_hash
 settings    key, value
 ```
 
@@ -138,14 +138,19 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 - ✅ Welcome window, open folder, sidebar file list with git status.
 - ✅ Read / Live / Source modes, reading settings.
 - ✅ Snapshots and the unread marker.
-- Not yet: footnotes and images render as source; no find-in-document.
+- ✅ Footnotes, images from inside the project, find in document.
 
 ### M2 — History
-- Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
-- Git detection and the External label; full history window.
+- ✅ Turns, timeline, Redline and Side-by-side diffs, compare any two points, Keep / Revert.
+- ✅ Git detection and the External label; full history (as a view in the main window).
+- Not yet: Keep / Revert in Side by side (Redline has them); dragging across the timeline to pick a range (click and Shift-click instead).
 
 ### M3 — Threads
-- Comment popover, threads inspector, anchoring and orphaning, Copy as prompt.
+- ✅ Comment popover, threads inspector, anchoring and orphaning, Copy as prompt.
+
+### Before calling v0 done
+- Run on macOS: title bar, traffic lights, vibrancy, Dock / Open With, native Undo and Redo. None of it has been compiled.
+- Windows has not been run either.
 
 ### Post-v0
 - Agent attribution via hooks and MCP; AI replies and proposed edits in threads; AI-initiated threads.

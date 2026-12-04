@@ -2,6 +2,41 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-03 — history, review and threads
+
+Decisions made while building M2 and M3.
+
+### Review
+
+- **Hunks are line ranges, counted the way the editor counts lines.** The engine splits on `\n`, `\r\n` and lone `\r`, exactly as CodeMirror does, so "lines 12–14" means the same thing on both sides of the bridge. Lines compare without their terminators: a file whose line endings were converted shows no changes.
+- **The engine says which lines changed; the interface decides how to draw them.** Word-level detail (which words inside a changed line) is worked out in the frontend. Keep and Revert act on engine hunks, so they stay exact whatever the drawing.
+- **Redline is a real document.** The two versions are woven into one markdown text (edited lines merged word by word, added and removed lines whole) and shown through the same live preview as the editor, so a diff is typeset exactly like the document. Lines are only merged word by word when their block prefix matches; a heading that changed level, a table row or a code fence is shown as a removed line and an added line.
+- **Side by side and Source use CodeMirror's merge views** over the same rendering. Side by side has no per-change Keep / Revert yet; Redline does.
+- **"Keep" moves the reader's baseline, change by change.** The read marker can carry content of its own (the last-read version plus whatever was kept), which no revision ever had. Keeping the last change marks the file read.
+- **"Revert" and "Restore" are edits of yours.** They write the file through the normal save path, so they are attributed to You, can be undone from history, and nothing is ever deleted from it.
+- **A file that returns to exactly what you last read is read again**, whoever put it back.
+- **Per-change authorship comes from a small blame**: replay the revisions between the two points, tracking which revision last wrote or removed each line. It only exists along Margin's own history; a comparison against a commit, or backwards in time, has no per-change author.
+- **Stale actions are refused.** Keep and Revert name the change by its coordinates; if the file has moved on and that change isn't there any more, nothing is written.
+- **Compare any two points by clicking, not dragging.** Click a turn to see what it changed; Shift-click another to stretch the comparison; or pick both ends from the toolbar. Dragging across the timeline (in the mockups) is not built.
+- **Full history is a view in the main window, not a second window.** Same content as the mockup; multi-window is post-v0 in the spec anyway.
+
+### Threads
+
+- **The editor does the anchoring, not the engine.** The engine stores each thread's quote, context and messages. Finding the text again needs the live buffer, where positions move with every keystroke, so it happens in the frontend, which reports back where it found each thread.
+- **Anchoring order:** exact match where it was; exact match anywhere, preferring the occurrence whose surrounding text matches, then the nearest; then a fuzzy match (diff-match-patch) that must keep at least 60% of the quote. Quotes shorter than six characters are never fuzzy-matched. Otherwise the thread is orphaned and says so.
+- **Offsets are in the editor's coordinates** (UTF-16, line breaks as `\n`), since only the editor uses them.
+- **Notes can't be copied as a prompt.** They are the one thread type that is never meant for an AI.
+- **Replying to a resolved thread reopens it.**
+
+### Rendering
+
+- **`[text]` with no URL and no reference label is not a link.** The parser can't tell whether a definition exists, and far more often it is just brackets (`[TODO]`, `items[0]`); hiding them would misrepresent the text.
+- **Images load from inside the project only.** They go through Tauri's asset protocol, scoped to the project folder when it is opened. Remote images are not fetched; they stay as text.
+
+### Testing
+
+- **The real app is tested end to end on Linux** by driving it through WebKitGTK's remote inspector in a headless session (`scripts/e2e.sh`). It covers what unit tests can't: real IPC, the watcher, the CSP of a built app.
+
 ## 2026-12-03 — first build
 
 Decisions made while building M0 and M1. Each one is where the spec left a choice open, or where implementing it surfaced one.
@@ -44,6 +79,7 @@ Columns added to the spec's draft, all bookkeeping:
 - `projects.kind` (`folder` | `file`) and `last_opened_at`.
 - `files.deleted_at`, `mtime_ns`, `size`, `git_oid` — to keep history for deleted files and to skip unchanged files without reading them.
 - `revisions.head_commit`, `git_commit`, `ai_assisted`, `baseline`.
+- `read_marks.blob_hash` — the content the reader has seen, once individual changes have been kept (added 2026-12-03).
 
 ## 2026-12-03 — spec
 

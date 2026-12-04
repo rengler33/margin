@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "e2e": "scripts/e2e.sh"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
@@ -42,5 +43,6 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "codemirror": "^6.0.2",
     "diff-match-patch": "^1.0.5"
-  }
+  },
+  "packageManager": "pnpm@12.26.0"
 }
