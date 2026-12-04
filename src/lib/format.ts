@@ -104,10 +104,6 @@ export function shortcut(platform: Platform, keys: string): string {
     .replace("⌘", "Ctrl+");
 }
 
-/** "this Mac" on macOS, "this computer" elsewhere. */
-export const thisMachine = (platform: Platform) =>
-  platform === "macos" ? "this Mac" : "this computer";
-
 // ── Review ───────────────────────────────────────────────────────────────────
 
 /** A stable identity for a point, for comparing and keying. */
