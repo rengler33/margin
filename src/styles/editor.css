@@ -219,8 +219,16 @@
 .md-editor .cm-editor .cm-md-task input:disabled {
   opacity: 1;
 }
+/* A finished task is struck through, as on a paper list. Only while it is
+   rendered: with the cursor on its marker the line shows as written. */
 .md-editor .cm-editor .cm-md-task-done {
   color: var(--text-2);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.md-editor .cm-editor .cm-md-task-done .cm-md-task {
+  display: inline-block;
+  text-decoration: none;
 }
 
 /* ── Quotes and rules ─────────────────────────────────────────────────────── */
