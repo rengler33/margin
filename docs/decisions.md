@@ -9,7 +9,7 @@ The first look (warm off-white panels, Newsreader, a clay orange for unread and 
 - **The look is the system's.** Neutral greys with no warm tint; the accent is the one chosen in System Settings where the web view reports it (`AccentColor`, macOS only), system blue elsewhere. Authors keep fixed colours whatever the accent is.
 - **What floats is glass.** The sidebar is a rounded panel a gap in from the window's edge; the toolbar's controls, the unread notice and the selection bar are glass capsules. Controls are capsules throughout.
 - **The toolbar has no rule under it**; the document fades as it scrolls up to it. The document does not truly scroll *under* the toolbar: that would mean padding every pane, the find bar and every scroll-to. Worth revisiting once the look has been seen on a Mac.
-- **Review and "older version" bars sit on the document's surface with a rule**, not on a grey bar, so the gap around the floating sidebar is one colour in every mode.
+- **A review and an older version use the same bar as reading**: the document's surface, no rule, glass controls. The review's summary (who, how many words, the stepper) is a capsule under it, not a strip across the document. A grey bar with straight edges read as a different app beside the floating panels.
 - **AI is purple, not orange.** Orange is one vendor's colour, and Margin attributes to whichever agent signalled.
 - **Unread is the accent's dot**, as in Mail. The open-thread count in the sidebar is a quiet grey badge.
 - **New York is the default reading face on macOS** (`ui-serif`); Newsreader stays bundled for other platforms. Source font choices are unchanged.

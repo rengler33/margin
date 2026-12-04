@@ -27,7 +27,7 @@
   const tab = $derived(app.review ? "changes" : app.inspectorTab);
 </script>
 
-<aside class="inspector" class:ruled={app.review !== null || app.asOf !== null} aria-label="Threads and history">
+<aside class="inspector" aria-label="Threads and history">
   <div class="tabs">
     <div class="segmented" role="tablist">
       <button role="tab" aria-selected={tab === "threads"} onclick={() => app.showTab("threads")}>
@@ -81,11 +81,7 @@
     border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
   }
-  /* Under a bar with a rule (a review, an older version) it stands clear
-     of the rule. */
-  .inspector.ruled {
-    margin-top: var(--panel-gap);
-  }
+
   .tabs {
     flex-shrink: 0;
     padding: 12px 16px 8px;

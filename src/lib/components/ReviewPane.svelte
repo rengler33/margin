@@ -292,10 +292,12 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    height: 40px;
-    padding: 0 12px 0 20px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-inspector);
+    /* A capsule in the document's own surface, not a bar across it. */
+    height: var(--control-height);
+    margin: 0 14px;
+    padding: 0 6px 0 16px;
+    border-radius: var(--radius-control);
+    background: var(--fill-quiet);
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
@@ -355,8 +357,22 @@
     font-variant-numeric: tabular-nums;
   }
   .view {
+    position: relative;
     flex: 1;
     min-height: 0;
+  }
+  /* The comparison fades as it scrolls up to the summary, as the document
+     does to the toolbar. */
+  .view::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    height: 16px;
+    background: linear-gradient(var(--bg), transparent);
+    pointer-events: none;
   }
   /* The redline's hunk headers sit close above their change. */
   .view :global(.cm-content) {

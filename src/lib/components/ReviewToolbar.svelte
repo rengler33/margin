@@ -42,9 +42,11 @@
       <TrafficLights />
       <!-- In a narrow window the timeline has taken the sidebar's room. -->
       {#if !app.compact}
-        <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
-          <Icon name="sidebar" size={18} />
-        </button>
+        <div class="glass">
+          <button class="icon-button" aria-label="Show sidebar" onclick={() => app.toggleSidebar()}>
+            <Icon name="sidebar" size={18} />
+          </button>
+        </div>
       {/if}
     {/if}
 
@@ -60,7 +62,7 @@
     <span class="arrow"><Icon name="arrow-right" /></span>
     <PointPicker name="To" label={label(review.to)} current={review.to} {options} onPick={pick("to")} />
     <span class="rule"></span>
-    <div class="segmented" role="group" aria-label="Diff style">
+    <div class="segmented glass" role="group" aria-label="Diff style">
       {#each STYLES as style (style.id)}
         <button aria-pressed={app.diffStyle === style.id} onclick={() => app.setDiffStyle(style.id)}>
           {style.label}
@@ -120,11 +122,34 @@
       minmax(min-content, 1fr) auto minmax(min-content, 1fr)
       var(--inspector-width);
     align-items: center;
-    /* The document's own surface, as the main bar is, so the floating
-       sidebar's gap reads as one piece with it. The rule is what says this
-       is a mode: the main bar has none. */
+    /* The main bar's surface and the main bar's glass: a review changes
+       what the controls are, not what the window is made of. */
+    position: relative;
+    z-index: 6;
     background: var(--bg);
-    border-bottom: 1px solid var(--border);
+  }
+  /* Its controls are glass, as the main bar's are. */
+  .compare :global(.trigger),
+  .actions > .plain,
+  .actions > .anchor > .plain {
+    height: var(--control-height);
+    padding: 0 16px;
+    border: 0;
+    background: var(--glass);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    font-size: 13px;
+  }
+  .compare :global(.trigger:hover),
+  .actions > .plain:hover,
+  .actions > .anchor > .plain:hover {
+    background: color-mix(in srgb, var(--glass), var(--text) 5%);
+  }
+  .actions > .primary {
+    height: var(--control-height);
+    padding: 0 18px;
+    font-size: 13px;
   }
   .lead {
     height: 100%;
@@ -132,7 +157,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding-left: 20px;
+    padding-left: 18px;
   }
   .edge .lead {
     padding-left: 0;
@@ -215,17 +240,15 @@
     display: flex;
   }
   .rule {
-    width: 1px;
-    height: 20px;
-    margin: 0 6px;
-    background: var(--border-strong);
+    width: 0;
+    margin: 0 2px;
   }
   .actions {
     grid-column: 3 / 5;
     justify-self: end;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     padding-right: 14px;
     min-width: max-content;
   }

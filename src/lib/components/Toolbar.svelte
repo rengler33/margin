@@ -202,14 +202,9 @@
   .toolbar.beside-panel::after {
     right: var(--inspector-width);
   }
-  .toolbar.past::after {
-    display: none;
-  }
+
   /* Looking at an old version is a mode of its own, as reviewing is, and the
      bar takes the same tone to say so. */
-  .toolbar.past {
-    border-bottom: 1px solid var(--border);
-  }
   .past:not(.edge) .lead {
     padding-left: 20px;
   }
@@ -288,7 +283,7 @@
     min-width: max-content;
   }
   .actions.past {
-    gap: 6px;
+    gap: 8px;
   }
   .anchor {
     position: relative;
@@ -308,6 +303,27 @@
   }
   .plain:hover {
     background: var(--fill-hover);
+  }
+  /* In the bar itself they are glass, like the controls beside them. */
+  .actions > .plain,
+  .actions > .anchor > .plain {
+    height: var(--control-height);
+    padding: 0 16px;
+    border: 0;
+    background: var(--glass);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    font-size: 13px;
+  }
+  .actions > .plain:hover,
+  .actions > .anchor > .plain:hover {
+    background: color-mix(in srgb, var(--glass), var(--text) 5%);
+  }
+  .actions > .primary {
+    height: var(--control-height);
+    padding: 0 18px;
+    font-size: 13px;
   }
   .primary {
     background: var(--accent-fill);
