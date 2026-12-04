@@ -408,6 +408,18 @@ impl Project {
         })
     }
 
+    /// The repository's newest commits, for the project-wide activity view.
+    pub fn recent_commits(&self, limit: usize) -> Vec<CommitInfo> {
+        GitRepo::discover(self.root())
+            .map(|git| {
+                git.recent_commits(limit)
+                    .into_iter()
+                    .map(commit_info)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The newest turns across the whole project, newest first. With a
     /// `query`, only turns whose changed lines contain it (case-insensitive).
     pub fn project_timeline(&self, limit: usize, query: Option<&str>) -> Result<Vec<TurnInfo>> {

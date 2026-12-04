@@ -29,6 +29,7 @@ pub fn run() {
             commands::mark_read,
             commands::file_timeline,
             commands::project_timeline,
+            commands::project_commits,
             commands::content_at,
             commands::file_diff,
             commands::keep_change,

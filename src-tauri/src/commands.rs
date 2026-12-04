@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use margin_core::{
-    FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, Point, Project, ProjectState,
-    RecentProject, RevisionInfo, SaveOutcome, Timeline, TurnInfo,
+    CommitInfo, FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, Point, Project,
+    ProjectState, RecentProject, RevisionInfo, SaveOutcome, Timeline, TurnInfo,
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -157,6 +157,11 @@ pub fn project_timeline(
     project(&state)?
         .project_timeline(limit, query.as_deref())
         .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn project_commits(state: State<'_, AppState>, limit: usize) -> CmdResult<Vec<CommitInfo>> {
+    Ok(project(&state)?.recent_commits(limit))
 }
 
 #[tauri::command(async)]

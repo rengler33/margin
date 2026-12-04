@@ -268,6 +268,40 @@ impl GitRepo {
         out
     }
 
+    /// The newest commits reachable from HEAD, whatever they touched.
+    pub fn recent_commits(&self, limit: usize) -> Vec<FileCommit> {
+        use gix::revision::walk::Sorting;
+        use gix::traverse::commit::simple::CommitTimeOrder;
+
+        let Some(head) = self.head_id() else {
+            return Vec::new();
+        };
+        let Ok(walk) = self
+            .repo
+            .rev_walk([head])
+            .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
+            .all()
+        else {
+            return Vec::new();
+        };
+        walk.take(limit)
+            .map_while(|info| info.ok()?.object().ok())
+            .map(|commit| {
+                let message = commit.message_raw_sloppy().to_str_lossy();
+                FileCommit {
+                    id: commit.id.to_hex().to_string(),
+                    author: commit
+                        .author()
+                        .map(|a| a.name.to_str_lossy().into_owned())
+                        .unwrap_or_default(),
+                    at: commit.time().map(|t| t.seconds * 1000).unwrap_or(0),
+                    summary: message.lines().next().unwrap_or("").trim().to_string(),
+                    ai_assisted: has_claude_trailer(&message),
+                }
+            })
+            .collect()
+    }
+
     /// The content `rel` had at `commit`, if it existed there as UTF-8 text.
     pub fn content_at(&self, commit: &str, rel: &str) -> Option<String> {
         let id = ObjectId::from_hex(commit.as_bytes()).ok()?;
