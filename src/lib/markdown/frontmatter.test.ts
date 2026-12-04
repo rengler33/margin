@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorView } from "@codemirror/view";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { forceParsing, syntaxTree } from "@codemirror/language";
 
 import type { Mode } from "../types";
 import { createState } from "../editor/setup";
@@ -38,9 +38,9 @@ afterEach(() => {
 });
 
 function open(mode: Mode, text: string): EditorView {
-  const state = createState({ text, mode });
-  ensureSyntaxTree(state, state.doc.length, 5000);
-  view = new EditorView({ state, parent: document.body });
+  view = new EditorView({ state: createState({ text, mode }), parent: document.body });
+  // The editor finishes parsing in the background; don't read it half done.
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 
@@ -85,7 +85,7 @@ describe("frontmatter in the editor", () => {
   it("starts and stops being frontmatter as the closing fence comes and goes", () => {
     const v = open("live", "---\nname: x\n\n# Title\n");
     const names = () => {
-      ensureSyntaxTree(v.state, v.state.doc.length, 5000);
+      forceParsing(v, v.state.doc.length, 5000);
       const out: string[] = [];
       syntaxTree(v.state).iterate({ enter: (n) => void out.push(n.name) });
       return out;

@@ -202,9 +202,10 @@ try {
   check("a second click moves Old below the other change", (await ends()) === ",New,,Old,", await ends());
 
   // ── History ─────────────────────────────────────────────────────────────
-  await click(".actions button", "Done");
-  await page.waitFor(`!document.querySelector(".review")`, { what: "the review to close" });
+  // Choosing another tab leaves the comparison behind.
   await click(".tabs button", "History");
+  await page.waitFor(`!document.querySelector(".review")`, { what: "the review to close" });
+  check("choosing the History tab ends the comparison", true);
   await page.waitFor(`document.querySelectorAll(".checkpoints .row").length >= 4`, { what: "the checkpoints" });
   const points = await page.evaluate(
     `JSON.stringify([...document.querySelectorAll(".checkpoints .row")].map((r) => r.textContent.replace(/\\s+/g, " ").trim()))`,
@@ -226,9 +227,17 @@ try {
     old,
   );
   check("the file on disk is untouched by looking", readFileSync(readme, "utf8").includes("An introduction"));
-  await click(".asof button", "Back to current");
+  check(
+    "an old version can't be edited",
+    (await page.evaluate(`[...document.querySelectorAll(".toolbar .segmented button")].map((b) => b.textContent.trim()).join(",")`)) ===
+      "Read,Source",
+  );
+  await click(".toolbar .actions button", "Done");
   await page.waitFor(`!document.querySelector(".version")`, { what: "the live document" });
-  check("Back to current returns to the live document", true);
+  check(
+    "Done returns to the live document and its threads",
+    (await page.evaluate(`document.querySelector('.tabs button[aria-selected="true"]').textContent.trim()`)).startsWith("Threads"),
+  );
 } catch (error) {
   check("completed without error", false, error.message);
 }

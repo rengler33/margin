@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { EditorSelection } from "@codemirror/state";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { forceParsing } from "@codemirror/language";
 
 import type { Mode } from "../types";
 import { createState, setMode } from "./setup";
@@ -34,10 +34,9 @@ const DOC = [
 let view: EditorView | undefined;
 
 function open(mode: Mode, text = DOC): EditorView {
-  const state = createState({ text, mode });
-  // Parse everything up front; in the app the viewport drives this.
-  ensureSyntaxTree(state, state.doc.length, 5000);
-  view = new EditorView({ state, parent: document.body });
+  view = new EditorView({ state: createState({ text, mode }), parent: document.body });
+  // Parse everything now; in the app this finishes in the background.
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 
@@ -151,8 +150,8 @@ describe("live preview", () => {
       mode: "read",
       resolveImage: (src) => (src.startsWith("http") ? null : `asset://project/${src}`),
     });
-    ensureSyntaxTree(state, state.doc.length, 5000);
     view = new EditorView({ state, parent: document.body });
+    forceParsing(view, view.state.doc.length, 5000);
     const images = view.contentDOM.querySelectorAll<HTMLImageElement>("img.cm-md-img");
     expect(images).toHaveLength(1);
     expect(images[0].getAttribute("src")).toBe("asset://project/img/flow.png");

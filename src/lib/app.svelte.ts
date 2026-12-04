@@ -189,16 +189,31 @@ class App {
     this.review = review;
   }
 
-  /** Which of the panel's tabs is showing. Old versions are looked at from
-   * the History tab; leaving it returns to the present. */
+  /** Which of the panel's tabs is showing. A comparison belongs to the
+   * Changes tab and an old version to the History tab: choosing another tab
+   * leaves it and returns to the document. */
   showTab(tab: App["inspectorTab"]) {
     if (tab !== "history") this.asOf = null;
+    if (tab !== "changes" && this.review) {
+      this.endReview();
+      // A review shows the panel whether or not it was open; having picked
+      // a tab, the reader means to keep looking at it.
+      if (!this.inspector) this.toggleInspector();
+    }
     this.inspectorTab = tab;
   }
 
   endReview() {
     this.review = null;
     this.diff = null;
+  }
+
+  /** The reader is finished with a comparison or an old version: back to
+   * the document, and to its threads in the panel. */
+  done() {
+    this.endReview();
+    this.asOf = null;
+    this.inspectorTab = "threads";
   }
 
   setDiffStyle(style: DiffStyle) {

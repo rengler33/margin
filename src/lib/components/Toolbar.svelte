@@ -1,11 +1,19 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { dirName, fileName } from "../format";
+  import { dismissable } from "../actions";
+  import { dirName, fileName, stamp } from "../format";
   import type { Mode } from "../types";
   import Icon from "./Icon.svelte";
   import TrafficLights from "./TrafficLights.svelte";
 
-  let { onReview }: { onReview: () => void } = $props();
+  let {
+    onReview,
+    onRestore,
+  }: {
+    onReview: () => void;
+    /** Put the old version being looked at back on disk. */
+    onRestore: (rev: number) => void;
+  } = $props();
 
   const MODES: Array<{ id: Mode; label: string }> = [
     { id: "read", label: "Read" },
@@ -15,20 +23,43 @@
 
   const title = $derived(app.selected ? fileName(app.selected.relPath) : (app.project?.name ?? ""));
 
-  /** The folder the file is in, when it isn't the project's own. */
-  const subtitle = $derived(app.doc && app.selected ? dirName(app.doc.relPath) : "");
-
   // An old version can be read, rendered or as source, but not edited.
   const past = $derived(app.asOf !== null);
+
+  /** The folder the file is in, when it isn't the project's own; or, over an
+   * old version, what is being looked at, as the review bar says of itself. */
+  const subtitle = $derived(
+    past ? "Viewing an older version" : app.doc && app.selected ? dirName(app.doc.relPath) : "",
+  );
   const modes = $derived(past ? MODES.filter((m) => m.id !== "live") : MODES);
   const mode = $derived<Mode>(past && app.mode === "live" ? "read" : app.mode);
+
+  // What can be done with the old version on screen.
+  let confirming = $state(false);
+  const when = $derived.by(() => {
+    const point = app.timeline?.entries.find((e) => e.type === "turn" && e.lastRev === app.asOf);
+    return point?.type === "turn" ? stamp(point.endedAt) : "";
+  });
+  function compare() {
+    if (app.asOf === null) return;
+    app.startReview({ from: { type: "revision", id: app.asOf }, to: { type: "now" } });
+  }
+  $effect(() => {
+    if (!past) confirming = false;
+  });
 
   const changes = $derived(app.doc?.unread?.changes ?? 0);
   const back = $derived(app.backTarget);
   const forward = $derived(app.forwardTarget);
 </script>
 
-<header class="toolbar" class:edge={!app.sidebarShown} class:beside-panel={app.inspector} data-tauri-drag-region>
+<header
+  class="toolbar"
+  class:edge={!app.sidebarShown}
+  class:beside-panel={app.inspector}
+  class:past
+  data-tauri-drag-region
+>
   <div class="lead" data-tauri-drag-region>
     {#if !app.sidebarShown}
       <TrafficLights />
@@ -37,26 +68,28 @@
       </button>
     {/if}
 
-    <div class="nav" role="group" aria-label="Document history">
-      <button
-        class="icon-button"
-        aria-label="Back"
-        title={back ? `Back to ${fileName(back.relPath)}` : "Back"}
-        disabled={!back}
-        onclick={() => app.go("back")}
-      >
-        <Icon name="back" size={18} stroke={1.75} />
-      </button>
-      <button
-        class="icon-button"
-        aria-label="Forward"
-        title={forward ? `Forward to ${fileName(forward.relPath)}` : "Forward"}
-        disabled={!forward}
-        onclick={() => app.go("forward")}
-      >
-        <Icon name="forward" size={18} stroke={1.75} />
-      </button>
-    </div>
+    {#if !past}
+      <div class="nav" role="group" aria-label="Document history">
+        <button
+          class="icon-button"
+          aria-label="Back"
+          title={back ? `Back to ${fileName(back.relPath)}` : "Back"}
+          disabled={!back}
+          onclick={() => app.go("back")}
+        >
+          <Icon name="back" size={18} stroke={1.75} />
+        </button>
+        <button
+          class="icon-button"
+          aria-label="Forward"
+          title={forward ? `Forward to ${fileName(forward.relPath)}` : "Forward"}
+          disabled={!forward}
+          onclick={() => app.go("forward")}
+        >
+          <Icon name="forward" size={18} stroke={1.75} />
+        </button>
+      </div>
+    {/if}
 
     <div class="titles" data-tauri-drag-region>
       <span class="title" data-tauri-drag-region>{title}</span>
@@ -72,27 +105,58 @@
     {/each}
   </div>
 
-  <div class="actions" data-tauri-drag-region>
-    {#if changes > 0}
+  <div class="actions" class:past data-tauri-drag-region>
+    {#if past}
+      <!-- Where the review bar keeps Restore and Done. -->
+      <button class="plain" onclick={compare}>Compare with now</button>
+      <div class="anchor">
+        <button class="plain" aria-expanded={confirming} onclick={() => (confirming = !confirming)}>
+          Restore…
+        </button>
+        {#if confirming}
+          <div class="confirm" role="dialog" aria-label="Restore this version" use:dismissable={() => (confirming = false)}>
+            <p>
+              Replace the file on disk with the version from <strong>{when}</strong>? What’s there
+              now stays in history.
+            </p>
+            <div class="confirm-actions">
+              <button class="plain" onclick={() => (confirming = false)}>Cancel</button>
+              <button
+                class="primary"
+                onclick={() => {
+                  confirming = false;
+                  if (app.asOf !== null) onRestore(app.asOf);
+                }}
+              >
+                Restore
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+      <button class="primary" onclick={() => app.done()}>Done</button>
+    {:else}
+      {#if changes > 0}
+        <button
+          class="changes"
+          onclick={onReview}
+          aria-label="Changes"
+          title="Review what changed since you last read"
+        >
+          <Icon name="changes" />
+          <span class="word">Changes</span>
+          <span class="badge">{changes}</span>
+        </button>
+      {/if}
       <button
-        class="changes"
-        onclick={onReview}
-        aria-label="Changes"
-        title="Review what changed since you last read"
+        class="icon-button"
+        aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
+        aria-pressed={app.inspector}
+        onclick={() => app.toggleInspector()}
       >
-        <Icon name="changes" />
-        <span class="word">Changes</span>
-        <span class="badge">{changes}</span>
+        <Icon name="inspector" size={18} />
       </button>
     {/if}
-    <button
-      class="icon-button"
-      aria-label={app.inspector ? "Hide the panel" : "Show threads, changes and history"}
-      aria-pressed={app.inspector}
-      onclick={() => app.toggleInspector()}
-    >
-      <Icon name="inspector" size={18} />
-    </button>
   </div>
 </header>
 
@@ -112,6 +176,14 @@
     border-bottom: 1px solid var(--border);
     /* In step with the panel sliding in and out. */
     transition: grid-template-columns 260ms var(--ease-out);
+  }
+  /* Looking at an old version is a mode of its own, as reviewing is, and the
+     bar takes the same tone to say so. */
+  .toolbar.past {
+    background: var(--bg-bar);
+  }
+  .past:not(.edge) .lead {
+    padding-left: 20px;
   }
   .toolbar.beside-panel {
     grid-template-columns:
@@ -183,6 +255,67 @@
     padding-right: 12px;
     /* In a narrow window the title gives way, never these. */
     min-width: max-content;
+  }
+  .actions.past {
+    gap: 6px;
+  }
+  .anchor {
+    position: relative;
+  }
+  .plain,
+  .primary {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    white-space: nowrap;
+    transition: background-color 120ms;
+  }
+  .plain {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-raised);
+  }
+  .plain:hover {
+    background: var(--fill-hover);
+  }
+  .primary {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-weight: 500;
+  }
+  .primary:hover {
+    background: var(--accent-hover);
+  }
+  .confirm {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    width: 300px;
+    padding: 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow-popover);
+    animation: pop 160ms var(--ease-out);
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  .confirm p {
+    margin: 0 0 12px;
+    line-height: 1.45;
+  }
+  .confirm strong {
+    font-weight: 600;
+  }
+  .confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
   }
   .changes {
     height: 28px;
