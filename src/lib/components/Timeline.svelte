@@ -1,7 +1,6 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { backend } from "../ipc";
-  import { authorLabel, clockTime, dayLabel, plural, thisMachine, turnSummary } from "../format";
+  import { authorLabel, clockTime, dayLabel, turnSummary } from "../format";
   import type { Point, TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
@@ -65,12 +64,6 @@
 </script>
 
 <div class="timeline">
-  {#if timeline}
-    <div class="head">
-      <span class="tally">{plural(timeline.revisionCount, "revision")} on {thisMachine(backend.platform)}</span>
-    </div>
-  {/if}
-
   <div class="list">
     {#if !app.doc}
       <p class="note">Open a file to see its history.</p>
@@ -131,7 +124,7 @@
                     </span>
                   {/if}
                 </span>
-                <span class="what">{turnSummary(entry)}</span>
+                {#if !entry.baseline}<span class="what">{turnSummary(entry)}</span>{/if}
               </span>
             </button>
             {#if readHere(entry)}
@@ -153,11 +146,6 @@
       {/each}
     {/if}
   </div>
-
-  <p class="foot">
-    Click a turn to see what it changed; Shift-click another to compare across both. Only your
-    markdown ever goes into git.
-  </p>
 </div>
 
 <style>
@@ -166,13 +154,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-  }
-  .head {
-    padding: 2px 20px 0;
-  }
-  .tally {
-    font-size: 11px;
-    color: var(--text-2);
   }
   .list {
     flex: 1;
@@ -320,14 +301,6 @@
   .note {
     margin: 0;
     padding: 10px 12px;
-    color: var(--text-2);
-  }
-  .foot {
-    margin: 0;
-    padding: 12px 16px 14px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    line-height: 1.45;
     color: var(--text-2);
   }
 </style>
