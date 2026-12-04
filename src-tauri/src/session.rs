@@ -51,6 +51,12 @@ impl AppState {
         let project = Arc::new(self.engine.open_project(path)?);
         let state = project.state()?;
 
+        // Let the web view load images that live in the project. Read-only,
+        // and nothing outside the project folder.
+        let _ = app
+            .asset_protocol_scope()
+            .allow_directory(project.root(), true);
+
         let git = GitRepo::discover(project.root());
         let mut git_dirs = Vec::new();
         if let Some(git) = &git {

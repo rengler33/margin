@@ -705,5 +705,6 @@ export function mockBackend(): Backend {
       window.open(url, "_blank", "noopener");
     },
     reportError: (message) => console.error(message),
+    assetUrl: () => null,
   };
 }

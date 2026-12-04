@@ -401,3 +401,121 @@
 .md-editor .md-mode-source .cm-changed::before {
   left: -12px;
 }
+
+/* ── Images and footnotes ─────────────────────────────────────────────────── */
+
+.md-editor .cm-editor .cm-md-img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+.md-editor .cm-editor .cm-md-img-missing {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fill-quiet);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 0.72em;
+}
+.md-editor .cm-editor .cm-md-fn {
+  font-family: var(--font-ui);
+  font-size: 0.62em;
+  font-weight: 600;
+  color: var(--link);
+  padding: 0 1px;
+  vertical-align: super;
+  line-height: 0;
+}
+.md-editor .cm-editor .cm-md-footnote {
+  font-size: calc(var(--reading-size) * 0.86);
+  color: var(--text-quiet);
+}
+.md-editor .cm-editor .cm-md-fn-def {
+  display: inline-block;
+  min-width: 1.6em;
+  font-family: var(--font-ui);
+  font-size: 0.78em;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* ── Find ─────────────────────────────────────────────────────────────────── */
+
+.md-editor .cm-editor .cm-panels {
+  background: var(--bg-bar);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.md-editor .cm-editor .cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 36px 8px 12px;
+}
+.md-editor .cm-editor .cm-search br {
+  display: none;
+}
+.md-editor .cm-editor .cm-search .cm-textfield {
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.md-editor .cm-editor .cm-search .cm-textfield:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.md-editor .cm-editor .cm-search .cm-button {
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  background-image: none;
+  color: var(--text);
+  font: inherit;
+  text-transform: capitalize;
+}
+.md-editor .cm-editor .cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.md-editor .cm-editor .cm-search [name="close"] {
+  top: 8px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 16px;
+  cursor: default;
+}
+.md-editor .cm-editor .cm-searchMatch {
+  background: var(--thread-q-bg);
+  border-radius: 2px;
+}
+.md-editor .cm-editor .cm-searchMatch-selected {
+  background: var(--thread-q-line);
+  color: #1d1d1f;
+}
+/* The unread banner floats at the top of the pane; move it below the find
+   bar while that is open. */
+main:has(.cm-panels-top) > .banner {
+  top: 60px;
+}

@@ -35,6 +35,8 @@ import {
   BulletWidget,
   CheckboxWidget,
   FenceWidget,
+  FootnoteWidget,
+  ImageWidget,
   NumberWidget,
   RuleWidget,
   TableWidget,
@@ -64,6 +66,13 @@ const mark = (className: string, attributes?: Record<string, string>) =>
   Decoration.mark({ class: className, attributes });
 
 const syntaxMark = mark("cm-md-syntax");
+
+/**
+ * Turns an image's source as written in the document into something the web
+ * view may load, or `null` to leave the image as text. The app only resolves
+ * files inside the project; nothing is fetched from the network.
+ */
+export const imageResolver = Facet.define<(src: string) => string | null>();
 
 /** Decides what the selection reveals. */
 class Reveal {
@@ -375,6 +384,10 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
             const close = marks[1];
             if (!open || !close || close.from <= open.to) return;
             const url = node.node.getChild("URL");
+            // `[text]` on its own is only a link if a definition for it
+            // exists somewhere, which the parser doesn't check. Far more
+            // often it is just brackets ("[TODO]", "items[0]"): leave it be.
+            if (!url && !node.node.getChild("LinkLabel")) return;
             const href = url ? safeHref(text(url.from, url.to)) : null;
             const attributes = href ? { "data-href": href } : undefined;
             style(open.to, close.from, mark("cm-md-link", attributes));
@@ -399,11 +412,37 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
             }
             return;
           }
+          case "Image": {
+            if (reveal.range(from, to)) return;
+            const url = node.node.getChild("URL");
+            const marks = node.node.getChildren("LinkMark");
+            const resolve = state.facet(imageResolver)[0];
+            const src = url && resolve ? resolve(text(url.from, url.to)) : null;
+            if (!src) return;
+            const alt = marks.length > 1 ? text(marks[0].to, marks[1].from) : "";
+            conceal(from, to, Decoration.replace({ widget: new ImageWidget(src, alt) }));
+            return false;
+          }
+          case "FootnoteReference": {
+            if (reveal.range(from, to)) style(from, to, syntaxMark);
+            else conceal(from, to, Decoration.replace({ widget: new FootnoteWidget(text(from + 2, to - 1), false) }));
+            return;
+          }
+          case "FootnoteDefinitionMark": {
+            addClass(from, "cm-md-footnote");
+            if (reveal.line(from)) style(from, to, syntaxMark);
+            else conceal(from, to, Decoration.replace({ widget: new FootnoteWidget(text(from + 2, to - 2), true) }));
+            return;
+          }
           case "LinkMark":
           case "LinkTitle":
-          case "LinkLabel":
-            style(from, to, syntaxMark);
+          case "LinkLabel": {
+            const parent = node.node.parent;
+            const bare =
+              parent?.name === "Link" && !parent.getChild("URL") && !parent.getChild("LinkLabel");
+            if (!bare) style(from, to, syntaxMark);
             return;
+          }
 
           // ── Everything else ──────────────────────────────────────────────
           case "HorizontalRule": {

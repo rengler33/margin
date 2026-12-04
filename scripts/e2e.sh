@@ -10,7 +10,11 @@ cd "$(dirname "$0")/.."
 out=$(realpath -m "${1:-$(mktemp -d)}")
 work=$(mktemp -d)
 mkdir -p "$out" "$work/atlas"
-printf '# Atlas\n\nA test project.\n' > "$work/atlas/README.md"
+printf '# Atlas\n\nA test project.\n\n![dot](pixel.png)\n' > "$work/atlas/README.md"
+# A 1×1 PNG, to check that images inside the project load.
+base64 -d > "$work/atlas/pixel.png" <<'PNG'
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
+PNG
 git -C "$work/atlas" init -q -b main
 git -C "$work/atlas" add -A
 git -C "$work/atlas" -c user.name=Test -c user.email=test@example.com commit -q -m init
