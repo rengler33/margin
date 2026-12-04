@@ -144,6 +144,9 @@
       case "mark-read":
         void markRead();
         break;
+      case "find":
+        if (!app.review && !app.historyOpen) editor?.find();
+        break;
       case "comment":
         if (app.review || app.historyOpen) break;
         if (!editor?.comment()) app.fail("Select some text to comment on.");
@@ -177,6 +180,7 @@
     p: "filter-files",
     ",": "reading-settings",
     y: "show-history",
+    f: "find",
   };
   function onKey(event: KeyboardEvent) {
     if (app.historyOpen) return;

@@ -73,6 +73,8 @@ export interface Backend {
   /** Runs before the window closes; the close waits for it. */
   onCloseRequested(handler: () => Promise<void>): Promise<Unlisten>;
   openExternal(url: string): Promise<void>;
+  /** A URL the web view can load for a file on disk, or `null`. */
+  assetUrl(absolutePath: string): string | null;
   /** Record an unexpected error where a bug report can find it. */
   reportError(message: string): void;
 }
@@ -85,7 +87,7 @@ declare global {
 }
 
 async function tauriBackend(): Promise<Backend> {
-  const [{ invoke }, { listen }, { getCurrentWindow }, { getCurrentWebview }, opener] =
+  const [{ invoke, convertFileSrc }, { listen }, { getCurrentWindow }, { getCurrentWebview }, opener] =
     await Promise.all([
       import("@tauri-apps/api/core"),
       import("@tauri-apps/api/event"),
@@ -146,6 +148,7 @@ async function tauriBackend(): Promise<Backend> {
         await Promise.race([handler().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       }),
     openExternal: (url) => opener.openUrl(url),
+    assetUrl: (path) => convertFileSrc(path),
     reportError: (message) => void invoke("report_error", { message }).catch(() => {}),
   };
 }

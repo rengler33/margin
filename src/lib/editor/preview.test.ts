@@ -129,6 +129,37 @@ describe("live preview", () => {
     expect(v.state.doc.toString()).toBe("- [x] todo\n- [x] done\n");
   });
 
+  it("renders footnote references and definitions", () => {
+    const text = "Tokens rotate[^1] daily.\n\n[^1]: Unless revoked first.\n";
+    const v = open("read", text);
+    expect(shown(v)[0]).toBe("Tokens rotate1 daily.");
+    expect(shown(v)[2]).toBe("1. Unless revoked first.");
+    expect(v.contentDOM.querySelector("sup.cm-md-fn")?.textContent).toBe("1");
+    expect(v.state.doc.toString()).toBe(text);
+    v.destroy();
+    // Brackets that aren't a link or a footnote are left alone.
+    expect(shown(open("read", "See [TODO] and items[0]."))[0]).toBe("See [TODO] and items[0].");
+    view?.destroy();
+    // A bracketed caret that isn't a footnote is left alone.
+    expect(shown(open("read", "x [^not a note] y"))[0]).toBe("x [^not a note] y");
+  });
+
+  it("shows images the host can resolve and leaves the rest as text", () => {
+    const text = "![A diagram](img/flow.png) and ![remote](https://example.com/x.png)";
+    const state = createState({
+      text,
+      mode: "read",
+      resolveImage: (src) => (src.startsWith("http") ? null : `asset://project/${src}`),
+    });
+    ensureSyntaxTree(state, state.doc.length, 5000);
+    view = new EditorView({ state, parent: document.body });
+    const images = view.contentDOM.querySelectorAll<HTMLImageElement>("img.cm-md-img");
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute("src")).toBe("asset://project/img/flow.png");
+    expect(images[0].alt).toBe("A diagram");
+    expect(view.contentDOM.textContent).toContain("https://example.com/x.png");
+  });
+
   it("does not let tasks be toggled in Read mode", () => {
     const v = open("read", "- [ ] todo\n");
     const box = v.contentDOM.querySelector<HTMLInputElement>("input[type=checkbox]")!;

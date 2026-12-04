@@ -115,6 +115,59 @@ export class FenceWidget extends WidgetType {
   }
 }
 
+/** A footnote reference or the label opening its definition. */
+export class FootnoteWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly definition: boolean,
+  ) {
+    super();
+  }
+  eq(other: FootnoteWidget) {
+    return other.label === this.label && other.definition === this.definition;
+  }
+  toDOM() {
+    const el = document.createElement(this.definition ? "span" : "sup");
+    el.className = this.definition ? "cm-md-fn-def" : "cm-md-fn";
+    el.textContent = this.definition ? `${this.label}.` : this.label;
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+export class ImageWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly alt: string,
+  ) {
+    super();
+  }
+  eq(other: ImageWidget) {
+    return other.src === this.src && other.alt === this.alt;
+  }
+  toDOM() {
+    const img = document.createElement("img");
+    img.className = "cm-md-img";
+    img.alt = this.alt;
+    img.loading = "lazy";
+    img.draggable = false;
+    // A missing or unreadable file shows as its description, not a broken icon.
+    img.addEventListener("error", () => {
+      const fallback = document.createElement("span");
+      fallback.className = "cm-md-img-missing";
+      fallback.textContent = this.alt || "Image not found";
+      img.replaceWith(fallback);
+    });
+    img.src = this.src;
+    return img;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 export type Align = "left" | "center" | "right" | null;
 
 export interface TableData {

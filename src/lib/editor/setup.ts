@@ -23,7 +23,10 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
 import type { Mode } from "../types";
-import { linkHandler, livePreview, modeFacet } from "./preview";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+
+import { Footnotes } from "../markdown/footnotes";
+import { imageResolver, linkHandler, livePreview, modeFacet } from "./preview";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
 export const external = Annotation.define<boolean>();
@@ -132,6 +135,8 @@ export interface EditorOptions {
   onEdit?: (update: ViewUpdate) => void;
   onBlur?: () => void;
   onLink?: (href: string) => void;
+  /** Resolve an image source to a loadable URL; see `imageResolver`. */
+  resolveImage?: (src: string) => string | null;
   /** Anything else the host wants in the editor. */
   extra?: Extension;
 }
@@ -143,7 +148,7 @@ export interface EditorOptions {
  */
 export function documentExtensions(mode: Mode, fill = true): Extension {
   return [
-    markdown({ base: markdownLanguage, codeLanguages: languages }),
+    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [Footnotes] }),
     syntaxHighlighting(highlight),
     EditorView.lineWrapping,
     EditorState.tabSize.of(4),
@@ -159,7 +164,8 @@ export function createState(options: EditorOptions): EditorState {
     doc: options.text,
     extensions: [
       history(),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+      search({ top: true }),
       documentExtensions(options.mode),
       EditorView.contentAttributes.of({
         spellcheck: "true",
@@ -169,6 +175,7 @@ export function createState(options: EditorOptions): EditorState {
       changedField,
       options.extra ?? [],
       linkHandler.of((href) => options.onLink?.(href)),
+      imageResolver.of((src) => options.resolveImage?.(src) ?? null),
       EditorView.updateListener.of((update) => {
         if (update.focusChanged && !update.view.hasFocus) options.onBlur?.();
         if (!update.docChanged) return;
@@ -177,4 +184,9 @@ export function createState(options: EditorOptions): EditorState {
       }),
     ],
   });
+}
+
+/** Open find-in-document. */
+export function openFind(view: EditorView) {
+  openSearchPanel(view);
 }

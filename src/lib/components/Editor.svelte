@@ -7,7 +7,7 @@
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
-  import { createState, setChanged, setMode } from "../editor/setup";
+  import { createState, openFind, setChanged, setMode } from "../editor/setup";
   import { locate, makeSelector } from "../threads/anchor";
   import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
   import { threadPrompt } from "../threads/prompt";
@@ -66,13 +66,24 @@
     else app.fail(`${target} isn't a markdown file in this project`);
   }
 
-  const stateFor = (text: string) =>
+  /** Images are loaded from the project folder only, never the network. */
+  function resolveImage(src: string, relPath: string | null): string | null {
+    if (/^data:image\//i.test(src)) return src;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || relPath === null || !app.project) return null;
+    const project = app.project;
+    const root = project.kind === "file" ? project.path.replace(/[\\/][^\\/]*$/, "") : project.path;
+    return backend.assetUrl(`${root}/${resolveRelative(relPath, src)}`);
+  }
+
+  /** `relPath` is the file the text belongs to, for resolving what it links to. */
+  const stateFor = (text: string, relPath: string | null = null) =>
     createState({
       text,
       mode: app.mode,
       onEdit: () => session?.noteEdit(),
       onBlur: () => void session?.flush(),
       onLink: followLink,
+      resolveImage: (src) => resolveImage(src, relPath),
       extra: [threadMarks, threadClick.of((id) => app.focusThread(id))],
     });
 
@@ -111,7 +122,7 @@
     }
     if (mine !== generation) return;
 
-    view.setState(stateFor(DocSession.textOf(doc)));
+    view.setState(stateFor(DocSession.textOf(doc), doc.relPath));
     session = new DocSession(view, id, doc, sessionHost);
     app.doc = docInfo(doc);
     app.loadError = null;
@@ -468,6 +479,10 @@
 
   export function focus() {
     view?.focus();
+  }
+
+  export function find() {
+    if (view) openFind(view);
   }
 
   onMount(() => {

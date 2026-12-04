@@ -29,6 +29,10 @@ try {
     what: "the document to load",
   });
   check("project opens on the README", true);
+  await page.waitFor(`document.querySelector("img.cm-md-img")?.naturalWidth === 1`, {
+    what: "the image to load",
+  });
+  check("an image inside the project is shown", true);
 
   // ── Type, autosave ──────────────────────────────────────────────────────
   check("switches to Live mode", await click(".toolbar .segmented button", "Live"));
@@ -52,7 +56,7 @@ try {
   check("the edit is autosaved to disk", after.includes("Typed in Margin."), JSON.stringify(after));
   check(
     "the rest of the file is untouched",
-    after.replace("Typed in Margin.", "") === "# Example\n\nA test project.\n",
+    after.replace("Typed in Margin.", "") === "# Example\n\nA test project.\n\n![dot](pixel.png)\n",
     JSON.stringify(after),
   );
   check("your own edit raises no unread banner", (await text(".banner")) === null);
