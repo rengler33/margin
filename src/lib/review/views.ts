@@ -7,7 +7,7 @@ import { EditorState, StateEffect, StateField, type Extension, type Range } from
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 
-import { changedField, documentExtensions, setChanged, type ChangedRange } from "../editor/setup";
+import { documentExtensions } from "../editor/setup";
 import { linkHandler, restyleTables, tableRowStyle } from "../editor/preview";
 import type { RowStyle } from "../editor/widgets";
 import { authorLabel, clockTime } from "../format";
@@ -330,16 +330,14 @@ export function chunkStarts(view: EditorView): number[] {
 
 // ── A past version, on its own ───────────────────────────────────────────────
 
-/** A read-only rendering of one version, with the lines a turn changed marked. */
-export function versionState(text: string, changed: ChangedRange[], author: string): EditorState {
-  const state = EditorState.create({
+/** A read-only rendering of one version: typeset, or as its source. */
+export function versionState(text: string, mode: "read" | "source"): EditorState {
+  return EditorState.create({
     doc: text,
     extensions: [
-      documentExtensions("read"),
+      documentExtensions(mode),
       readOnly,
-      changedField,
       EditorView.contentAttributes.of({ "aria-label": "This version" }),
     ],
   });
-  return state.update({ effects: setChanged.of({ ranges: changed, author }) }).state;
 }

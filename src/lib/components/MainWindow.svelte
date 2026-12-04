@@ -2,9 +2,8 @@
   import { onMount } from "svelte";
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
-  import type { FileChange, ProjectState, TurnInfo } from "../types";
+  import type { FileChange, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
-  import HistoryView from "./HistoryView.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
@@ -12,12 +11,16 @@
   import Sidebar from "./Sidebar.svelte";
   import Toolbar from "./Toolbar.svelte";
   import UnreadBanner from "./UnreadBanner.svelte";
+  import VersionPane from "./VersionPane.svelte";
 
   let editor = $state<Editor>();
   let sidebar = $state<Sidebar>();
   let toolbar = $state<Toolbar>();
   let projectMenu = $state(false);
-  // History is how a comparison is chosen, so it is always there in review.
+  /** Something other than the live document is in the document area: a
+   * comparison, or the file as it was at a checkpoint. */
+  const covered = $derived(app.review !== null || app.asOf !== null);
+  // The Changes tab is how a comparison is chosen, so it is always there in review.
   const showTimeline = $derived(app.inspector || app.review !== null);
   /** Ticks so "4 min ago" stays true while the window sits open. */
   let now = $state(Date.now());
@@ -59,12 +62,15 @@
     }
   }
 
-  /** Bring back the version a turn ended at, from the history view. */
-  async function restoreTurn(turn: TurnInfo) {
+  /** Bring back the version being looked at from the History tab. */
+  async function restoreCheckpoint(rev: number) {
+    const fileId = app.selectedId;
+    if (fileId === null) return;
     try {
       await editor?.flush();
-      await backend.restoreVersion(turn.fileId, { type: "revision", id: turn.lastRev });
-      if (turn.fileId === app.selectedId) await editor?.reloadInfo();
+      await backend.restoreVersion(fileId, { type: "revision", id: rev });
+      app.asOf = null;
+      await editor?.reloadInfo();
     } catch (e) {
       app.fail(e);
     }
@@ -145,20 +151,23 @@
         void markRead();
         break;
       case "find":
-        if (!app.review && !app.historyOpen) editor?.find();
+        if (!covered) editor?.find();
         break;
       case "comment":
-        if (app.review || app.historyOpen) break;
+        if (covered) break;
         if (!editor?.comment()) app.fail("Select some text to comment on.");
         break;
       case "show-history":
-        app.historyOpen = !app.historyOpen;
+        // The file's checkpoints, in the panel.
+        if (app.review) break;
+        if (!app.inspector) app.toggleInspector();
+        app.showTab("history");
         break;
       case "go-back":
-        if (!app.historyOpen) app.go("back");
+        app.go("back");
         break;
       case "go-forward":
-        if (!app.historyOpen) app.go("forward");
+        app.go("forward");
         break;
       case "review-changes":
         if (app.review) app.endReview();
@@ -189,10 +198,15 @@
     f: "find",
   };
   function onKey(event: KeyboardEvent) {
-    if (app.historyOpen) return;
-    if (event.key === "Escape" && app.review && !event.defaultPrevented) {
-      app.endReview();
-      return;
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      if (app.review) {
+        app.endReview();
+        return;
+      }
+      if (app.asOf !== null) {
+        app.asOf = null;
+        return;
+      }
     }
     if (!backend.mock) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -283,16 +297,18 @@
     {/if}
     <div class="body">
       <main>
-        {#if !app.review}
+        {#if !covered}
           <UnreadBanner onReview={review} onMarkRead={markRead} />
         {/if}
         <!-- The editor stays mounted under a review so its session keeps
              following the file. -->
-        <div class="editor" class:covered={app.review !== null} inert={app.review !== null}>
+        <div class="editor" class:covered inert={covered}>
           <Editor bind:this={editor} />
         </div>
         {#if app.review}
           <ReviewPane prepare={() => editor?.flush() ?? Promise.resolve()} onChanged={() => void editor?.reloadInfo()} />
+        {:else if app.asOf !== null}
+          <VersionPane {now} onRestore={restoreCheckpoint} />
         {/if}
         {#if app.loadError}
           <div class="placeholder" role="alert">
@@ -318,10 +334,6 @@
       </div>
     </div>
   </div>
-
-  {#if app.historyOpen}
-    <HistoryView {now} onRestore={restoreTurn} />
-  {/if}
 
   {#if projectMenu}
     <ProjectMenu onClose={() => (projectMenu = false)} onOpen={replaceProject} />
