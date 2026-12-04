@@ -78,20 +78,6 @@
     if (app.doc?.unread) app.startReview();
   }
 
-  /** Put the version on the right of the comparison back on disk. */
-  async function restore() {
-    const target = app.review?.to;
-    const fileId = app.selectedId;
-    if (!target || fileId === null) return;
-    try {
-      await editor?.flush();
-      await backend.restoreVersion(fileId, target);
-      app.endReview();
-    } catch (e) {
-      app.fail(e);
-    }
-  }
-
   /** Bring back the version being looked at from the History tab. */
   async function restoreCheckpoint(rev: number) {
     const fileId = app.selectedId;
@@ -327,7 +313,7 @@
 
   <div class="main">
     {#if app.review}
-      <ReviewToolbar {now} onMarkRead={markRead} onRestore={restore} />
+      <ReviewToolbar {now} onMarkRead={markRead} />
     {:else}
       <Toolbar onReview={review} onRestore={restoreCheckpoint} />
     {/if}

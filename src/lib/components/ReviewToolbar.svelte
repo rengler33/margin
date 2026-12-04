@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { dismissable } from "../actions";
   import { fileName, pointKey, pointLabel, pointOptions } from "../format";
   import type { DiffStyle, Point } from "../types";
   import Icon from "./Icon.svelte";
@@ -10,16 +9,13 @@
   let {
     now,
     onMarkRead,
-    onRestore,
-  }: { now: number; onMarkRead: () => void; onRestore: () => void } = $props();
+  }: { now: number; onMarkRead: () => void } = $props();
 
   const STYLES: Array<{ id: DiffStyle; label: string }> = [
     { id: "redline", label: "Redline" },
     { id: "split", label: "Side by side" },
     { id: "source", label: "Raw" },
   ];
-
-  let confirming = $state(false);
 
   const review = $derived(app.review!);
   const options = $derived(pointOptions(app.timeline, now));
@@ -30,8 +26,6 @@
   };
 
   const sinceLastRead = $derived(review.from.type === "lastRead" && review.to.type === "now");
-  // An older version on the right-hand side can be brought back.
-  const restorable = $derived(review.to.type !== "now");
 
   const pick = (end: "from" | "to") => (point: Point) => app.startReview({ ...review, [end]: point });
 </script>
@@ -72,33 +66,6 @@
   </div>
 
   <div class="actions">
-    {#if restorable}
-      <div class="anchor">
-        <button class="plain" aria-expanded={confirming} onclick={() => (confirming = !confirming)}>
-          Restore this version
-        </button>
-        {#if confirming}
-          <div class="confirm" role="dialog" aria-label="Restore this version" use:dismissable={() => (confirming = false)}>
-            <p>
-              Replace the file on disk with <strong>{label(review.to)}</strong>? What’s there now stays
-              in history.
-            </p>
-            <div class="confirm-actions">
-              <button class="plain" onclick={() => (confirming = false)}>Cancel</button>
-              <button
-                class="primary"
-                onclick={() => {
-                  confirming = false;
-                  onRestore();
-                }}
-              >
-                Restore
-              </button>
-            </div>
-          </div>
-        {/if}
-      </div>
-    {/if}
     {#if sinceLastRead && app.doc?.unread}
       <button class="plain" onclick={() => app.done()}>Done</button>
       <button class="primary" onclick={onMarkRead}>Mark as read</button>
@@ -133,8 +100,7 @@
   }
   /* Its controls are glass, as the main bar's are. */
   .compare :global(.trigger),
-  .actions > .plain,
-  .actions > .anchor > .plain {
+  .actions > .plain {
     height: var(--control-height);
     padding: 0 14px;
     border: 0;
@@ -145,8 +111,7 @@
     font-size: 13px;
   }
   .compare :global(.trigger:hover),
-  .actions > .plain:hover,
-  .actions > .anchor > .plain:hover {
+  .actions > .plain:hover {
     background: color-mix(in srgb, var(--glass), var(--text) 5%);
   }
   .actions > .primary {
@@ -207,7 +172,6 @@
     }
     .compare :global(.trigger),
     .actions > .plain,
-    .actions > .anchor > .plain,
     .actions > .primary {
       padding: 0 12px;
       font-size: 12px;
@@ -274,9 +238,6 @@
     padding-right: 14px;
     min-width: max-content;
   }
-  .anchor {
-    position: relative;
-  }
   .plain,
   .primary {
     height: 28px;
@@ -300,36 +261,5 @@
   }
   .primary:hover {
     background: var(--accent-hover);
-  }
-  .confirm {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    z-index: 30;
-    width: 300px;
-    padding: 14px;
-    background: var(--bg-raised);
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    box-shadow: var(--shadow-popover);
-    animation: pop 160ms var(--ease-out);
-  }
-  @keyframes pop {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-  }
-  .confirm p {
-    margin: 0 0 12px;
-    line-height: 1.45;
-  }
-  .confirm strong {
-    font-weight: 600;
-  }
-  .confirm-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
   }
 </style>
