@@ -99,8 +99,7 @@ impl Engine {
                     let id = uuid::Uuid::new_v4().to_string();
                     let now = now_ms();
                     let row = ProjectRow {
-                        identity: git_identity(&path, kind)
-                            .unwrap_or_else(|| format!("uuid:{id}")),
+                        identity: git_identity(&path, kind).unwrap_or_else(|| format!("uuid:{id}")),
                         id,
                         path: path_str,
                         name,

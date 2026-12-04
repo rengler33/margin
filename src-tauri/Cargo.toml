@@ -11,7 +11,7 @@ name = "margin_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 margin-core = { path = "../crates/margin-core" }

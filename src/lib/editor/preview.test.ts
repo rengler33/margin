@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { EditorView } from "@codemirror/view";
+import { EditorSelection } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
+
+import type { Mode } from "../types";
+import { createState, setMode } from "./setup";
+
+const DOC = [
+  "# Title",
+  "",
+  "> Draft · Q1",
+  "",
+  "Some **bold**, *em*, `code` and a [link](https://example.com).",
+  "",
+  "- one",
+  "- [x] done",
+  "  continued",
+  "1. first",
+  "",
+  "```js",
+  "let a = 1;",
+  "```",
+  "",
+  "| a | b |",
+  "|---|--:|",
+  "| 1 | **2** |",
+  "",
+  "---",
+  "",
+].join("\n");
+
+let view: EditorView | undefined;
+
+function open(mode: Mode, text = DOC): EditorView {
+  const state = createState({ text, mode });
+  // Parse everything up front; in the app the viewport drives this.
+  ensureSyntaxTree(state, state.doc.length, 5000);
+  view = new EditorView({ state, parent: document.body });
+  return view;
+}
+
+/** What a reader sees: the rendered text of every line. */
+const shown = (v: EditorView) =>
+  [...v.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "");
+
+/** Put the cursor at `needle`, as a click there would. */
+async function focusAt(v: EditorView, needle: string) {
+  // jsdom never reports the document as focused; CodeMirror asks.
+  document.hasFocus = () => true;
+  v.contentDOM.focus();
+  v.dispatch({ selection: EditorSelection.cursor(v.state.doc.toString().indexOf(needle)) });
+  // CodeMirror notices focus changes on a short timer.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+}
+
+afterEach(() => {
+  view?.destroy();
+  view = undefined;
+  document.body.innerHTML = "";
+});
+
+describe("live preview", () => {
+  it("never changes the document, in any mode or on switching between them", () => {
+    for (const mode of ["read", "live", "source"] as const) {
+      const v = open(mode);
+      expect(v.state.doc.toString()).toBe(DOC);
+      for (const next of ["source", "read", "live"] as const) {
+        setMode(v, next);
+        expect(v.state.doc.toString()).toBe(DOC);
+      }
+      v.destroy();
+    }
+  });
+
+  it("shows raw markdown in Source mode", () => {
+    expect(shown(open("source")).join("\n")).toBe(DOC);
+  });
+
+  it("hides syntax in Read mode", () => {
+    const v = open("read");
+    const lines = shown(v);
+    expect(lines[0]).toBe("Title");
+    expect(lines[2]).toBe("Draft · Q1");
+    expect(lines[4]).toBe("Some bold, em, code and a link.");
+    expect(lines[6]).toBe("•one");
+    expect(lines[8]).toBe("continued");
+    expect(lines[9]).toBe("1.first");
+    expect(v.contentDOM.querySelector("input[type=checkbox]")).not.toBeNull();
+    expect(v.contentDOM.querySelector(".cm-md-table table")).not.toBeNull();
+    expect(v.contentDOM.querySelector(".cm-md-hr")).not.toBeNull();
+    expect(v.contentDOM.querySelector('[data-href="https://example.com"]')).not.toBeNull();
+    expect(v.contentDOM.textContent).not.toContain("```");
+    expect(v.state.readOnly).toBe(true);
+  });
+
+  it("reveals source only where the cursor is, in Live mode", async () => {
+    const v = open("live");
+    // Unfocused, Live reads like Read.
+    expect(shown(v)[0]).toBe("Title");
+
+    await focusAt(v, "Title");
+    expect(shown(v)[0]).toBe("# Title");
+    expect(shown(v)[4]).toBe("Some bold, em, code and a link.");
+
+    await focusAt(v, "bold");
+    const line = shown(v)[4];
+    expect(shown(v)[0]).toBe("Title");
+    expect(line).toContain("**bold**");
+    expect(line).toContain("em,");
+    expect(line).not.toContain("*em*");
+    expect(line).not.toContain("https://");
+  });
+
+  it("shows a table's source while the cursor is inside it", async () => {
+    const v = open("live");
+    expect(v.contentDOM.querySelector(".cm-md-table")).not.toBeNull();
+    await focusAt(v, "| 1 |");
+    expect(v.contentDOM.querySelector(".cm-md-table")).toBeNull();
+    expect(shown(v)).toContain("| 1 | **2** |");
+  });
+
+  it("toggles a task by editing one character", () => {
+    const v = open("live", "- [ ] todo\n- [x] done\n");
+    const boxes = v.contentDOM.querySelectorAll<HTMLInputElement>("input[type=checkbox]");
+    expect([...boxes].map((b) => b.checked)).toEqual([false, true]);
+    boxes[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(v.state.doc.toString()).toBe("- [x] todo\n- [x] done\n");
+  });
+
+  it("does not let tasks be toggled in Read mode", () => {
+    const v = open("read", "- [ ] todo\n");
+    const box = v.contentDOM.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    expect(box.disabled).toBe(true);
+    box.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(v.state.doc.toString()).toBe("- [ ] todo\n");
+  });
+});

@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use margin_core::ProjectState;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::menu;
 use crate::session::AppState;
@@ -117,13 +119,15 @@ pub fn open_project(app: &AppHandle, path: &Path) -> Result<ProjectState, margin
             // Already showing a project: swap it in place.
             app.emit_to(MAIN, PROJECT_OPENED, &state)?;
         }
-        show_main(app)?;
+        // Shown in the title bar off macOS, and in the window switcher on it.
+        show_main(app)?.set_title(&format!("{} — Margin", state.name))?;
         if let Some(welcome) = app.get_webview_window(WELCOME) {
             welcome.close()?;
         }
         Ok(())
     })();
-    shown.map_err(|e| margin_core::Error::Other(format!("couldn't open the project window: {e}")))?;
+    shown
+        .map_err(|e| margin_core::Error::Other(format!("couldn't open the project window: {e}")))?;
     Ok(state)
 }
 

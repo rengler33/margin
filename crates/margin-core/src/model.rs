@@ -187,7 +187,10 @@ pub struct FileDoc {
 pub enum SaveOutcome {
     /// Written (or already identical on disk).
     #[serde(rename_all = "camelCase")]
-    Saved { hash: String, revision: RevisionInfo },
+    Saved {
+        hash: String,
+        revision: RevisionInfo,
+    },
     /// The file changed on disk since `base_hash`. Nothing was written; the
     /// caller should merge `disk` into its buffer and save again.
     #[serde(rename_all = "camelCase")]

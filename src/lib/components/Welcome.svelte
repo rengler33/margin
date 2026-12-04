@@ -171,10 +171,12 @@
   .welcome {
     height: 100%;
     display: flex;
-    background: var(--bg);
   }
 
+  /* Only this half is opaque: on macOS the recents pane lets the window's
+     vibrancy through, like the sidebar in the main window. */
   .intro {
+    background: var(--bg);
     width: 50%;
     min-width: 400px;
     flex-shrink: 0;

@@ -280,8 +280,7 @@ impl Project {
             let file_id = store.insert_file(&self.id, rel)?;
             let revision = if baseline {
                 // Content that predates Margin has no author we can name.
-                let revision =
-                    self.record(&pass, file_id, &content, Attribution::baseline())?;
+                let revision = self.record(&pass, file_id, &content, Attribution::baseline())?;
                 store.set_read_mark(file_id, revision.id, pass.now)?;
                 revision
             } else {
@@ -335,7 +334,9 @@ impl Project {
         }
         let mut best: Option<(usize, f32)> = None;
         for (i, row) in missing.iter().enumerate() {
-            let Some(blob) = &row.current_blob else { continue };
+            let Some(blob) = &row.current_blob else {
+                continue;
+            };
             let old = pass.store.blob_text(blob)?;
             let score = diff::similarity(&old, content);
             if score >= RENAME_SIMILARITY && best.is_none_or(|(_, b)| score > b) {
@@ -449,15 +450,15 @@ impl Project {
         let files = listings
             .into_iter()
             .map(|l| {
-                let git_status = git.as_ref().and_then(|_| {
-                    match committed.get(&l.file.rel_path) {
+                let git_status = git
+                    .as_ref()
+                    .and_then(|_| match committed.get(&l.file.rel_path) {
                         None => Some(GitStatus::Untracked),
                         Some(oid) if Some(oid.to_hex().to_string()) != l.file.git_oid => {
                             Some(GitStatus::Modified)
                         }
                         Some(_) => None,
-                    }
-                });
+                    });
                 if git_status.is_some() {
                     uncommitted += 1;
                 }
@@ -528,7 +529,12 @@ impl Project {
         })
     }
 
-    fn unread_info(&self, store: &Store, row: &FileRow, current: &str) -> Result<Option<UnreadInfo>> {
+    fn unread_info(
+        &self,
+        store: &Store,
+        row: &FileRow,
+        current: &str,
+    ) -> Result<Option<UnreadInfo>> {
         let mark = store.read_mark(row.id)?;
         let (since_rev, since_at, old) = match mark {
             Some((rev_id, _)) => {
@@ -536,7 +542,11 @@ impl Project {
                 if Some(&rev.blob_hash) == row.current_blob.as_ref() {
                     return Ok(None);
                 }
-                (Some(rev_id), Some(rev.created_at), store.blob_text(&rev.blob_hash)?)
+                (
+                    Some(rev_id),
+                    Some(rev.created_at),
+                    store.blob_text(&rev.blob_hash)?,
+                )
             }
             // Never read: the whole file is new to the reader.
             None => (None, None, String::new()),

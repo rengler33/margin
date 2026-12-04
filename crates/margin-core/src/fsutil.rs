@@ -176,9 +176,15 @@ mod tests {
 
         write_atomic(&link, b"new", scratch.path()).unwrap();
 
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read(&real).unwrap(), b"new");
-        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(
+            fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
     }
 
     #[cfg(unix)]
@@ -193,7 +199,11 @@ mod tests {
 
         write_atomic(&a, b"new", scratch.path()).unwrap();
 
-        assert_eq!(fs::read(&b).unwrap(), b"new", "the other link sees the write");
+        assert_eq!(
+            fs::read(&b).unwrap(),
+            b"new",
+            "the other link sees the write"
+        );
     }
 
     #[test]

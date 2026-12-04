@@ -28,7 +28,11 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        for content in [&b""[..], b"# Title\n", "héllo \u{feff} wörld\r\n".as_bytes()] {
+        for content in [
+            &b""[..],
+            b"# Title\n",
+            "héllo \u{feff} wörld\r\n".as_bytes(),
+        ] {
             let h = hash(content);
             let c = compress(content);
             assert_eq!(decompress(&h, &c, content.len()).unwrap(), content);
