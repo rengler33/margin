@@ -16,14 +16,23 @@ The v0 milestones in the spec are built:
 
 - Open a folder or a single file; read and edit in Read / Edit / Raw.
 - See what changed on disk since you last read each file, attributed to You, Git or External.
-- Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history; restore an older version.
+- Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history.
+- Read the file as it stood at any earlier point, and restore that version.
 - Comment threads anchored to text, which follow the text as it is edited, with Copy as prompt.
 
-It has only been run on Linux. The macOS window chrome (overlay title bar, vibrancy) is written but has never been compiled, and Windows is untried; CI builds all three on every push.
+It is developed on Linux, and builds and installs on macOS. Windows builds but is untried. CI builds and tests all three on every push.
 
 ## Install on a Mac
 
-Margin has never been run on a Mac, and there is no release to download yet. Until there is, build it from source.
+### From a release
+
+If there is a release on the [Releases](https://github.com/rengler33/margin/releases) page, download its `.dmg`, open it, and drag Margin to Applications. It is a universal build, for Apple silicon and Intel.
+
+The app is not signed with an Apple Developer ID or notarised, so macOS refuses to open a downloaded copy the first time. Either open **System Settings ▸ Privacy & Security** and choose **Open Anyway** next to the message about Margin, or clear the download flag:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Margin.app
+```
 
 ### Build it yourself
 
@@ -38,16 +47,6 @@ open target/release/bundle/dmg        # the disk image; drag Margin to Applicati
 ```
 
 An app you build yourself opens without a warning.
-
-### From a release
-
-Pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`) makes CI build a universal `.dmg`, for Apple silicon and Intel, and attach it to a draft on the [Releases](https://github.com/rengler33/margin/releases) page. Once a release is published there: download the `.dmg`, open it, and drag Margin to Applications.
-
-The app is not signed with an Apple Developer ID or notarised, so macOS will refuse to open a downloaded copy the first time. Either open **System Settings ▸ Privacy & Security** and choose **Open Anyway** next to the message about Margin, or clear the download flag:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Margin.app
-```
 
 ## Develop
 
@@ -80,6 +79,16 @@ pnpm e2e                 # the built app, end to end (Linux; see below)
 
 `pnpm e2e` runs the real app in a headless GNOME session and drives it through WebKitGTK's remote inspector: typing and autosave, an edit from outside, the diff views, revert, threads and history. Build first, with `pnpm tauri build --debug --no-bundle`.
 
+### Releasing
+
+Pushing a version tag builds the universal Mac `.dmg` on CI and attaches it to a draft release, which is published by hand from the Releases page:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The version in the file name comes from `src-tauri/tauri.conf.json`; change it there first. The workflow (`.github/workflows/release.yml`) can also be run from the Actions tab without a tag, which leaves the disk image as a build artifact.
+
 ### Layout
 
 | Path | What |
@@ -87,7 +96,8 @@ pnpm e2e                 # the built app, end to end (Linux; see below)
 | `crates/margin-core` | The engine. No UI dependencies: SQLite store, scanning, git, attribution, diffs, watcher. |
 | `src-tauri` | The desktop shell: windows, menus, and commands that call into the engine. |
 | `src` | The interface: Svelte 5 and CodeMirror 6. `src/lib/editor` is the editor proper, `review` the diff views, `threads` comment anchoring. |
-| `design` | Mockups and the app icon source. |
+| `design` | Mockups, the appearance proposals and the app icon source. |
+| `docs` | The spec, the decisions log, and the screenshots above. |
 | `scripts/headless-shot.sh` | Linux: run the real app in a headless GNOME session and screenshot it. |
 | `scripts/e2e.sh`, `scripts/e2e/` | The end-to-end test and its inspector driver. |
 
