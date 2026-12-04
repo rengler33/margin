@@ -41,6 +41,7 @@ import {
   RuleWidget,
   TableWidget,
   type Align,
+  type RowStyle,
   type TableData,
 } from "./widgets";
 
@@ -562,6 +563,16 @@ const inlinePlugin = ViewPlugin.fromClass(
 // Block widgets change the document's vertical layout, so CodeMirror requires
 // them to come from state rather than from a view plugin.
 
+/** Lets a diff view mark the rows of a rendered table, which line and mark
+ * decorations can't reach. Called with each row's extent in the document,
+ * and whether it is the table's first row. */
+export const tableRowStyle =
+  Facet.define<(from: number, to: number, first: boolean, state: EditorState) => RowStyle | null>();
+
+/** Ask for the tables to be drawn again, when what `tableRowStyle` would say
+ * has changed without anything this module can see having changed. */
+export const restyleTables = StateEffect.define<null>();
+
 function readTable(state: EditorState, table: SyntaxNode): TableData | null {
   const doc = state.doc;
   const cells = (row: SyntaxNode) =>
@@ -586,11 +597,24 @@ function readTable(state: EditorState, table: SyntaxNode): TableData | null {
     break;
   }
 
+  const rows = table.getChildren("TableRow");
+  const stylers = state.facet(tableRowStyle);
+  const styles = stylers.length
+    ? [header, ...rows].map((row) => {
+        for (const style of stylers) {
+          const found = style(row.from, row.to, row === header, state);
+          if (found) return found;
+        }
+        return null;
+      })
+    : [];
+
   return {
     source: doc.sliceString(table.from, table.to),
     align,
     header: cells(header),
-    rows: table.getChildren("TableRow").map(cells),
+    rows: rows.map(cells),
+    styles: styles.some(Boolean) ? styles : undefined,
   };
 }
 
@@ -634,6 +658,8 @@ const tableField = StateField.define<DecorationSet>({
       tr.selection ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.startState.facet(modeFacet) !== tr.state.facet(modeFacet) ||
+      tr.startState.facet(tableRowStyle) !== tr.state.facet(tableRowStyle) ||
+      tr.effects.some((e) => e.is(restyleTables)) ||
       tr.startState.field(focusField) !== tr.state.field(focusField)
     ) {
       return buildTables(tr.state);

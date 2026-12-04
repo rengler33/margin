@@ -170,41 +170,112 @@ export class ImageWidget extends WidgetType {
 
 export type Align = "left" | "center" | "right" | null;
 
+/** How a diff view marks one table row: classes for the row, and for the
+ * span wrapped round each cell's content. */
+export interface RowStyle {
+  row: string;
+  cell: string;
+  /** Classes the whole table takes when every row asks for the same ones. */
+  table: string;
+  /** Something to show on a row of its own above this one. `key` says when
+   * two of them are the same thing. */
+  above?: { key: string; dom: () => HTMLElement };
+}
+
 export interface TableData {
   /** The table's source text; two tables with equal source render alike. */
   source: string;
   align: Align[];
   header: string[];
   rows: string[][];
+  /** One per rendered row, header first; absent when nothing is marked. */
+  styles?: Array<RowStyle | null>;
 }
+
+/** What a row's style changes about the table's structure, as opposed to
+ * which classes its rows carry. */
+const shapeKey = (data: TableData) =>
+  data.styles?.map((s) => (s ? `${s.cell}/${s.above?.key ?? ""}` : "")).join("|") ?? "";
+const classKey = (data: TableData) =>
+  data.styles?.map((s) => (s ? `${s.row}/${s.table}` : "")).join("|") ?? "";
+
+const tableClass = (styles: Array<RowStyle | null>) => {
+  const shared = styles[0]?.table;
+  const marked = styles.some(Boolean) ? "cm-md-table cm-md-table-marked" : "cm-md-table";
+  return shared && styles.every((s) => s?.table === shared) ? `${marked} ${shared}` : marked;
+};
+
+/** The table each rendered element was built from. */
+const rendered = new WeakMap<HTMLElement, TableData>();
 
 export class TableWidget extends WidgetType {
   constructor(readonly data: TableData) {
     super();
   }
   eq(other: TableWidget) {
-    return other.data.source === this.data.source;
+    return (
+      other.data.source === this.data.source &&
+      shapeKey(other.data) === shapeKey(this.data) &&
+      classKey(other.data) === classKey(this.data)
+    );
+  }
+  /** When only the rows' classes differ, restyle the table where it stands:
+   * a control inside it may be in the middle of being clicked. */
+  updateDOM(dom: HTMLElement) {
+    const before = rendered.get(dom);
+    if (!before || before.source !== this.data.source || shapeKey(before) !== shapeKey(this.data)) {
+      return false;
+    }
+    const styles = this.data.styles ?? [];
+    dom.className = tableClass(styles);
+    dom.querySelectorAll<HTMLElement>("tr[data-row]").forEach((tr) => {
+      tr.className = styles[Number(tr.dataset.row)]?.row ?? "";
+    });
+    rendered.set(dom, this.data);
+    return true;
   }
   toDOM() {
+    const styles = this.data.styles ?? [];
     const wrap = document.createElement("div");
-    wrap.className = "cm-md-table";
+    wrap.className = tableClass(styles);
+    rendered.set(wrap, this.data);
     const table = document.createElement("table");
-    const cell = (tag: "th" | "td", text: string, column: number) => {
+    const cell = (tag: "th" | "td", text: string, column: number, style: RowStyle | null) => {
       const el = document.createElement(tag);
       const align = this.data.align[column];
       if (align) el.style.textAlign = align;
-      el.appendChild(renderInline(text));
+      const content = renderInline(text);
+      if (style?.cell && text) {
+        const span = document.createElement("span");
+        span.className = style.cell;
+        span.appendChild(content);
+        el.appendChild(span);
+      } else {
+        el.appendChild(content);
+      }
       return el;
     };
-
-    const head = table.createTHead().insertRow();
-    this.data.header.forEach((text, i) => head.appendChild(cell("th", text, i)));
-    const body = table.createTBody();
-    for (const row of this.data.rows) {
-      const tr = body.insertRow();
+    const fill = (tr: HTMLTableRowElement, tag: "th" | "td", cells: string[], index: number) => {
+      const style = styles[index] ?? null;
+      tr.dataset.row = String(index);
+      if (style?.row) tr.className = style.row;
+      if (style?.above) {
+        const aside = document.createElement("tr");
+        aside.className = "cm-md-table-aside";
+        const td = aside.insertCell();
+        td.colSpan = Math.max(1, this.data.header.length);
+        td.appendChild(style.above.dom());
+        tr.before(aside);
+      }
       // Short rows are padded so every row has a cell per column.
-      for (let i = 0; i < this.data.header.length; i++) tr.appendChild(cell("td", row[i] ?? "", i));
-    }
+      for (let i = 0; i < this.data.header.length; i++) {
+        tr.appendChild(cell(tag, cells[i] ?? "", i, style));
+      }
+    };
+
+    fill(table.createTHead().insertRow(), "th", this.data.header, 0);
+    const body = table.createTBody();
+    this.data.rows.forEach((row, i) => fill(body.insertRow(), "td", row, i + 1));
     wrap.appendChild(table);
     return wrap;
   }
