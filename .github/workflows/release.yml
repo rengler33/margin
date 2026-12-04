@@ -1,0 +1,53 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds the Mac app and attaches a .dmg to a
+# draft release of that name; publishing the draft is done by hand. It can
+# also be run from the Actions tab to try the build without tagging.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+      # One app for both Apple silicon and Intel.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      # Not signed with an Apple Developer ID or notarised: the app is signed
+      # ad hoc (see signingIdentity in tauri.conf.json), so macOS asks before
+      # the first launch. The README says how to get past that.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Margin ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: true
+          args: --target universal-apple-darwin --bundles app,dmg
+
+      # A run from the Actions tab has no tag to release under; keep the
+      # disk image as a build artifact instead.
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: Margin-macos-universal
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
