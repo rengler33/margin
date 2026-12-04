@@ -7,7 +7,11 @@
   let { now }: { now: number } = $props();
 
   const timeline = $derived(app.timeline);
-  const entries = $derived(timeline?.entries ?? []);
+  // The file as Margin first saw it is where its history starts, not a
+  // change in it: it has no row. The oldest change is compared against it.
+  const entries = $derived(
+    (timeline?.entries ?? []).filter((e) => e.type === "commit" || !e.baseline),
+  );
   const turns = $derived(entries.filter((e): e is { type: "turn" } & TurnInfo => e.type === "turn"));
   const key = (entry: TimelineEntry) => entry.type + entry.id;
 
@@ -61,7 +65,7 @@
     const first = turns.find((t) => t.id === anchor);
     const entry = pointed === null ? null : entries.find((e) => key(e) === pointed);
     if (!first || !entry || entry.type !== "turn" || !timeline) return null;
-    const bounds = between(first, entry, timeline.currentRev);
+    const bounds = between(first, entry);
     return bounds && { bounds };
   });
 
@@ -76,9 +80,8 @@
   function marksFor(selection: Selection | null): Marks | null {
     if (!selection) return null;
     if ("commit" in selection) {
-      const newest = turns.find((t) => !t.baseline);
       return {
-        newAbove: newest ? `turn${newest.id}` : null,
+        newAbove: turns.length ? `turn${turns[0].id}` : null,
         oldAt: `commit${selection.commit}`,
         oldSide: "above",
       };
@@ -141,7 +144,6 @@
   const included = (turn: TurnInfo) =>
     !!current &&
     "bounds" in current &&
-    !turn.baseline &&
     turn.lastRev > current.bounds.after &&
     turn.lastRev <= current.bounds.upto;
 
@@ -170,10 +172,9 @@
   function pick(turn: TurnInfo) {
     if (!timeline) return;
     const first = turns.find((t) => t.id === anchor && t.id !== turn.id);
-    const bounds = between(first ?? turn, turn, timeline.currentRev);
+    const bounds = between(first ?? turn, turn);
     if (!bounds) return;
-    // "First seen" on its own already means everything since.
-    anchor = first || turn.baseline ? null : turn.id;
+    anchor = first ? null : turn.id;
     open({
       from: { type: "revision", id: bounds.after },
       to: bounds.upto === timeline.currentRev ? { type: "now" } : { type: "revision", id: bounds.upto },
@@ -196,8 +197,7 @@
     const end = clockTime(turn.endedAt);
     return start === end ? end : `${start} – ${end}`;
   };
-  const who = (turn: TurnInfo) =>
-    turn.baseline ? "First seen" : authorLabel(turn.authorKind, turn.authorName);
+  const who = (turn: TurnInfo) => authorLabel(turn.authorKind, turn.authorName);
 </script>
 
 {#snippet ends_(entry: string)}
@@ -219,6 +219,8 @@
   <div class="list" onpointerleave={leave}>
     {#if !app.doc}
       <p class="note">Open a file to see its history.</p>
+    {:else if timeline && !entries.length}
+      <p class="none">No changes yet</p>
     {:else if timeline}
       {#each days as day (day.label)}
         <h3>{day.label}</h3>
@@ -252,9 +254,7 @@
               onblur={() => (pointed = null)}
             >
               <span class="mark">
-                {#if entry.baseline}
-                  <span class="ring"></span>
-                {:else if entry.authorKind === "git"}
+                {#if entry.authorKind === "git"}
                   <span class="diamond"></span>
                 {:else}
                   <span class="dot {entry.authorKind}"></span>
@@ -262,13 +262,13 @@
               </span>
               <span class="body">
                 <span class="line">
-                  <span class="who {entry.baseline ? '' : entry.authorKind}">{who(entry)}</span>
+                  <span class="who {entry.authorKind}">{who(entry)}</span>
                   {#if entry.authorKind === "git" && entry.gitCommit}
                     <span class="sha">{entry.gitCommit.slice(0, 7)}</span>
                   {/if}
                   <span class="time">{span(entry)}</span>
                   <span class="grow"></span>
-                  {#if !entry.baseline && (entry.wordsAdded || entry.wordsRemoved)}
+                  {#if entry.wordsAdded || entry.wordsRemoved}
                     <span class="delta">
                       {#if entry.wordsAdded}<span class="plus">+{entry.wordsAdded}</span>{/if}
                       {#if entry.wordsRemoved}<span class="minus">−{entry.wordsRemoved}</span>{/if}
@@ -381,13 +381,10 @@
     justify-content: center;
     padding-top: 3px;
   }
-  .dot,
-  .ring {
+  .dot {
     width: 10px;
     height: 10px;
     border-radius: 50%;
-  }
-  .dot {
     background: var(--external);
   }
   .dot.user {
@@ -395,9 +392,6 @@
   }
   .dot.ai {
     background: var(--ai);
-  }
-  .ring {
-    box-shadow: inset 0 0 0 2px var(--text-2);
   }
   .diamond {
     width: 9px;
@@ -477,5 +471,11 @@
     margin: 0;
     padding: 10px 12px;
     color: var(--text-2);
+  }
+  .none {
+    margin: 0;
+    padding: 24px 12px;
+    text-align: center;
+    font-weight: 600;
   }
 </style>
