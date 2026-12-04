@@ -105,6 +105,13 @@
     {:else}
       <button class="primary" onclick={() => app.done()}>Done</button>
     {/if}
+    {#if !app.panelShown}
+      <div class="glass">
+        <button class="icon-button" aria-label="Show threads, changes and history" onclick={() => app.togglePanel()}>
+          <Icon name="inspector" size={18} />
+        </button>
+      </div>
+    {/if}
   </div>
 </header>
 
