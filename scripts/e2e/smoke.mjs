@@ -183,7 +183,7 @@ try {
   check("mark as read clears the banner", true);
 
   // ── History ─────────────────────────────────────────────────────────────
-  await click(".tabs button", "History");
+  await click(".tabs button", "Changes");
   await page.waitFor(`document.querySelectorAll(".timeline .row").length >= 4`, { what: "the timeline" });
   const who = await page.evaluate(`[...document.querySelectorAll(".timeline .row .who")].map((e) => e.textContent.trim())`);
   check("the timeline lists every turn", who.join(",") === "External,You,External,You,Commit", who.join(","));

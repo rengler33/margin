@@ -17,7 +17,7 @@
 
   const open = $derived(app.threads.filter((t) => t.status === "open").length);
   // Review is driven from the timeline, so history is what shows there.
-  const tab = $derived(app.review ? "history" : app.inspectorTab);
+  const tab = $derived(app.review ? "changes" : app.inspectorTab);
 </script>
 
 <aside class="inspector" aria-label="Threads and history">
@@ -31,8 +31,8 @@
       >
         Threads{open ? ` · ${open}` : ""}
       </button>
-      <button role="tab" aria-selected={tab === "history"} onclick={() => (app.inspectorTab = "history")}>
-        History
+      <button role="tab" aria-selected={tab === "changes"} onclick={() => (app.inspectorTab = "changes")}>
+        Changes
       </button>
     </div>
   </div>

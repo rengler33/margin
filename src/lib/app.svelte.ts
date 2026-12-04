@@ -79,7 +79,7 @@ class App {
   /** Where each open thread's text is now; `null` when it can't be found. */
   places = $state<Record<number, ThreadPlace | null>>({});
   activeThread = $state<number | null>(null);
-  inspectorTab = $state<"threads" | "history">("threads");
+  inspectorTab = $state<"threads" | "changes">("threads");
   /** The full history view is showing. */
   historyOpen = $state(false);
   /** The document is scrolled away from its top. */

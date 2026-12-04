@@ -117,7 +117,7 @@
     </div>
     <button
       class="icon-button"
-      aria-label={app.inspector ? "Hide history" : "Show history"}
+      aria-label={app.inspector ? "Hide threads and changes" : "Show threads and changes"}
       aria-pressed={app.inspector}
       onclick={() => app.toggleInspector()}
     >
