@@ -70,12 +70,12 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 | Source | Detection | Label |
 |---|---|---|
 | Edits in Margin | Direct | **You** (blue) |
-| Agent edits | A hook reports file + content hash; matched to the watcher event (see `claude.md`) | **Claude** (purple), with real turn boundaries |
+| Agent edits | A hook reports file + content hash; matched to the watcher event (see `agents.md`) | **Claude** or the agent's name (purple), with real turn boundaries |
 | Git operations | A ref moved (`.git/HEAD`, refs) and new content matches the committed blob | **Git · author**; commits with a `Co-Authored-By: Claude` trailer marked AI-assisted |
 | Anything else | No match | **External** (gray) |
 | Corrections | User right-clicks a turn | Reassigned |
 
-- **v0 ships You / Git / External.** Hook attribution comes with sending threads to Claude (`claude.md`); the data model supports it from day one.
+- **v0 ships You / Git / External.** Hook attribution comes with sending threads to an agent (`agents.md`); the data model supports it from day one.
 - Line-level authorship for git changes uses the commit range (old HEAD → new HEAD), refined with blame.
 
 ### Snapshot rules
@@ -156,7 +156,7 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 - Windows has not been run either.
 
 ### Post-v0
-- Sending threads to Claude: replies and edits in threads, Claude attribution through a hook. Planned in [`claude.md`](claude.md).
+- Sending threads to an agent (Claude Code first; Codex and Antigravity later): replies and edits in threads, attribution through a hook. Planned in [`agents.md`](agents.md).
 - AI-initiated threads.
 - Team sync as a paid tier.
 - Mermaid, export, multi-window, Windows polish.
