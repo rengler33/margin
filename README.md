@@ -78,7 +78,7 @@ The version in the file name comes from `src-tauri/tauri.conf.json`; change it t
 
 | Path | What |
 |---|---|
-| `crates/margin-core` | The engine. No UI dependencies: SQLite store, scanning, git, attribution, diffs, watcher. |
+| `crates/margin-core` | The engine. No UI dependencies: SQLite store, scanning, git, attribution, diffs, watcher, sending threads to agents and the `margin` command they answer through. |
 | `src-tauri` | The desktop shell: windows, menus, and commands that call into the engine. |
 | `src` | The interface: Svelte 5 and CodeMirror 6. `src/lib/editor` is the editor proper, `review` the diff views, `threads` comment anchoring. |
 | `design` | Mockups, the appearance proposals and the app icon source. |

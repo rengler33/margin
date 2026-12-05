@@ -20,6 +20,19 @@ git -C "$work/atlas" init -q -b main
 git -C "$work/atlas" add -A
 git -C "$work/atlas" -c user.name=Test -c user.email=test@example.com commit -q -m init
 
+# A stand-in for Claude Code, first on the path: it answers the thread it is
+# sent through the `margin` command, as the real one is told to.
+mkdir -p "$work/bin"
+cat > "$work/bin/claude" <<'CLAUDE'
+#!/bin/sh
+id=$(printf '%s\n' "$2" | sed -n 's/^Margin thread \([0-9][0-9]*\) on .*/\1/p' | head -n 1)
+echo '{"type":"system","subtype":"init","session_id":"e2e-session"}'
+margin thread reply "$id" "The Atlas project." || exit 1
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done."}'
+CLAUDE
+chmod +x "$work/bin/claude"
+export PATH="$work/bin:$PATH"
+
 port=9223
 export WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:$port"
 export MARGIN_DATA_DIR="$work/data"

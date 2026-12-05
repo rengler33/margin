@@ -1,0 +1,36 @@
+{
+  "session_id": "6bcf612d-bd9f-4161-bc28-7c8760862ac2",
+  "transcript_path": "/Users/you/.claude/projects/-Users-you-code-atlas/6bcf612d-bd9f-4161-bc28-7c8760862ac2.jsonl",
+  "cwd": "/Users/you/code/atlas",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/Users/you/code/atlas/docs/spec.md",
+    "old_string": "Tokens expire after 15 minutes.",
+    "new_string": "Tokens expire after 30 minutes.",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "/Users/you/code/atlas/docs/spec.md",
+    "oldString": "Tokens expire after 15 minutes.",
+    "newString": "Tokens expire after 30 minutes.",
+    "originalFile": "# Spec\n\nTokens expire after 15 minutes.\n\nRefresh tokens rotate on every use.\n",
+    "structuredPatch": [
+      {
+        "oldStart": 1,
+        "oldLines": 5,
+        "newStart": 1,
+        "newLines": 5,
+        "lines": [
+          " # Spec",
+          " ",
+          "-Tokens expire after 15 minutes.",
+          "+Tokens expire after 30 minutes.",
+          " ",
+          " Refresh tokens rotate on every use."
+        ]
+      }
+    ]
+  }
+}

@@ -22,6 +22,16 @@
       tail: " since you last read",
     };
   });
+
+  // An agent's name is purple here as it is on its replies, when the
+  // changes are all its own.
+  const agent = $derived.by(() => {
+    if (!unread || unread.sinceRev === null || !message) return null;
+    const names = new Set(unread.authors.map((a) => authorLabel(a.kind, a.name)));
+    if (names.size !== 1 || !unread.authors.every((a) => a.kind === "ai")) return null;
+    const [name] = names;
+    return message.lead.startsWith(name) ? { name, rest: message.lead.slice(name.length) } : null;
+  });
 </script>
 
 {#if message && unread}
@@ -29,7 +39,11 @@
        text it gets out of the way. "Changes" in the toolbar stays. -->
   <div class="banner glass" class:away={app.scrolled} inert={app.scrolled} role="status">
     <span class="dot" aria-hidden="true"></span>
-    <span class="text">{message.lead}<strong>{message.strong}</strong>{message.tail}</span>
+    <span class="text"
+      >{#if agent}<span class="ai">{agent.name}</span>{agent.rest}{:else}{message.lead}{/if}<strong
+        >{message.strong}</strong
+      >{message.tail}</span
+    >
     {#if unread.sinceRev !== null}
       <button class="review" onclick={onReview}>Review</button>
     {/if}
@@ -76,6 +90,10 @@
     text-overflow: ellipsis;
   }
   strong {
+    font-weight: 600;
+  }
+  .ai {
+    color: var(--ai-text);
     font-weight: 600;
   }
   button {

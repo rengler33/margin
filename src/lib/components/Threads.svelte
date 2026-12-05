@@ -2,11 +2,13 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { dismissable } from "../actions";
+  import { chipReview, progressLine, runFor, sendable } from "../agent";
   import { authorLabel, plural, stamp } from "../format";
   import { renderInline } from "../markdown/inline";
   import { KIND_LABEL } from "../threads/prompt";
-  import type { ThreadInfo } from "../types";
+  import type { CommentChanges, RunInfo, ThreadInfo } from "../types";
   import Icon from "./Icon.svelte";
+  import SessionBar from "./SessionBar.svelte";
 
   let {
     now,
@@ -40,6 +42,33 @@
     } catch (e) {
       app.fail(e);
     }
+  }
+
+  /** Hand a thread to the agent. A reply typed but not posted goes first. */
+  async function send(thread: ThreadInfo) {
+    const body = (replies[thread.id] ?? "").trim();
+    try {
+      if (body) {
+        adopt(await backend.replyThread(thread.id, body));
+        replies[thread.id] = "";
+      }
+      await backend.sendThreads([thread.id]);
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  async function stop(run: RunInfo) {
+    try {
+      await backend.stopRun(run.id);
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  /** Open the edits an agent made with a reply in the usual review. */
+  function reviewChanges(changes: CommentChanges) {
+    app.startReview(chipReview(changes, app.timeline));
   }
 
   async function setStatus(thread: ThreadInfo, status: ThreadInfo["status"]) {
@@ -90,6 +119,8 @@
 {#snippet card(thread: ThreadInfo)}
   {@const place = app.places[thread.id]}
   {@const orphaned = thread.status === "open" && place === null}
+  {@const run = runFor(app.agent, thread.id)}
+  {@const agent = app.agent?.agent ?? null}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
   <section
     class="thread {thread.kind}"
@@ -138,18 +169,46 @@
       {#each thread.comments as comment (comment.id)}
         <div class="message">
           <div class="text">
-            <span class="byline">
-              <strong>{authorLabel(comment.authorKind, null)}</strong>
+            <span class="byline" class:ai={comment.authorKind === "ai"}>
+              <strong>{authorLabel(comment.authorKind, comment.authorName)}</strong>
               <span class="when">· {stamp(comment.createdAt, now)}</span>
             </span>
             <span class="body">{comment.body}</span>
+            {#if comment.changes}
+              {@const changes = comment.changes}
+              <button
+                class="chip"
+                title="Review what {authorLabel(comment.authorKind, comment.authorName)} changed"
+                onclick={(e) => (e.stopPropagation(), reviewChanges(changes))}
+              >
+                <span class="dot" aria-hidden="true"></span>{plural(changes.count, "change")} ·
+                <span class="go">Review</span>
+              </button>
+            {/if}
           </div>
         </div>
       {/each}
     </div>
 
-    {#if thread.status === "open"}
-      <div class="actions">
+    {#if run && agent && run.status === "running"}
+      <div class="working" role="status">
+        <span class="spin" aria-hidden="true"></span>
+        <span class="doing">{progressLine(run)}</span>
+        <button class="stop" onclick={(e) => (e.stopPropagation(), stop(run))}>Stop</button>
+      </div>
+    {:else if run && agent && run.status === "queued"}
+      <div class="queued" role="status">
+        <span class="doing">Waiting…</span>
+        <button class="cancel" onclick={(e) => (e.stopPropagation(), stop(run))}>Cancel</button>
+      </div>
+    {:else if thread.status === "open"}
+      {#if run?.status === "failed" && sendable(thread)}
+        <div class="failed" role="alert">
+          <span class="why" title={run.error}>{run.error ?? "Something went wrong."}</span>
+          <button class="again" onclick={(e) => (e.stopPropagation(), send(thread))}>Try again</button>
+        </div>
+      {/if}
+      <div class="actions" class:stacked={agent && sendable(thread)}>
         <label class="reply">
           <input
             placeholder="Reply…"
@@ -171,13 +230,33 @@
             <Icon name="send" size={12} stroke={2.4} />
           </button>
         </label>
-        <button class="resolve" onclick={(e) => (e.stopPropagation(), setStatus(thread, "resolved"))}>Resolve</button>
+        {#if agent && sendable(thread)}
+          <div class="row">
+            <button
+              class="send-to"
+              disabled={app.agent?.session.inTerminal}
+              title={app.agent?.session.inTerminal
+                ? `${agent.name}’s session is open in Terminal`
+                : agent.installed
+                  ? undefined
+                  : agent.installHint}
+              onclick={(e) => (e.stopPropagation(), send(thread))}
+            >
+              <Icon name="spark" size={12} />Send to {agent.name}
+            </button>
+            <span class="grow"></span>
+            <button class="resolve" onclick={(e) => (e.stopPropagation(), setStatus(thread, "resolved"))}>Resolve</button>
+          </div>
+        {:else}
+          <button class="resolve" onclick={(e) => (e.stopPropagation(), setStatus(thread, "resolved"))}>Resolve</button>
+        {/if}
       </div>
     {/if}
   </section>
 {/snippet}
 
 <div class="threads">
+  <SessionBar {now} />
   <div class="list">
     {#each ordered as thread (thread.id)}
       {@render card(thread)}
@@ -214,7 +293,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px 12px 12px;
+    padding: 0 12px 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -361,6 +440,121 @@
   .byline strong {
     font-weight: 600;
   }
+  /* An agent's words are purple, whichever agent it is. */
+  .byline.ai strong {
+    color: var(--ai-text);
+  }
+  .chip {
+    align-self: flex-start;
+    height: 24px;
+    margin-top: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    background: var(--ai-soft);
+    color: var(--ai-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .chip:hover {
+    background: color-mix(in srgb, var(--ai) 22%, transparent);
+  }
+  .chip .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ai);
+  }
+  .chip .go {
+    font-weight: 600;
+  }
+
+  /* What the agent is doing with this thread, in place of the actions. */
+  .working,
+  .queued,
+  .failed {
+    margin: 0 14px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .working {
+    height: 32px;
+    padding: 0 5px 0 10px;
+    border-radius: 999px;
+    background: var(--ai-soft);
+    color: var(--ai-text);
+  }
+  .doing,
+  .why {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spin {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--ai) 30%, transparent);
+    border-top-color: var(--ai);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation: none;
+    }
+  }
+  .stop {
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--bg-raised);
+    color: var(--text);
+    font-size: 11.5px;
+    box-shadow: 0 0 0 0.5px var(--border-strong);
+  }
+  .queued {
+    color: var(--text-2);
+  }
+  .cancel,
+  .again {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--accent);
+  }
+  .cancel:hover,
+  .again:hover {
+    text-decoration: underline;
+  }
+  .failed {
+    margin-bottom: 8px;
+    align-items: flex-start;
+    color: var(--del-text);
+    line-height: 1.4;
+  }
+  /* Why it failed is what to do about it: let it run to a few lines. */
+  .failed .why {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    user-select: text;
+    -webkit-user-select: text;
+  }
   .when {
     color: var(--text-2);
   }
@@ -376,6 +570,36 @@
     display: flex;
     gap: 8px;
     padding: 0 14px 12px;
+  }
+  /* With an agent to send to, the reply gets a row of its own. */
+  .actions.stacked {
+    flex-direction: column;
+  }
+  .actions.stacked .reply {
+    flex: none;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  .send-to {
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border: 1px solid color-mix(in srgb, var(--ai) 35%, transparent);
+    border-radius: 15px;
+    background: var(--bg-raised);
+    color: var(--ai-text);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .send-to:hover:not(:disabled) {
+    background: var(--ai-soft);
+  }
+  .send-to:disabled {
+    opacity: 0.45;
   }
   .reply {
     flex: 1;

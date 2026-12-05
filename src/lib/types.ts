@@ -1,6 +1,8 @@
 // Mirrors crates/margin-core/src/model.rs. Keep the two in step.
 
-export type AuthorKind = "user" | "ai" | "git" | "external";
+/** `agent` is only ever a comment's author: something ran the `margin`
+ * command outside one of Margin's runs, so nothing proves who it was. */
+export type AuthorKind = "user" | "ai" | "git" | "external" | "agent";
 export type ProjectKind = "folder" | "file";
 export type GitStatus = "modified" | "untracked";
 export type Mode = "read" | "live" | "source";
@@ -221,11 +223,23 @@ export interface Review {
 export type ThreadKind = "question" | "changeRequest" | "note";
 export type ThreadStatus = "open" | "resolved";
 
+/** The edits an agent made in the run that ended with a comment. */
+export interface CommentChanges {
+  count: number;
+  /** The revision before the run's first edit. */
+  fromRev: number | null;
+  /** The run's last edit. */
+  toRev: number;
+}
+
 export interface CommentInfo {
   id: number;
   authorKind: AuthorKind;
+  /** The agent's name, for `ai` comments. */
+  authorName: string | null;
   body: string;
   createdAt: number;
+  changes: CommentChanges | null;
 }
 
 export interface ThreadInfo {
@@ -262,4 +276,65 @@ export interface ThreadPlace {
   section: string | null;
   /** False when the text was edited since the thread was made. */
   exact: boolean;
+}
+
+// ── Agents ───────────────────────────────────────────────────────────────────
+
+export interface AgentInfo {
+  /** Stable id: `claude-code`. */
+  id: string;
+  /** The name on bylines and buttons: "Claude". */
+  name: string;
+  installed: boolean;
+  installHint: string;
+  /** It can start from a copy of one of its own sessions. */
+  canFork: boolean;
+}
+
+/** Margin's own session with one agent in one project. */
+export interface SessionInfo {
+  started: boolean;
+  conversations: number;
+  updatedAt: number | null;
+  /** The next run starts from a copy of one of the agent's own sessions. */
+  startsFromCopy: boolean;
+  /** Handed to the agent's own tool; Margin doesn't send until it is back. */
+  inTerminal: boolean;
+}
+
+export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped";
+
+/** One Send: some threads handed to an agent. */
+export interface RunInfo {
+  id: number;
+  agent: string;
+  threadIds: number[];
+  status: RunStatus;
+  /** What the agent is doing right now ("Reading auth-redesign.md"). */
+  progress: string | null;
+  /** Why it failed, in one line. */
+  error: string | null;
+  queuedAt: number;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+/** Everything the Threads tab shows about agents for the open project. */
+export interface AgentState {
+  /** The agent this project uses. */
+  agent: AgentInfo;
+  agents: AgentInfo[];
+  defaultAgent: string;
+  session: SessionInfo;
+  /** Runs waiting or working, and the last run of each thread. */
+  runs: RunInfo[];
+}
+
+/** One of the agent's own sessions, for "Start from an Existing Session". */
+export interface ExternalSession {
+  id: string;
+  /** Its first prompt. */
+  title: string;
+  lastUsedAt: number;
+  messages: number;
 }

@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use margin_core::{
-    CommitInfo, FileChange, FileChangeKind, FileDiff, FileDoc, HunkRef, NewThread, Point, Project,
-    ProjectState, RecentProject, RevisionInfo, SaveOutcome, ThreadInfo, ThreadStatus, Timeline,
-    TurnInfo,
+    AgentState, CommitInfo, ExternalSession, FileChange, FileChangeKind, FileDiff, FileDoc,
+    HunkRef, NewThread, Point, Project, ProjectState, RecentProject, RevisionInfo, RunInfo,
+    SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -252,6 +252,118 @@ fn announce_write(
         },
     );
     emit_project(app, project);
+}
+
+// ── Agents ──────────────────────────────────────────────────────────────────
+//
+// Each of these changes what `agent_state` returns; the runner announces
+// that itself (`agent:updated`), so none of them needs to.
+
+#[tauri::command(async)]
+pub fn agent_state(app: AppHandle, state: State<'_, AppState>) -> CmdResult<AgentState> {
+    state.runner(&app).state(&*project(&state)?).map_err(err)
+}
+
+/// Queue one run for these threads. Returns at once.
+#[tauri::command(async)]
+pub fn send_threads(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_ids: Vec<i64>,
+) -> CmdResult<RunInfo> {
+    state
+        .runner(&app)
+        .send(&*project(&state)?, &thread_ids)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn stop_run(app: AppHandle, state: State<'_, AppState>, run_id: i64) -> CmdResult<()> {
+    state
+        .runner(&app)
+        .stop(&*project(&state)?, run_id)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn new_agent_session(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .runner(&app)
+        .new_session(&*project(&state)?)
+        .map_err(err)
+}
+
+/// The agent's own sessions in this project's folder, for "Start from an
+/// Existing Session".
+#[tauri::command(async)]
+pub fn agent_sessions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<ExternalSession>> {
+    state
+        .runner(&app)
+        .external_sessions(&*project(&state)?)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn start_from_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<()> {
+    state
+        .runner(&app)
+        .start_from(&*project(&state)?, &session_id)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn set_project_agent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    agent: String,
+) -> CmdResult<()> {
+    state
+        .runner(&app)
+        .set_agent(&*project(&state)?, &agent)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn set_default_agent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    agent: String,
+) -> CmdResult<()> {
+    state.runner(&app).set_default_agent(&agent).map_err(err)?;
+    if let Some(project) = state.project() {
+        crate::session::emit_agent(&app, project.id());
+    }
+    Ok(())
+}
+
+/// Carry on the session in the agent's own tool. Margin stops sending to it
+/// until the tool exits or the user chooses Continue Here.
+#[tauri::command(async)]
+pub fn open_in_terminal(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let project = project(&state)?;
+    let runner = state.runner(&app);
+    let handoff = runner.open_in_terminal(&project).map_err(err)?;
+    let opened = crate::terminal::open(&handoff, state.engine.data_dir(), project.id());
+    if opened.is_err() {
+        // Nothing has the session: don't leave Margin locked out of it.
+        let _ = runner.continue_here(&project);
+    }
+    opened
+}
+
+#[tauri::command(async)]
+pub fn continue_here(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .runner(&app)
+        .continue_here(&*project(&state)?)
+        .map_err(err)
 }
 
 // ── Threads ─────────────────────────────────────────────────────────────────

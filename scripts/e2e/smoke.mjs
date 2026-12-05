@@ -167,6 +167,25 @@ try {
   check("its text is highlighted", (await text(".cm-thread")) === "test project");
   check("the sidebar counts it", (await text("nav .row.selected .count")) === "1");
 
+  // Sent to the agent (scripts/e2e.sh puts a stand-in for Claude Code on the
+  // path), which answers through the `margin` command: another process, on
+  // the same database.
+  await page.waitFor(`!!document.querySelector(".thread .send-to")`, { what: "Send to Claude" });
+  check("the thread can be sent to the agent", (await text(".thread .send-to")) === "Send to Claude");
+  await click(".thread .send-to");
+  await page.waitFor(`!!document.querySelector(".thread .byline.ai")`, { what: "the agent's reply", timeout: 20000 });
+  const answer = await page.evaluate(
+    `JSON.stringify([...document.querySelectorAll(".thread .message")].map((m) =>` +
+      ` [m.querySelector(".byline strong").textContent, m.querySelector(".body").textContent]))`,
+  );
+  check(
+    "the agent's reply appears in the thread under its name",
+    answer === JSON.stringify([["You", "Which project?"], ["Claude", "The Atlas project."]]),
+    answer,
+  );
+  await page.waitFor(`!!document.querySelector(".thread .send-to")`, { what: "the run to end" });
+  check("the session row counts the conversation", (await text(".session .meta"))?.includes("1 conversation"), await text(".session .meta"));
+
   // The text moves and is lightly edited by someone else; the thread follows.
   writeFileSync(readme, "An introduction.\n\n" + readFileSync(readme, "utf8").replace("A test project.", "A small test project."));
   await page.waitFor(`document.querySelector(".cm-content").textContent.includes("An introduction")`, {

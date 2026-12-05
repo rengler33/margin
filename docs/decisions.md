@@ -2,6 +2,23 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — sending threads, as built
+
+Decisions made while implementing `docs/specs/002-sending-threads.md`.
+
+- **The run's message carries the threads in full.** The spec had the agent fetch each with `margin thread show`. Inlining saves a round trip per thread, and a forked session may keep its original system prompt, in which case the appended instructions never arrive; the message has to stand on its own. `margin thread show` is still there.
+- **A late hook report re-attributes.** The hook and the watcher race. When `reconcile` records the change before the report arrives, the report corrects that revision from External to the agent, but only if it is still the file's newest, its content is what the hook saw, and it was made during the run. This is still a hook signal, so the rule in `CLAUDE.md` holds.
+- **Each run is its own turn** (`turns.agent_run`), and a reply's "N changes · Review" chip is the run's edits (`agent_edits.revision_id`). The chip opens the usual last-read review when those edits are exactly what is unread, so Keep and Revert work; otherwise it compares the two revisions.
+- **The store takes its write lock up front** (`BEGIN IMMEDIATE`). The `margin` command is a second writer in another process; a transaction that read first and wrote later failed instead of waiting.
+- **The app finds out about the command's writes by polling `PRAGMA data_version`** every 400 ms and emitting `store:changed`. No socket, no file to watch.
+- **Forking is lazy.** Start from an Existing Session only records which session; the copy is made by the next Send (`--resume <theirs> --fork-session`). Nothing runs until there is something to say.
+- **Open in Terminal hands the session over.** Margin refuses to send until it is back, which happens when the agent's tool exits (the terminal script runs `margin session release`) or when the user chooses Continue Here.
+- **`margin` reaches the agent through a link** at `<app data>/bin/margin`, put first on the run's `PATH`. Inside an app bundle the binary isn't on anyone's path.
+- **Runs pass `--permission-mode default`.** Allow rules can only add, so a user whose own default accepts every edit would otherwise make the one-file rule moot. Their own allow rules still apply; see the spec.
+- **Signed-in can't be detected cheaply**, so `detect` only checks that the tool is installed. Not being signed in shows up as the run's error line.
+- **Stopping a run kills its process group**, TERM then KILL after two seconds, so nothing the tool started is left behind.
+- **No Settings window yet.** The default agent is set from the session menu; `agentFullAccess:<agent>` has no interface and no agent that needs it.
+
 ## 2026-12-04 — numbered specs
 
 - **Specs live in `docs/specs/`, numbered in the order they were written:** `001-v0.md` (was `docs/spec.md`), `002-sending-threads.md`. A new feature gets the next number. Decisions stay in one log.

@@ -50,3 +50,10 @@ jobs:
 
       - name: Build the app
         run: pnpm tauri build --debug --no-bundle
+
+      # After the build, which leaves the frontend the shell is compiled
+      # against. These start real processes and call the built binary back
+      # as the `margin` command; they are written for a POSIX shell.
+      - name: Shell tests
+        if: runner.os != 'Windows'
+        run: cargo test -p margin

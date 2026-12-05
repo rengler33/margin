@@ -1,6 +1,6 @@
 # Margin — Sending threads to an agent
 
-> Status: Planned · Last updated 2026-12-04 · Mockup: `design/proposals/claude-sessions.html`
+> Status: Implemented, Claude Code only · Last updated 2026-12-04 · Mockup: `design/proposals/claude-sessions.html`
 
 Questions and change requests can be sent to a coding agent from the thread itself. The agent answers in the thread and edits the file directly, and its edits show up as AI changes you can Keep or Revert. This replaces Copy as prompt as the main way a thread reaches an agent; Copy as prompt stays.
 
@@ -36,8 +36,9 @@ The mockup shows Claude; with another agent, its name takes Claude's place every
   - **New session** — forget the current one; the next Send starts fresh.
   - **Open in Terminal** — resume Margin's session in the agent's own tool, for when you want to carry on there. Margin stops sending to it until you come back, so the two never overlap.
   - **Agent** — choose which installed agent this project uses. Each agent keeps its own session, so switching back continues where it left off.
-- Sends are queued per project and run one at a time. Queued threads show **Waiting…**.
-- Settings has a default agent for new projects. Agents that aren't installed are listed but disabled, with how to install them.
+- Sends are queued per project and run one at a time. Queued threads show **Waiting…**, with **Cancel**.
+- The default agent for new projects is chosen in the same menu (**Use … for New Projects**). Agents that aren't installed are listed but disabled, with how to install them. With one adapter shipped, the Agent section is hidden.
+- While the session is open in Terminal the row says so and the menu offers **Continue Here**. The session also comes back on its own when the agent's tool exits in the terminal.
 
 ### Start from an existing session
 
@@ -121,7 +122,8 @@ claude -p "<what to do>" \
   [--resume <session id> [--fork-session]] \
   --append-system-prompt "<instructions>" \
   --settings <app data>/agents/claude-code/settings.json \
-  --allowedTools "Read" "Grep" "Glob" "Bash(margin *)" "Edit(<the thread's file>)" \
+  --permission-mode default \
+  --allowedTools "Read" "Grep" "Glob" "Bash(margin *)" "Edit(//<absolute path of the thread's file>)" \
   --output-format stream-json --verbose
 ```
 
@@ -129,7 +131,10 @@ claude -p "<what to do>" \
 - The first Send has no `--resume`; the adapter reads the new session id from the start of the output stream. **Start from an existing session** is one run with `--resume <their id> --fork-session`.
 - `settings.json` in Margin's app data adds one `PostToolUse` hook for Edit, MultiEdit and Write that runs `margin hook`.
 - `list_sessions` reads `~/.claude/projects/<encoded folder>/` read-only. Its format is internal to Claude Code, so a parse failure shows fewer sessions, never an error.
-- Exact permission-rule syntax for `Edit(…)` and `Bash(…)` is to be confirmed against the installed Claude Code.
+- The permission rules were confirmed against Claude Code 2.1.337. `Edit(//<absolute path>)` allows that file and no other, including a file of the same name in another folder; a relative path would match that one too. `Bash(margin *)` lets it run `margin`, with a reply on standard input, and nothing that writes. `--permission-mode default` keeps a user's own default (accepting every edit, say) out of the run.
+- Allow rules in the user's own Claude Code settings still apply on top of these. Someone who has allowed `Edit` everywhere has allowed it here too; holding the run to one file regardless would take a `PreToolUse` hook, which isn't built.
+- The message for a run carries the threads in full, so the agent needn't call `margin thread show` first, and so a forked session (which may keep its original system prompt) still knows what to do.
+- A session Claude Code no longer has fails the run with a line saying to choose New Session.
 
 ## Later adapters
 
@@ -146,12 +151,15 @@ An adapter that lacks a capability still ships, with that feature turned off: no
 
 ## The run
 
-1. Send queues a run: project, agent, thread ids, message.
+1. Send queues a run: project, agent, thread ids. The message is written when the run starts, from the threads as they are then.
 2. When the project's queue is free, the engine builds a `RunRequest` and asks the adapter for a `CommandSpec`, writing any app-data files it lists.
 3. `ProcessPort` starts it with Margin's binary on `PATH` and `MARGIN_RUN=<token>` set.
 4. Output lines go through `parse_output`; events update run state and the progress line. `SessionStarted` stores the session id for this project and agent.
 5. The agent reads threads and replies with `margin`; its edits trigger the hook, which records them for attribution.
-6. On exit the run is done or failed; Stop kills the process.
+6. On exit the run is done or failed; Stop kills the process and whatever it started.
+7. If the agent answered in its output and not through `margin`, and the run had one thread, that answer is posted to the thread for it.
+
+The hook and the file watcher race. Usually the hook's report is stored first and `reconcile` matches the change to it by content hash. If `reconcile` gets there first the change is recorded as External, and the report, when it arrives, re-attributes that revision, provided it is still the file's newest and was made during the run. Each run's edits are one turn.
 
 ## The `margin` command
 
@@ -166,7 +174,10 @@ margin thread new <path> --lines <a-b> --kind question|change "<text>"
 margin hook                                    hook mode: reads the agent's hook payload on stdin
 ```
 
-- Comments made with `MARGIN_RUN` set to a live run's token are authored by that run's agent. Without it they are **Agent**, since anything can run the command.
+- Comments made with `MARGIN_RUN` set to a live run's token are authored by that run's agent. Without it, or once the run has ended, they are **Agent**, since anything can run the command.
+- `margin thread reply <id> -` reads the reply from standard input, for text a shell would mangle.
+- Notes don't exist as far as the command is concerned.
+- `margin` is on the agent's `PATH` as a link in Margin's app data to the running binary.
 - The app notices writes from the command (SQLite `data_version`) and refreshes the thread list.
 - The command writes nothing outside Margin's database.
 
@@ -176,16 +187,18 @@ Roughly: you are answering review threads in Margin; read each thread with `marg
 
 ## Data model
 
-- `agent_sessions` — `project_id, agent, session_id, forked_from, updated_at`; one row per project and agent.
+- `agent_sessions` — `project_id, agent, session_id, forked_from, in_terminal, updated_at`; one row per project and agent.
 - `projects.agent` — the agent this project uses (falls back to the default in settings).
-- `agent_runs` — `id, project_id, agent, session_id, token, thread_ids, status (queued | running | done | failed | stopped), error, started_at, ended_at`.
-- `agent_edits` — `run_id, agent, session_id, file_id, blob_hash, reported_at`, consumed by `reconcile`.
-- `comments` gain `author_name`; `author_kind` gains `ai` (a run's agent) and `agent` (unverified, from the command outside a run).
+- `agent_runs` — `id, project_id, agent, session_id, token, thread_ids, status (queued | running | done | failed | stopped), error, queued_at, started_at, ended_at`.
+- `agent_edits` — `run_id, agent, agent_name, session_id, file_id, blob_hash, reported_at, revision_id`, consumed by `reconcile`; `revision_id` is the revision a report was matched to, which is how a reply knows its changes.
+- `comments` gain `author_name` and `run_id`; `author_kind` gains `ai` (a run's agent) and `agent` (unverified, from the command outside a run).
+- `turns` gain `agent_run`, so each run is its own turn.
+- Settings: `defaultAgent`, and `agentFullAccess:<agent>` for an agent that can't be held to one file.
 
 ## Where it lives
 
 - `margin-core`: the ports, the run queue, the instructions, the `margin` subcommands, matching edit reports in `reconcile`, and the adapters, each in its own module (`agents/claude_code.rs`, later `agents/codex.rs`, `agents/antigravity.rs`), with tests from recorded output. A `FakeAgent` adapter drives the engine's tests.
-- `src-tauri`: argument dispatch to the subcommands, the real `ProcessPort`, events for run progress.
+- `src-tauri`: argument dispatch to the subcommands, the real `ProcessPort`, the login shell's `PATH` (an app started from the Finder doesn't have it), opening a terminal, events for run progress (`agent:updated`) and for writes by the `margin` command (`store:changed`).
 - `src`: Send, run state on the thread, the session menu, the agent picker and the Start from sheet. `types.ts` and `mock.ts` follow `model.rs`.
 
 ## Not in this

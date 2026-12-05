@@ -3,6 +3,7 @@
 import { backend } from "./ipc";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import type {
+  AgentState,
   DiffStyle,
   FileDiff,
   FileDoc,
@@ -87,6 +88,10 @@ class App {
   /** Where each open thread's text is now; `null` when it can't be found. */
   places = $state<Record<number, ThreadPlace | null>>({});
   activeThread = $state<number | null>(null);
+  /** The project's agent, its session and its runs; `null` until loaded. */
+  agent = $state<AgentState | null>(null);
+  /** "Start from an Existing Session" is being chosen. */
+  choosingSession = $state(false);
   inspectorTab = $state<"threads" | "changes" | "history">("threads");
   /** The checkpoint of the selected file being looked at in place of the
    * live document: the revision the file was at then. `null` is the present. */
@@ -287,6 +292,8 @@ class App {
       this.collapsed = new Set();
       this.selectedId = null;
       this.trail = emptyTrail();
+      this.agent = null;
+      this.choosingSession = false;
     }
     if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
     // Nothing selected (or the selected file is gone): pick somewhere sensible.
