@@ -1,7 +1,8 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { dismissable } from "../actions";
-  import { dirName, fileName, stamp } from "../format";
+  import { dirName, fileName, shortCommit, stamp } from "../format";
+  import type { Checkpoint } from "../review/checkpoints";
   import type { Mode } from "../types";
   import Icon from "./Icon.svelte";
   import TrafficLights from "./TrafficLights.svelte";
@@ -12,7 +13,7 @@
   }: {
     onReview: () => void;
     /** Put the old version being looked at back on disk. */
-    onRestore: (rev: number) => void;
+    onRestore: (point: Checkpoint) => void;
   } = $props();
 
   const MODES: Array<{ id: Mode; label: string }> = [
@@ -37,12 +38,15 @@
   // What can be done with the old version on screen.
   let confirming = $state(false);
   const when = $derived.by(() => {
-    const point = app.timeline?.entries.find((e) => e.type === "turn" && e.lastRev === app.asOf);
-    return point?.type === "turn" ? stamp(point.endedAt) : "";
+    const asOf = app.asOf;
+    if (asOf === null) return "";
+    if (asOf.type === "commit") return `commit ${shortCommit(asOf.id)}`;
+    const turn = app.timeline?.entries.find((e) => e.type === "turn" && e.lastRev === asOf.id);
+    return turn?.type === "turn" ? stamp(turn.endedAt) : "";
   });
   function compare() {
     if (app.asOf === null) return;
-    app.startReview({ from: { type: "revision", id: app.asOf }, to: { type: "now" } });
+    app.startReview({ from: app.asOf, to: { type: "now" } });
   }
   $effect(() => {
     if (!past) confirming = false;

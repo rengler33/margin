@@ -3,6 +3,7 @@
   import { app, PANELS } from "../app.svelte";
   import { backend } from "../ipc";
   import { finished } from "../agent";
+  import type { Checkpoint } from "../review/checkpoints";
   import type { AgentState, FileChange, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
@@ -81,12 +82,12 @@
   }
 
   /** Bring back the version being looked at from the History tab. */
-  async function restoreCheckpoint(rev: number) {
+  async function restoreCheckpoint(point: Checkpoint) {
     const fileId = app.selectedId;
     if (fileId === null) return;
     try {
       await editor?.flush();
-      await backend.restoreVersion(fileId, { type: "revision", id: rev });
+      await backend.restoreVersion(fileId, point);
       app.asOf = null;
       await editor?.reloadInfo();
     } catch (e) {

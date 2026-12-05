@@ -2,6 +2,12 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — commits in the History tab
+
+- **History lists commits as well as turns.** Each commit that touched the file is a version to go back to, including those from before Margin first saw it, which sit below "First seen". Picking one shows the file as committed, read-only, with the same Compare with now and Restore this version. A commit row carries its message, as in the Changes tab.
+- **A commit Margin also saw arrive on disk is listed once.** A pull or checkout is already a turn that names the commit; the commit's own row would be the same version twice.
+- **The same limits as the Changes tab apply:** the newest 50 commits that touched the file, found within the newest 400 commits of the repository.
+
 ## 2026-12-04 — a file's right-click menu
 
 - **Right-clicking a file in the sidebar shows a native menu with one item:** "Reveal in Finder" on macOS, "Show in File Explorer" on Windows, "Open Containing Folder" on Linux. It selects the file in the file manager. The menu is the system's own (popped up by the shell), not one drawn in the web view, and the row it is for stays outlined while it is up.

@@ -109,7 +109,7 @@ export function stamp(ms: number, now = Date.now()): string {
   return day === "Today" ? clockTime(ms) : `${day} ${clockTime(ms)}`;
 }
 
-const shortCommit = (id: string) => id.slice(0, 7);
+export const shortCommit = (id: string) => id.slice(0, 7);
 
 /** How a resolved point is named in the compare controls. */
 export function pointLabel(info: PointInfo, now = Date.now()): string {

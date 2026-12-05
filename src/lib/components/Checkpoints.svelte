@@ -1,23 +1,23 @@
 <script lang="ts">
-  // The History tab: the selected file as it stood after each change, back
-  // to when Margin first saw it. Where the Changes tab lists what was done,
-  // this lists what the file was; picking one shows it whole, in place of
-  // the live document.
+  // The History tab: the selected file as it stood after each change and at
+  // each commit, back past when Margin first saw it. Where the Changes tab
+  // lists what was done, this lists what the file was; picking one shows it
+  // whole, in place of the live document.
   import { app } from "../app.svelte";
-  import { authorLabel, clockTime, dayLabel } from "../format";
-  import type { TurnInfo } from "../types";
+  import { authorLabel, clockTime, dayLabel, pointKey, shortCommit } from "../format";
+  import { checkpointOf, checkpoints } from "../review/checkpoints";
+  import type { TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
 
   const timeline = $derived(app.timeline);
-  /** Newest first. Every turn left the file at a version worth returning to. */
-  const points = $derived(
-    (timeline?.entries ?? []).filter((e): e is { type: "turn" } & TurnInfo => e.type === "turn"),
-  );
+  /** Newest first. */
+  const points = $derived(checkpoints(timeline?.entries ?? []));
+  const at = (point: TimelineEntry) => (point.type === "turn" ? point.endedAt : point.at);
   const days = $derived.by(() => {
-    const out: Array<{ label: string; points: TurnInfo[] }> = [];
+    const out: Array<{ label: string; points: TimelineEntry[] }> = [];
     for (const point of points) {
-      const label = dayLabel(point.endedAt, now);
+      const label = dayLabel(at(point), now);
       const day = out[out.length - 1];
       if (day && day.label === label) day.points.push(point);
       else out.push({ label, points: [point] });
@@ -25,8 +25,11 @@
     return out;
   });
 
-  const current = (point: TurnInfo) => point.lastRev === timeline?.currentRev;
-  const showing = (point: TurnInfo) => (app.asOf === null ? current(point) : app.asOf === point.lastRev);
+  const key = (point: TimelineEntry) => pointKey(checkpointOf(point));
+  /** The file as it is now: the version the newest turn left. */
+  const current = (point: TimelineEntry) => point.type === "turn" && point.lastRev === timeline?.currentRev;
+  const showing = (point: TimelineEntry) =>
+    app.asOf === null ? current(point) : pointKey(app.asOf) === key(point);
   const who = (point: TurnInfo) =>
     point.baseline ? "First seen" : authorLabel(point.authorKind, point.authorName);
 </script>
@@ -37,27 +40,39 @@
   {:else if timeline}
     {#each days as day (day.label)}
       <h3>{day.label}</h3>
-      {#each day.points as point (point.id)}
+      {#each day.points as point (key(point))}
         <button
           class="row"
           aria-current={showing(point) ? "true" : undefined}
-          onclick={() => (app.asOf = current(point) ? null : point.lastRev)}
+          onclick={() => (app.asOf = current(point) ? null : checkpointOf(point))}
         >
           <span class="mark">
-            {#if point.baseline}
-              <span class="ring"></span>
-            {:else if point.authorKind === "git"}
+            {#if point.type === "commit" || point.authorKind === "git"}
               <span class="diamond"></span>
+            {:else if point.baseline}
+              <span class="ring"></span>
             {:else}
               <span class="dot {point.authorKind}"></span>
             {/if}
           </span>
-          <span class="who {point.baseline ? '' : point.authorKind}">{who(point)}</span>
-          <span class="time">{clockTime(point.endedAt)}</span>
-          {#if current(point)}
-            <span class="grow"></span>
-            <span class="time">Current</span>
-          {/if}
+          <span class="body">
+            <span class="line">
+              {#if point.type === "commit"}
+                <span class="who">Commit</span>
+                <span class="sha">{shortCommit(point.id)}</span>
+              {:else}
+                <span class="who {point.baseline ? '' : point.authorKind}">{who(point)}</span>
+              {/if}
+              <span class="time">{clockTime(at(point))}</span>
+              {#if current(point)}
+                <span class="grow"></span>
+                <span class="time">Current</span>
+              {/if}
+            </span>
+            {#if point.type === "commit"}
+              <span class="what">{point.summary}</span>
+            {/if}
+          </span>
         </button>
       {/each}
     {/each}
@@ -83,7 +98,7 @@
   }
   .row {
     display: flex;
-    align-items: baseline;
+    align-items: flex-start;
     gap: 6px;
     padding: 8px 12px;
     border-radius: 9px;
@@ -103,9 +118,39 @@
     width: 14px;
     margin-right: 6px;
     flex-shrink: 0;
-    align-self: center;
+    /* Beside the first line, whether or not a second follows. */
+    height: 16px;
     display: flex;
+    align-items: center;
     justify-content: center;
+  }
+  .body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sha {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  /* A commit's message, as the Changes tab shows it. */
+  .what {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-quiet);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dot,
   .ring {
