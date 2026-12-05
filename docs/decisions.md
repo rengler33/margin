@@ -2,6 +2,16 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — sending threads to Claude
+
+The spec left open how comments reach the AI. Full design in `docs/claude.md`.
+
+- **Margin owns one Claude Code session per project.** Sending into a session the user also has open in a terminal means two writers on one conversation, which loses messages. Tracking which sessions are live, queueing for them and handing threads over through hooks would have worked, but it needed user-level hooks and still left a race. With Margin's own session there is nothing to coordinate. Prior context comes in by forking an existing session (`--fork-session`) once; the original is never written to.
+- **Run the installed `claude`, no SDK sidecar.** The Agent SDK would mean bundling a JavaScript runtime or requiring Node. `claude -p --resume … --output-format stream-json` gives the same session handling from Rust.
+- **No MCP.** Some organisations forbid it. Claude reaches threads through a `margin` command instead (the app binary with subcommands), which it runs with its shell tool.
+- **The hook is passed per run with `--settings`**, from Margin's app data. Nothing is written to the project or to `~/.claude`.
+- **Comments from the command are Claude only inside a Margin run** (`MARGIN_RUN` token); otherwise "Agent", since anything can run it.
+
 ## 2026-12-03 — restore lives in History only
 
 - **A comparison has no "Restore this version".** With two versions on screen it wasn't clear which one the button meant. Restoring is done from the History tab, where one version is on screen and the button can only mean that one.

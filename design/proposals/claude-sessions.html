@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Sessions</title>
+<style>
+  /* App tokens (light), copied from src/styles/tokens.css. */
+  .app {
+    --bg: #ffffff; --bg-inspector: #f7f7f9; --bg-raised: #ffffff;
+    --text: #1d1d1f; --text-2: #6e6e73; --text-3: #8e8e93; --text-quiet: #48484a;
+    --border: rgba(0,0,0,.08); --border-strong: rgba(0,0,0,.12);
+    --fill: rgba(0,0,0,.06); --fill-hover: rgba(0,0,0,.04);
+    --accent: #0068d9; --accent-fill: #007aff; --on-accent: #fff;
+    --accent-soft: color-mix(in srgb, #007aff 18%, transparent);
+    --ai: #a550d8; --ai-text: #8a3cbd; --ai-soft: #f1e4fa;
+    --thread-q-chip: #fff3c4; --thread-q-line: #e5b000;
+    --thread-c-chip: #e3eefc; --thread-c-line: #0a64d8; --thread-c-text: #0a4fa8;
+    --del-text: #b42318;
+    --glass: rgba(255,255,255,.86);
+    --glass-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.09);
+    --shadow-popover: 0 18px 48px rgba(0,0,0,.16), 0 2px 6px rgba(0,0,0,.06);
+    --serif: "New York", "Newsreader", ui-serif, Georgia, serif;
+    --mono: ui-monospace, "JetBrains Mono", monospace;
+    font: 13px/1.35 system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  .app * { box-sizing: border-box; }
+  .app button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .board { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .col { width: 330px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .cap { font: 12px/1.4 var(--font-sans, system-ui); color: var(--muted-foreground, #6e6e73); margin: 0 2px; }
+  .cap b { color: var(--foreground, #1d1d1f); font-weight: 600; }
+
+  /* Inspector panel */
+  .inspector {
+    width: 330px; background: var(--bg-inspector); border-radius: 17px;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.08);
+    padding-bottom: 12px; position: relative;
+  }
+  .tabs { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+  .ib { width: 26px; height: 26px; display: grid; place-items: center; color: var(--text-2); border-radius: 6px; }
+  .seg { flex: 1; display: flex; background: var(--fill); border-radius: 999px; padding: 2px; }
+  .seg span { flex: 1; text-align: center; height: 24px; line-height: 24px; border-radius: 999px; font-size: 12px; color: var(--text-quiet); }
+  .seg span.on { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.14); color: var(--text); }
+
+  .session {
+    margin: 0 12px 10px; height: 34px; display: flex; align-items: center; gap: 8px;
+    padding: 0 8px 0 10px; border-radius: 999px; background: var(--bg-raised);
+    border: 1px solid var(--border); font-size: 12px;
+  }
+  .session.open { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .session b { font-weight: 600; }
+  .session .meta { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grow { flex: 1; }
+  .spark { color: var(--ai); flex-shrink: 0; }
+
+  .list { display: flex; flex-direction: column; gap: 10px; padding: 0 12px; }
+  .thread { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .thread.active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .top { display: flex; align-items: center; gap: 6px; padding: 10px 8px 0 14px; min-height: 34px; }
+  .kind { padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--thread-q-chip); }
+  .kind.c { background: var(--thread-c-chip); color: var(--thread-c-text); }
+  .where { font-size: 11px; color: var(--text-2); }
+  .more { width: 26px; height: 24px; display: grid; place-items: center; color: var(--text-2); }
+  blockquote { margin: 8px 14px 0; padding: 0 0 0 10px; box-shadow: inset 2px 0 0 var(--thread-q-line); font-family: var(--serif); font-size: 14px; line-height: 1.45; color: var(--text-quiet); }
+  .c-thread blockquote { box-shadow: inset 2px 0 0 var(--thread-c-line); font-weight: 600; }
+  blockquote code { font-family: var(--mono); font-size: .85em; }
+  .messages { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
+  .byline { font-size: 12px; }
+  .byline strong { font-weight: 600; }
+  .byline.ai strong { color: var(--ai-text); }
+  .when { color: var(--text-2); }
+  .body { display: block; line-height: 1.45; margin-top: 2px; }
+  .chip {
+    margin-top: 7px; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px;
+    border-radius: 999px; background: var(--ai-soft); color: var(--ai-text); font-size: 12px; font-weight: 500;
+  }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ai); }
+  .chip u { text-decoration: none; font-weight: 600; }
+
+  .working {
+    margin: 0 14px 12px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px;
+    border-radius: 999px; background: var(--ai-soft); color: var(--ai-text); font-size: 12px;
+  }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ai) 30%, transparent); border-top-color: var(--ai); animation: spin .9s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .stop { height: 22px; padding: 0 9px; border-radius: 999px; background: #fff; color: var(--text); font-size: 11.5px; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); }
+
+  .actions { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 12px; }
+  .reply { height: 30px; display: flex; align-items: center; padding: 0 4px 0 10px; border: 1px solid var(--border-strong); border-radius: 15px; color: var(--text-3); }
+  .reply .send { margin-left: auto; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-fill); color: #fff; opacity: .35; }
+  .row { display: flex; gap: 8px; }
+  .pill { height: 30px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 15px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; background: #fff; }
+  .pill.ai { color: var(--ai-text); border-color: color-mix(in srgb, var(--ai) 35%, transparent); }
+
+  .queued { margin: 0 14px 12px; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+
+  /* Session menu */
+  .menu { width: 100%; max-width: 300px; padding: 5px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-popover); }
+  .menu .item { display: flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 6px; }
+  .menu .item.hover { background: var(--accent-fill); color: #fff; }
+  .menu .item .k { margin-left: auto; color: var(--text-3); font-size: 12px; }
+  .menu .item.hover .k { color: rgba(255,255,255,.8); }
+  .menu hr { border: 0; height: 1px; background: var(--border); margin: 5px 8px; }
+  .menu .note { padding: 4px 8px 6px; font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
+
+  /* Sheet */
+  .sheet { width: 100%; max-width: 370px; background: var(--bg-raised); border-radius: 12px; box-shadow: var(--shadow-popover), 0 0 0 .5px rgba(0,0,0,.12); padding: 18px 18px 16px; }
+  .sheet h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+  .sheet p { margin: 0 0 12px; color: var(--text-2); font-size: 12px; line-height: 1.45; }
+  .sessions { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .s { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .s:last-child { border-bottom: 0; }
+  .s.sel { background: var(--accent-fill); color: #fff; }
+  .s .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s .m { font-size: 11.5px; color: var(--text-2); margin-top: 1px; }
+  .s.sel .m { color: rgba(255,255,255,.82); }
+  .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .btn { display: inline-flex; align-items: center; height: 28px; padding: 0 14px; border-radius: 999px; font-size: 13px; background: var(--fill); }
+  .btn.primary { background: var(--accent-fill); color: #fff; }
+
+  /* Unread notice */
+  .notice { display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 14px; border-radius: 999px; background: var(--glass); box-shadow: var(--glass-shadow); font-size: 12px; white-space: nowrap; }
+  .notice .d { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); }
+  .notice .ai { color: var(--ai-text); font-weight: 600; }
+  .notice .rev { display: inline-flex; align-items: center; height: 26px; padding: 0 14px; border-radius: 999px; background: var(--accent-fill); color: #fff; font-weight: 500; }
+  .notice .mar { color: var(--accent); padding: 0 8px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="spark" viewBox="0 0 16 16"><path d="M8 1.5c.4 3.3 1.7 5.6 5.5 6.5-3.8.9-5.1 3.2-5.5 6.5-.4-3.3-1.7-5.6-5.5-6.5 3.8-.9 5.1-3.2 5.5-6.5z" fill="currentColor"/></symbol>
+    <symbol id="chev" viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12.5" cy="8" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="up" viewBox="0 0 16 16"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="panel" viewBox="0 0 18 18"><rect x="2.5" y="3.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M11 3.5v11" stroke="currentColor" stroke-width="1.3"/></symbol>
+  </defs>
+</svg>
+
+<div class="app board">
+  <!-- Column 1: the Threads tab -->
+  <div class="col">
+    <p class="cap"><b>Threads tab.</b> The project's session sits above the threads: one answered with an edit, one running, one queued.</p>
+    <div class="inspector">
+      <div class="tabs">
+        <span class="ib"><svg width="18" height="18"><use href="#panel"/></svg></span>
+        <div class="seg"><span class="on">Threads · 3</span><span>Changes</span><span>History</span></div>
+      </div>
+
+      <div class="session">
+        <svg class="spark" width="13" height="13"><use href="#spark"/></svg>
+        <b>Claude</b><span class="meta">· 3 conversations · 5:58 PM</span>
+        <span class="grow"></span>
+        <svg width="14" height="14" style="color:var(--text-2)"><use href="#chev"/></svg>
+      </div>
+
+      <div class="list">
+        <!-- Answered, with an edit -->
+        <section class="thread c-thread">
+          <div class="top"><span class="kind c">Change request</span><span class="where">Goals</span><span class="grow"></span><span class="more"><svg width="16" height="16"><use href="#more"/></svg></span></div>
+          <blockquote>15 minutes</blockquote>
+          <div class="messages">
+            <div><span class="byline"><strong>You</strong> <span class="when">· 5:56 PM</span></span><span class="body">Make the expiry configurable per client.</span></div>
+            <div>
+              <span class="byline ai"><strong>Claude</strong> <span class="when">· 5:58 PM</span></span>
+              <span class="body">Expiry is now a per-client setting, defaulting to 15 minutes. I noted the config key under Token refresh.</span>
+              <span class="chip"><span class="dot"></span>2 changes · <u>Review</u></span>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="reply">Reply…<span class="send"><svg width="12" height="12"><use href="#up"/></svg></span></div>
+            <div class="row"><span class="pill ai"><svg width="12" height="12"><use href="#spark"/></svg>Send to Claude</span><span class="grow"></span><span class="pill">Resolve</span></div>
+          </div>
+        </section>
+
+        <!-- Running -->
+        <section class="thread active">
+          <div class="top"><span class="kind">Question</span><span class="where">Token refresh</span><span class="grow"></span><span class="more"><svg width="16" height="16"><use href="#more"/></svg></span></div>
+          <blockquote>stored in an httpOnly cookie scoped to <code>/auth</code></blockquote>
+          <div class="messages">
+            <div><span class="byline"><strong>You</strong> <span class="when">· 6:02 PM</span></span><span class="body">Why scope it to /auth instead of the whole domain?</span></div>
+          </div>
+          <div class="working"><span class="spin"></span>Reading auth-redesign.md…<span class="grow"></span><span class="stop">Stop</span></div>
+        </section>
+
+        <!-- Not sent -->
+        <section class="thread">
+          <div class="top"><span class="kind">Question</span><span class="where">Goals</span><span class="grow"></span><span class="more"><svg width="16" height="16"><use href="#more"/></svg></span></div>
+          <blockquote>No change to the sign-in flow for current users.</blockquote>
+          <div class="messages">
+            <div><span class="byline"><strong>You</strong> <span class="when">· 6:03 PM</span></span><span class="body">Does this hold for SSO users too?</span></div>
+          </div>
+          <div class="queued">Waiting for the run above…</div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Column 2: menu, sheet, notice -->
+  <div class="col" style="width:auto; flex:1; min-width: 0;">
+    <p class="cap"><b>Session menu</b>, from the Claude row.</p>
+    <div class="menu">
+      <div class="item hover">Send All Open Threads<span class="k">2</span></div>
+      <hr>
+      <div class="item">Start from an Existing Session…</div>
+      <div class="item">New Session</div>
+      <div class="item">Open in Terminal</div>
+      <hr>
+      <div class="note">Margin keeps its own session for this project. Your terminal sessions are never changed.</div>
+    </div>
+
+    <p class="cap" style="margin-top:10px"><b>Start from an existing session.</b> Sessions in this project's folder, newest first.</p>
+    <div class="sheet">
+      <h3>Start from an Existing Session</h3>
+      <p>Margin continues from a copy. The original isn't changed, and anything you say in it later won't carry over.</p>
+      <div class="sessions">
+        <div class="s sel"><div class="t">Draft the auth redesign spec with refresh-token rotation</div><div class="m">Today, 2:14 PM · 48 messages</div></div>
+        <div class="s"><div class="t">Fix the flaky rate-limit tests</div><div class="m">Yesterday, 4:40 PM · 12 messages</div></div>
+        <div class="s"><div class="t">Plan the billing v2 migration</div><div class="m">Dec 1 · 96 messages</div></div>
+      </div>
+      <div class="btns"><span class="btn">Cancel</span><span class="btn primary">Use Session</span></div>
+    </div>
+
+  </div>
+  <div class="col" style="width:100%">
+    <p class="cap"><b>In the document,</b> Claude's edit is an ordinary unread change.</p>
+    <div><span class="notice"><span class="d"></span><span><span class="ai">Claude</span> made <b>2 changes</b> since you last read</span><span class="rev">Review</span><span class="mar">Mark as read</span></span></div>
+  </div>
+</div>
+</body>
+</html>
