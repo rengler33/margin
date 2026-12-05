@@ -2,7 +2,10 @@
 //!
 //! The file on disk is the source of truth. [`Project::reconcile`] is the one
 //! place where a disk change becomes a revision, and therefore the one place
-//! that decides who authored it.
+//! that decides who authored it. [`Project::report_agent_edit`] sits beside
+//! it: an agent's hook saying "I just wrote this" is what lets reconcile
+//! name the agent, or corrects a revision reconcile recorded before the
+//! report arrived.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -16,7 +19,9 @@ use crate::git::GitRepo;
 use crate::model::*;
 use crate::now_ms;
 use crate::scan::{self, Scan, ScannedFile};
-use crate::store::{FileRow, NewRevision, ProjectRow, Store};
+use crate::store::{
+    AgentEditRow, AgentStamp, FileRow, NewAgentEdit, NewRevision, ProjectRow, Store,
+};
 
 /// A new file is treated as a renamed-and-edited old one when this much of
 /// its content matches a file that just disappeared.
@@ -46,6 +51,8 @@ struct Attribution {
     git_commit: Option<String>,
     ai_assisted: bool,
     baseline: bool,
+    /// The hook report that proves an agent made it.
+    agent: Option<AgentEditRow>,
 }
 
 impl Attribution {
@@ -56,6 +63,17 @@ impl Attribution {
             git_commit: None,
             ai_assisted: false,
             baseline: false,
+            agent: None,
+        }
+    }
+
+    /// An agent's hook reported writing exactly this content.
+    fn agent(report: AgentEditRow) -> Self {
+        Attribution {
+            kind: AuthorKind::Ai,
+            name: Some(report.agent_name.clone()),
+            agent: Some(report),
+            ..Self::external()
         }
     }
 
@@ -66,6 +84,19 @@ impl Attribution {
             ..Self::external()
         }
     }
+}
+
+/// What an agent's hook reported: it wrote `path` during one of Margin's runs.
+#[derive(Debug, Clone, Copy)]
+pub struct AgentEdit<'a> {
+    pub run_id: i64,
+    /// When the run began; a change older than that can't be its work.
+    pub run_started_at: i64,
+    /// The adapter's id and the name its edits are credited to.
+    pub agent: &'a str,
+    pub agent_name: &'a str,
+    pub session: Option<&'a str>,
+    pub path: &'a Path,
 }
 
 /// Everything one reconcile pass needs, gathered once.
@@ -350,8 +381,9 @@ impl Project {
     ///
     /// It is a git change only when a ref moved since the file's previous
     /// revision *and* the new content is exactly what HEAD has committed.
-    /// Nothing else is provable from here, so everything else is External —
-    /// including an agent's edits, until a hook or MCP call says otherwise.
+    /// It is an agent's only when its hook reported this very content (see
+    /// [`Project::record_disk_change`]). Nothing else is provable from here,
+    /// so everything else is External.
     fn attribute(
         &self,
         pass: &Pass<'_>,
@@ -379,6 +411,7 @@ impl Project {
                 git_commit: Some(change.commit),
                 ai_assisted: change.ai_assisted,
                 baseline: false,
+                agent: None,
             },
             None => Attribution::external(),
         }
@@ -391,11 +424,21 @@ impl Project {
         rel: &str,
         content: &str,
     ) -> Result<RevisionInfo> {
-        let previous_head = match row.current_rev {
-            Some(rev) => pass.store.revision_with_head(rev)?.1,
+        let previous = match row.current_rev {
+            Some(rev) => Some(pass.store.revision_with_head(rev)?),
             None => None,
         };
-        let who = self.attribute(pass, rel, content.as_bytes(), previous_head.as_deref());
+        // An agent's hook reporting this exact content, since the file was
+        // last recorded, is the signal that the agent wrote it.
+        let since = previous.as_ref().map_or(0, |(rev, _)| rev.created_at);
+        let hash = blob::hash(content.as_bytes());
+        let who = match pass.store.pending_agent_edit(row.id, &hash, since)? {
+            Some(report) => Attribution::agent(report),
+            None => {
+                let previous_head = previous.and_then(|(_, head)| head);
+                self.attribute(pass, rel, content.as_bytes(), previous_head.as_deref())
+            }
+        };
         self.record(pass, row.id, content, who)
     }
 
@@ -415,10 +458,77 @@ impl Project {
             git_commit: who.git_commit.as_deref(),
             ai_assisted: who.ai_assisted,
             baseline: who.baseline,
+            agent: who.agent.as_ref().map(|report| AgentStamp {
+                run_id: report.run_id,
+                session: report.session.as_deref(),
+            }),
             at: pass.now,
         })?;
+        if let Some(report) = &who.agent {
+            pass.store.consume_agent_edit(report.id, revision.id)?;
+        }
         settle_read_mark(pass.store, &revision)?;
         Ok(revision)
+    }
+
+    /// An agent's hook says it has just written `path`, during `run`.
+    ///
+    /// The report is stored for reconcile to match against the change when
+    /// the watcher delivers it. If reconcile got there first and recorded
+    /// the change as External, that revision is corrected here, provided it
+    /// is still the file's newest and was made during the run.
+    ///
+    /// Returns `false` when the path isn't a file Margin tracks.
+    pub fn report_agent_edit(&self, edit: &AgentEdit<'_>) -> Result<bool> {
+        let path = edit
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| edit.path.to_path_buf());
+        let Some(rel) = self.rel_path(&path) else {
+            return Ok(false);
+        };
+        let Ok(content) = std::fs::read(&path) else {
+            return Ok(false);
+        };
+        let hash = blob::hash(&content);
+        let store = self.lock();
+        store.transaction(|s| {
+            let Some(row) = s.live_file_at(&self.id, &rel)? else {
+                return Ok(false);
+            };
+            let stamp = AgentStamp {
+                run_id: edit.run_id,
+                session: edit.session,
+            };
+            let report = s.insert_agent_edit(&NewAgentEdit {
+                run_id: edit.run_id,
+                agent: edit.agent,
+                agent_name: edit.agent_name,
+                session: edit.session,
+                file_id: row.id,
+                blob_hash: &hash,
+                at: now_ms(),
+            })?;
+            if row.current_blob.as_deref() != Some(hash.as_str()) {
+                // The usual order: reconcile hasn't seen the change yet.
+                return Ok(true);
+            }
+            let Some(current) = row.current_rev else {
+                return Ok(true);
+            };
+            let revision = s.revision(current)?;
+            if revision.author_kind == AuthorKind::External
+                && !revision.baseline
+                && revision.created_at >= edit.run_started_at
+            {
+                s.reattribute_to_agent(revision.id, edit.agent_name, stamp)?;
+                s.consume_agent_edit(report, revision.id)?;
+            } else if revision.author_kind == AuthorKind::Ai {
+                // Already credited (a second report of the same content).
+                s.consume_agent_edit(report, revision.id)?;
+            }
+            Ok(true)
+        })
     }
 
     fn remember_stat(
@@ -644,6 +754,7 @@ impl Project {
                 git_commit: None,
                 ai_assisted: false,
                 baseline: false,
+                agent: None,
                 at: now_ms(),
             })?;
             if was_read {

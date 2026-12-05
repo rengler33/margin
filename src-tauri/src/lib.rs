@@ -2,17 +2,26 @@
 //! `margin-core`. No product logic lives here.
 
 mod commands;
+mod environment;
 mod menu;
+pub mod process;
 mod session;
+mod terminal;
 mod trace;
 mod windows;
 
+use margin_core::agents::Agents;
 use margin_core::Engine;
 use tauri::Manager;
 
 pub use session::AppState;
 
 pub fn run() {
+    // `margin thread reply …`: the same binary is the command agents use to
+    // read and answer threads. It never becomes the app.
+    if let Some(code) = margin_core::cli::from_process(&Agents::builtin()) {
+        std::process::exit(code);
+    }
     trace::point("process started");
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -43,6 +52,16 @@ pub fn run() {
             commands::set_thread_status,
             commands::delete_thread,
             commands::remember_anchors,
+            commands::agent_state,
+            commands::send_threads,
+            commands::stop_run,
+            commands::new_agent_session,
+            commands::agent_sessions,
+            commands::start_from_session,
+            commands::set_project_agent,
+            commands::set_default_agent,
+            commands::open_in_terminal,
+            commands::continue_here,
             commands::get_settings,
             commands::set_setting,
             commands::report_error,
@@ -54,6 +73,7 @@ pub fn run() {
             let engine = Engine::open(&Engine::default_data_dir())?;
             app.manage(AppState::new(engine));
             trace::point("history database open");
+            session::watch_store(app.handle());
             menu::install(app.handle())?;
             // `margin path/to/project` opens it directly; so does anything
             // that launches the app with a file or folder.
@@ -77,6 +97,10 @@ pub fn run() {
         .expect("error while starting Margin");
 
     app.run(|app, event| {
+        // An agent Margin started doesn't outlive it.
+        if let tauri::RunEvent::Exit = event {
+            app.state::<AppState>().stop_runs();
+        }
         #[cfg(target_os = "macos")]
         match event {
             // On macOS an app stays alive without windows; closing the last

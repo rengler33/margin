@@ -1,13 +1,17 @@
 //! The app-level SQLite database: projects, files, blobs, revisions, turns,
-//! threads, read markers and settings.
+//! threads, read markers, agent sessions and runs, and settings.
 //!
 //! This layer only knows about rows. Policy (who authored a change, when a
 //! file counts as read) lives in [`crate::project`].
+//!
+//! More than one process has it open at a time: the app, and the `margin`
+//! command an agent runs. Transactions therefore take the write lock up
+//! front, so two writers queue behind each other instead of one failing.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use crate::blob;
 use crate::error::{Error, Result};
@@ -123,6 +127,58 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE read_marks ADD COLUMN blob_hash TEXT REFERENCES blobs(hash);
     "#,
+    // 3 — sending threads to an agent (docs/specs/002-sending-threads.md).
+    // Beyond the spec's columns: `in_terminal` (the session was handed to the
+    // agent's own tool), `queued_at`, the agent's name and the revision an
+    // edit report became on `agent_edits`, and the run on comments and turns.
+    r#"
+    ALTER TABLE comments ADD COLUMN author_name TEXT;
+    ALTER TABLE comments ADD COLUMN run_id INTEGER;
+    ALTER TABLE projects ADD COLUMN agent TEXT;
+    ALTER TABLE turns ADD COLUMN agent_run INTEGER;
+
+    CREATE TABLE agent_sessions (
+        project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        agent       TEXT NOT NULL,
+        session_id  TEXT,
+        forked_from TEXT,
+        in_terminal INTEGER NOT NULL DEFAULT 0,
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (project_id, agent)
+    ) WITHOUT ROWID;
+
+    CREATE TABLE agent_runs (
+        id         INTEGER PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        agent      TEXT NOT NULL,
+        session_id TEXT,
+        token      TEXT NOT NULL,
+        thread_ids TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'queued',
+        error      TEXT,
+        queued_at  INTEGER NOT NULL,
+        started_at INTEGER,
+        ended_at   INTEGER
+    );
+    CREATE INDEX agent_runs_project ON agent_runs(project_id, id);
+    CREATE UNIQUE INDEX agent_runs_token ON agent_runs(token);
+
+    CREATE TABLE agent_edits (
+        id          INTEGER PRIMARY KEY,
+        run_id      INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+        agent       TEXT NOT NULL,
+        agent_name  TEXT NOT NULL,
+        session_id  TEXT,
+        file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        blob_hash   TEXT NOT NULL,
+        reported_at INTEGER NOT NULL,
+        -- The revision this report was matched to; NULL until reconcile
+        -- (or a late report) has used it.
+        revision_id INTEGER REFERENCES revisions(id) ON DELETE SET NULL
+    );
+    CREATE INDEX agent_edits_file ON agent_edits(file_id, blob_hash);
+    CREATE INDEX agent_edits_run ON agent_edits(run_id, file_id);
+    "#,
 ];
 
 #[derive(Debug, Clone)]
@@ -175,8 +231,36 @@ pub struct TurnRow {
     pub id: i64,
     pub author_kind: AuthorKind,
     pub author_name: Option<String>,
+    pub agent_session: Option<String>,
+    pub agent_run: Option<i64>,
     pub started_at: i64,
     pub ended_at: i64,
+}
+
+/// The run an agent's revision belongs to. Each run is a turn of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentStamp<'a> {
+    pub run_id: i64,
+    pub session: Option<&'a str>,
+}
+
+pub struct NewAgentEdit<'a> {
+    pub run_id: i64,
+    pub agent: &'a str,
+    pub agent_name: &'a str,
+    pub session: Option<&'a str>,
+    pub file_id: i64,
+    pub blob_hash: &'a str,
+    pub at: i64,
+}
+
+/// An edit report waiting to be matched to a revision.
+#[derive(Debug, Clone)]
+pub struct AgentEditRow {
+    pub id: i64,
+    pub run_id: i64,
+    pub agent_name: String,
+    pub session: Option<String>,
 }
 
 pub struct NewRevision<'a> {
@@ -191,6 +275,8 @@ pub struct NewRevision<'a> {
     pub ai_assisted: bool,
     /// The content predates Margin's knowledge of the project.
     pub baseline: bool,
+    /// Set for `ai` revisions.
+    pub agent: Option<AgentStamp<'a>>,
     pub at: i64,
 }
 
@@ -236,12 +322,26 @@ impl Store {
         &self.conn
     }
 
-    /// Run `f` inside a transaction; roll back if it fails.
+    /// Run `f` inside a transaction; roll back if it fails. Nested calls
+    /// join the transaction already open.
     pub fn transaction<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
-        let tx = self.conn.unchecked_transaction()?;
+        if !self.conn.is_autocommit() {
+            return f(self);
+        }
+        // Immediate: with another process writing, a transaction that reads
+        // first and writes later would fail instead of waiting its turn.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let out = f(self)?;
         tx.commit()?;
         Ok(out)
+    }
+
+    /// Changes every time another connection commits. The app polls it to
+    /// notice what the `margin` command wrote.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "data_version", |r| r.get(0))?)
     }
 
     // ── Projects ────────────────────────────────────────────────────────────
@@ -440,6 +540,22 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The live file at `rel_path`, if there is one.
+    pub fn live_file_at(&self, project_id: &str, rel_path: &str) -> Result<Option<FileRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM files f
+                     WHERE f.project_id = ?1 AND f.rel_path = ?2 AND f.deleted_at IS NULL",
+                    Self::FILE_COLS
+                ),
+                params![project_id, rel_path],
+                Self::file_from,
+            )
+            .optional()?)
+    }
+
     /// The most recently deleted file that used to live at `rel_path`.
     pub fn deleted_file_at(&self, project_id: &str, rel_path: &str) -> Result<Option<FileRow>> {
         Ok(self
@@ -615,23 +731,30 @@ impl Store {
                 |r| r.get(0),
             )?;
 
-            let last_turn: Option<(i64, String, Option<String>, i64)> = s
+            // The turn of the file's newest revision (not simply the newest
+            // turn: a late edit report can give an older revision a new one).
+            // id, author kind, author name, agent run, ended at
+            type LastTurn = (i64, String, Option<String>, Option<i64>, i64);
+            let last_turn: Option<LastTurn> = s
                 .conn
                 .query_row(
-                    "SELECT id, author_kind, author_name, ended_at FROM turns
-                     WHERE file_id = ?1 ORDER BY id DESC LIMIT 1",
-                    [new.file_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    "SELECT t.id, t.author_kind, t.author_name, t.agent_run, t.ended_at
+                     FROM revisions r JOIN turns t ON t.id = r.turn_id
+                     WHERE r.id = ?1",
+                    [parent],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
             let turn_id = match last_turn {
                 // The baseline is its own turn: whatever comes next, even
                 // from the same kind of author, is the first real change.
-                Some((id, kind, name, ended_at))
+                // So is each run of an agent.
+                Some((id, kind, name, agent_run, ended_at))
                     if !new.baseline
                         && !s.is_baseline_turn(id)?
                         && kind == new.author_kind.as_str()
                         && name.as_deref() == new.author_name
+                        && agent_run == new.agent.map(|a| a.run_id)
                         && new.at - ended_at <= TURN_IDLE_GAP_MS =>
                 {
                     s.conn.execute(
@@ -640,14 +763,13 @@ impl Store {
                     )?;
                     id
                 }
-                _ => {
-                    s.conn.execute(
-                        "INSERT INTO turns (file_id, author_kind, author_name, started_at, ended_at)
-                         VALUES (?1, ?2, ?3, ?4, ?4)",
-                        params![new.file_id, new.author_kind.as_str(), new.author_name, new.at],
-                    )?;
-                    s.conn.last_insert_rowid()
-                }
+                _ => s.insert_turn(
+                    new.file_id,
+                    new.author_kind,
+                    new.author_name,
+                    new.agent,
+                    new.at,
+                )?,
             };
 
             s.conn.execute(
@@ -678,20 +800,123 @@ impl Store {
         })
     }
 
+    fn insert_turn(
+        &self,
+        file_id: i64,
+        kind: AuthorKind,
+        name: Option<&str>,
+        agent: Option<AgentStamp<'_>>,
+        at: i64,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO turns (file_id, author_kind, author_name, agent_session, agent_run,
+                                started_at, ended_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            params![
+                file_id,
+                kind.as_str(),
+                name,
+                agent.and_then(|a| a.session),
+                agent.map(|a| a.run_id),
+                at
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
     pub fn turn(&self, id: i64) -> Result<TurnRow> {
         Ok(self.conn.query_row(
-            "SELECT id, author_kind, author_name, started_at, ended_at FROM turns WHERE id = ?1",
+            "SELECT id, author_kind, author_name, agent_session, agent_run, started_at, ended_at
+             FROM turns WHERE id = ?1",
             [id],
             |r| {
                 Ok(TurnRow {
                     id: r.get(0)?,
                     author_kind: AuthorKind::parse(&r.get::<_, String>(1)?),
                     author_name: r.get(2)?,
-                    started_at: r.get(3)?,
-                    ended_at: r.get(4)?,
+                    agent_session: r.get(3)?,
+                    agent_run: r.get(4)?,
+                    started_at: r.get(5)?,
+                    ended_at: r.get(6)?,
                 })
             },
         )?)
+    }
+
+    /// Give the file's newest revision to an agent after the fact: its hook
+    /// reported the edit only once the change had been recorded as External.
+    ///
+    /// The revision joins the turn before it when that is the same run's,
+    /// keeps its own turn when it has one to itself, and otherwise leaves
+    /// the External turn it was grouped into for a new one.
+    pub(crate) fn reattribute_to_agent(
+        &self,
+        rev_id: i64,
+        name: &str,
+        agent: AgentStamp<'_>,
+    ) -> Result<()> {
+        self.transaction(|s| {
+            let rev = s.revision(rev_id)?;
+            let old_turn = rev.turn_id;
+            let alone: bool = s.conn.query_row(
+                "SELECT COUNT(*) = 1 FROM revisions WHERE turn_id = ?1",
+                [old_turn],
+                |r| r.get(0),
+            )?;
+            let before = match rev.parent_id {
+                Some(parent) => Some(s.turn(s.revision(parent)?.turn_id)?),
+                None => None,
+            };
+            let joins = before.filter(|t| {
+                t.id != old_turn
+                    && t.author_kind == AuthorKind::Ai
+                    && t.agent_run == Some(agent.run_id)
+            });
+
+            let turn_id = if let Some(turn) = joins {
+                s.conn.execute(
+                    "UPDATE turns SET ended_at = ?2 WHERE id = ?1",
+                    params![turn.id, rev.created_at],
+                )?;
+                turn.id
+            } else if alone {
+                s.conn.execute(
+                    "UPDATE turns SET author_kind = 'ai', author_name = ?2, agent_session = ?3,
+                                      agent_run = ?4
+                     WHERE id = ?1",
+                    params![old_turn, name, agent.session, agent.run_id],
+                )?;
+                old_turn
+            } else {
+                s.insert_turn(
+                    rev.file_id,
+                    AuthorKind::Ai,
+                    Some(name),
+                    Some(agent),
+                    rev.created_at,
+                )?
+            };
+            s.conn.execute(
+                "UPDATE revisions SET author_kind = 'ai', author_name = ?2, turn_id = ?3
+                 WHERE id = ?1",
+                params![rev_id, name, turn_id],
+            )?;
+            if turn_id != old_turn {
+                if alone {
+                    s.conn
+                        .execute("DELETE FROM turns WHERE id = ?1", [old_turn])?;
+                } else {
+                    // The turn it left ends at its own last revision again.
+                    s.conn.execute(
+                        "UPDATE turns SET ended_at =
+                            (SELECT MAX(created_at) FROM revisions WHERE turn_id = ?1)
+                         WHERE id = ?1",
+                        [old_turn],
+                    )?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// The newest revisions across a whole project, newest first.
@@ -727,6 +952,65 @@ impl Store {
             [turn_id],
             |r| r.get(0),
         )?)
+    }
+
+    // ── Agent edit reports ──────────────────────────────────────────────────
+
+    /// Record that an agent's hook reported writing `blob_hash` to a file.
+    pub(crate) fn insert_agent_edit(&self, edit: &NewAgentEdit<'_>) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO agent_edits (run_id, agent, agent_name, session_id, file_id, blob_hash,
+                                      reported_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                edit.run_id,
+                edit.agent,
+                edit.agent_name,
+                edit.session,
+                edit.file_id,
+                edit.blob_hash,
+                edit.at
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// A report not yet matched to a revision that says an agent wrote
+    /// exactly this content, no earlier than `since`. A report older than
+    /// the file's current revision describes a state the file has left.
+    pub(crate) fn pending_agent_edit(
+        &self,
+        file_id: i64,
+        blob_hash: &str,
+        since: i64,
+    ) -> Result<Option<AgentEditRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, run_id, agent_name, session_id FROM agent_edits
+                 WHERE file_id = ?1 AND blob_hash = ?2 AND revision_id IS NULL
+                   AND reported_at >= ?3
+                 ORDER BY id DESC LIMIT 1",
+                params![file_id, blob_hash, since],
+                |r| {
+                    Ok(AgentEditRow {
+                        id: r.get(0)?,
+                        run_id: r.get(1)?,
+                        agent_name: r.get(2)?,
+                        session: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Tie a report to the revision it explains, so it is used only once.
+    pub(crate) fn consume_agent_edit(&self, id: i64, revision_id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE agent_edits SET revision_id = ?2 WHERE id = ?1",
+            params![id, revision_id],
+        )?;
+        Ok(())
     }
 
     // ── Read markers ────────────────────────────────────────────────────────
@@ -833,6 +1117,7 @@ mod tests {
             git_commit: None,
             ai_assisted: false,
             baseline: false,
+            agent: None,
             at,
         }
     }

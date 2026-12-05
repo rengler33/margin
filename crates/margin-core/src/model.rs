@@ -2,10 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Who made a change. Mirrors `author_kind` in the spec's data model.
+/// Who made a change or wrote a comment. Mirrors `author_kind` in the
+/// spec's data model.
 ///
-/// `Ai` exists in the model from day one but nothing in v0 produces it: it
-/// requires a hook or MCP signal, never a guess.
+/// `Ai` is never a guess: a revision gets it only when the agent's hook
+/// reported the edit, and a comment only when it was written inside a run
+/// Margin started. Both carry the agent's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuthorKind {
@@ -13,6 +15,9 @@ pub enum AuthorKind {
     Ai,
     Git,
     External,
+    /// Comments only: written with the `margin` command outside a run, so
+    /// by some agent or script Margin can't name.
+    Agent,
 }
 
 impl AuthorKind {
@@ -22,6 +27,7 @@ impl AuthorKind {
             AuthorKind::Ai => "ai",
             AuthorKind::Git => "git",
             AuthorKind::External => "external",
+            AuthorKind::Agent => "agent",
         }
     }
 
@@ -30,6 +36,7 @@ impl AuthorKind {
             "user" => AuthorKind::User,
             "ai" => AuthorKind::Ai,
             "git" => AuthorKind::Git,
+            "agent" => AuthorKind::Agent,
             _ => AuthorKind::External,
         }
     }
@@ -409,13 +416,31 @@ impl ThreadStatus {
     }
 }
 
+/// What an agent's run changed in the thread's file, for the chip on its
+/// reply. The comparison runs from just before its first edit to its last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentChanges {
+    /// Separate changed regions between the two revisions.
+    pub count: usize,
+    /// The revision before the run's first edit; `None` if the file began
+    /// with it.
+    pub from_rev: Option<i64>,
+    pub to_rev: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentInfo {
     pub id: i64,
     pub author_kind: AuthorKind,
+    /// The agent's name, for `ai` comments.
+    pub author_name: Option<String>,
     pub body: String,
     pub created_at: i64,
+    /// Set on the last comment a run left in the thread, when that run
+    /// also changed the file.
+    pub changes: Option<CommentChanges>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -435,6 +460,122 @@ pub struct ThreadInfo {
     pub created_rev: Option<i64>,
     pub created_at: i64,
     pub comments: Vec<CommentInfo>,
+}
+
+// ── Agents ──────────────────────────────────────────────────────────────────
+
+/// An agent Margin knows how to drive, as the interface sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInfo {
+    /// Stable id: `claude-code`.
+    pub id: String,
+    /// The name on bylines and buttons: "Claude".
+    pub name: String,
+    pub installed: bool,
+    /// How to get it, for when it isn't installed.
+    pub install_hint: String,
+    /// It can start from a copy of one of its own sessions.
+    pub can_fork: bool,
+}
+
+/// Margin's own session with one agent in one project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    /// `false` until the first run has started one (and after New Session).
+    pub started: bool,
+    /// Runs sent into this session so far.
+    pub conversations: usize,
+    pub updated_at: Option<i64>,
+    /// The next run will start from a copy of one of the agent's own
+    /// sessions.
+    pub starts_from_copy: bool,
+    /// Handed to the agent's own tool in a terminal; Margin doesn't send
+    /// to it until the user comes back.
+    pub in_terminal: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunStatus {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+impl RunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunStatus::Queued => "queued",
+            RunStatus::Running => "running",
+            RunStatus::Done => "done",
+            RunStatus::Failed => "failed",
+            RunStatus::Stopped => "stopped",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "queued" => RunStatus::Queued,
+            "running" => RunStatus::Running,
+            "done" => RunStatus::Done,
+            "stopped" => RunStatus::Stopped,
+            _ => RunStatus::Failed,
+        }
+    }
+
+    /// Still waiting or working.
+    pub fn is_active(self) -> bool {
+        matches!(self, RunStatus::Queued | RunStatus::Running)
+    }
+}
+
+/// One Send: some threads handed to an agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunInfo {
+    pub id: i64,
+    pub agent: String,
+    pub thread_ids: Vec<i64>,
+    pub status: RunStatus,
+    /// What the agent is doing right now ("Reading auth-redesign.md").
+    pub progress: Option<String>,
+    /// Why it failed, in one line.
+    pub error: Option<String>,
+    pub queued_at: i64,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+}
+
+/// Everything the Threads tab shows about agents for the open project.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentState {
+    /// The agent this project uses.
+    pub agent: AgentInfo,
+    /// Every agent Margin can drive, installed or not.
+    pub agents: Vec<AgentInfo>,
+    /// The agent new projects start with.
+    pub default_agent: String,
+    pub session: SessionInfo,
+    /// Runs that are waiting or working, and the latest finished run of
+    /// each thread, oldest first.
+    pub runs: Vec<RunInfo>,
+}
+
+/// One of the agent's own sessions in the project's folder, offered by
+/// "Start from an existing session".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalSession {
+    pub id: String,
+    /// Its first prompt.
+    pub title: String,
+    pub last_used_at: i64,
+    pub messages: usize,
 }
 
 #[cfg(test)]
@@ -728,12 +869,28 @@ mod tests {
             offset_hint: 12,
             created_rev: Some(7),
             created_at: 9,
-            comments: vec![CommentInfo {
-                id: 2,
-                author_kind: AuthorKind::User,
-                body: "b".into(),
-                created_at: 9,
-            }],
+            comments: vec![
+                CommentInfo {
+                    id: 2,
+                    author_kind: AuthorKind::User,
+                    author_name: None,
+                    body: "b".into(),
+                    created_at: 9,
+                    changes: None,
+                },
+                CommentInfo {
+                    id: 3,
+                    author_kind: AuthorKind::Ai,
+                    author_name: Some("Claude".into()),
+                    body: "done".into(),
+                    created_at: 10,
+                    changes: Some(CommentChanges {
+                        count: 2,
+                        from_rev: Some(7),
+                        to_rev: 9,
+                    }),
+                },
+            ],
         };
         assert_eq!(
             to_value(thread).unwrap(),
@@ -741,8 +898,77 @@ mod tests {
                 "id": 1, "fileId": 3, "kind": "note", "status": "open",
                 "quote": "q", "prefix": "p", "suffix": "s", "offsetHint": 12,
                 "createdRev": 7, "createdAt": 9,
-                "comments": [{ "id": 2, "authorKind": "user", "body": "b", "createdAt": 9 }],
+                "comments": [
+                    { "id": 2, "authorKind": "user", "authorName": null, "body": "b",
+                      "createdAt": 9, "changes": null },
+                    { "id": 3, "authorKind": "ai", "authorName": "Claude", "body": "done",
+                      "createdAt": 10, "changes": { "count": 2, "fromRev": 7, "toRev": 9 } },
+                ],
             })
+        );
+        assert_eq!(to_value(AuthorKind::Agent).unwrap(), json!("agent"));
+    }
+
+    #[test]
+    fn agent_wire_format_matches_the_frontend() {
+        let agent = AgentInfo {
+            id: "claude-code".into(),
+            name: "Claude".into(),
+            installed: true,
+            install_hint: "hint".into(),
+            can_fork: true,
+        };
+        let state = AgentState {
+            agent: agent.clone(),
+            agents: vec![agent],
+            default_agent: "claude-code".into(),
+            session: SessionInfo {
+                started: true,
+                conversations: 3,
+                updated_at: Some(5),
+                starts_from_copy: false,
+                in_terminal: false,
+            },
+            runs: vec![RunInfo {
+                id: 4,
+                agent: "claude-code".into(),
+                thread_ids: vec![1, 2],
+                status: RunStatus::Running,
+                progress: Some("Reading a.md".into()),
+                error: None,
+                queued_at: 1,
+                started_at: Some(2),
+                ended_at: None,
+            }],
+        };
+        let agent_json = json!({
+            "id": "claude-code", "name": "Claude", "installed": true,
+            "installHint": "hint", "canFork": true,
+        });
+        assert_eq!(
+            to_value(state).unwrap(),
+            json!({
+                "agent": agent_json, "agents": [agent_json], "defaultAgent": "claude-code",
+                "session": {
+                    "started": true, "conversations": 3, "updatedAt": 5,
+                    "startsFromCopy": false, "inTerminal": false,
+                },
+                "runs": [{
+                    "id": 4, "agent": "claude-code", "threadIds": [1, 2], "status": "running",
+                    "progress": "Reading a.md", "error": null,
+                    "queuedAt": 1, "startedAt": 2, "endedAt": null,
+                }],
+            })
+        );
+        assert_eq!(
+            to_value(ExternalSession {
+                id: "s".into(),
+                title: "Draft the spec".into(),
+                last_used_at: 7,
+                messages: 48,
+            })
+            .unwrap(),
+            json!({ "id": "s", "title": "Draft the spec", "lastUsedAt": 7, "messages": 48 })
         );
     }
 }

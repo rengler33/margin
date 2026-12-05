@@ -7,7 +7,9 @@
  */
 
 import type {
+  AgentState,
   CommitInfo,
+  ExternalSession,
   FileDiff,
   FileDoc,
   HunkRef,
@@ -16,6 +18,7 @@ import type {
   Point,
   ProjectState,
   RecentProject,
+  RunInfo,
   SaveOutcome,
   ThreadInfo,
   ThreadStatus,
@@ -63,6 +66,24 @@ export interface Backend {
   deleteThread(threadId: number): Promise<void>;
   /** Tell the engine where each thread's text was found: [threadId, offset]. */
   rememberAnchors(fileId: number, found: Array<[number, number]>): Promise<void>;
+
+  /** The project's agent, its session and its runs. */
+  agentState(): Promise<AgentState>;
+  /** Queue one run for these threads (open, not notes, on one file). */
+  sendThreads(threadIds: number[]): Promise<RunInfo>;
+  stopRun(runId: number): Promise<void>;
+  /** Forget the session; the next Send starts a fresh one. */
+  newAgentSession(): Promise<void>;
+  /** The agent's own sessions in this project's folder, newest first. */
+  agentSessions(): Promise<ExternalSession[]>;
+  /** Make the next Send start from a copy of one of them. */
+  startFromSession(sessionId: string): Promise<void>;
+  setProjectAgent(agent: string): Promise<void>;
+  setDefaultAgent(agent: string): Promise<void>;
+  /** Carry on the session in the agent's own tool. */
+  openInTerminal(): Promise<void>;
+  /** Back from the terminal: Margin may send again. */
+  continueHere(): Promise<void>;
 
   getSettings(): Promise<Record<string, string>>;
   setSetting(key: string, value: string): Promise<void>;
@@ -132,6 +153,17 @@ async function tauriBackend(): Promise<Backend> {
     setThreadStatus: (threadId, status) => invoke("set_thread_status", { threadId, status }),
     deleteThread: (threadId) => invoke("delete_thread", { threadId }),
     rememberAnchors: (fileId, found) => invoke("remember_anchors", { fileId, found }),
+
+    agentState: () => invoke("agent_state"),
+    sendThreads: (threadIds) => invoke("send_threads", { threadIds }),
+    stopRun: (runId) => invoke("stop_run", { runId }),
+    newAgentSession: () => invoke("new_agent_session"),
+    agentSessions: () => invoke("agent_sessions"),
+    startFromSession: (sessionId) => invoke("start_from_session", { sessionId }),
+    setProjectAgent: (agent) => invoke("set_project_agent", { agent }),
+    setDefaultAgent: (agent) => invoke("set_default_agent", { agent }),
+    openInTerminal: () => invoke("open_in_terminal"),
+    continueHere: () => invoke("continue_here"),
 
     getSettings: () => invoke("get_settings"),
     setSetting: (key, value) => invoke("set_setting", { key, value }),

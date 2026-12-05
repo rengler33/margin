@@ -2,13 +2,15 @@
   import { onMount } from "svelte";
   import { app, PANELS } from "../app.svelte";
   import { backend } from "../ipc";
-  import type { FileChange, ProjectState } from "../types";
+  import { finished } from "../agent";
+  import type { AgentState, FileChange, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
   import Resizer from "./Resizer.svelte";
   import ReviewToolbar from "./ReviewToolbar.svelte";
+  import SessionSheet from "./SessionSheet.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Toolbar from "./Toolbar.svelte";
   import UnreadBanner from "./UnreadBanner.svelte";
@@ -123,6 +125,36 @@
       stale = true;
     };
   });
+
+  // The project's agent: its session and what it is working on.
+  $effect(() => {
+    const projectId = app.project?.id;
+    if (projectId === undefined) return;
+    let stale = false;
+    backend
+      .agentState()
+      .then((agent) => {
+        if (!stale) app.agent = agent;
+      })
+      // Sending is an extra: without it the threads still work.
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
+
+  /** An agent replied or was credited with an edit, through the `margin`
+   * command or as its run ended: show what the threads and the file say now. */
+  function agentWrote() {
+    editor?.reloadThreads();
+    void editor?.reloadInfo();
+  }
+
+  function onAgent(agent: AgentState) {
+    const ended = finished(app.agent, agent).length > 0;
+    app.agent = agent;
+    if (ended) agentWrote();
+  }
 
   /** Anything that swaps the project out from under the editor saves first. */
   async function replaceProject(action: () => Promise<unknown>) {
@@ -259,6 +291,8 @@
           void editor?.refresh();
         }
       }),
+      backend.on<AgentState>("agent:updated", onAgent),
+      backend.on<null>("store:changed", agentWrote),
       backend.on<[string, string]>("settings:changed", ([key, value]) =>
         app.applySetting(key, value),
       ),
@@ -369,6 +403,10 @@
 
   {#if projectMenu}
     <ProjectMenu onClose={() => (projectMenu = false)} onOpen={replaceProject} />
+  {/if}
+
+  {#if app.choosingSession}
+    <SessionSheet {now} />
   {/if}
 
   {#if app.error}

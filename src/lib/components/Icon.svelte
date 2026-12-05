@@ -7,6 +7,9 @@
     folder:
       '<path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2h6.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5z"/>',
     search: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>',
+    // The mark for an agent; filled, unlike the line icons.
+    spark:
+      '<path d="M10 1.9c.5 4.1 2.1 7 6.9 8.1-4.8 1.1-6.4 4-6.9 8.1-.5-4.1-2.1-7-6.9-8.1 4.8-1.1 6.4-4 6.9-8.1z" fill="currentColor" stroke="none"/>',
     "chevron-down": '<path d="M6 8l4 4 4-4"/>',
     "chevron-right": '<path d="M8 6l4 4-4 4"/>',
     back: '<path d="M12 5l-5 5 5 5"/>',

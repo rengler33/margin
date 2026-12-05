@@ -471,6 +471,12 @@
     }
   }
 
+  /** Threads changed somewhere other than this window: an agent replied. */
+  export function reloadThreads() {
+    const id = session?.fileId;
+    if (id !== undefined) void loadThreads(id);
+  }
+
   export function clearChanges() {
     view?.dispatch({ effects: setChanged.of({ ranges: [], author: "external" }) });
   }

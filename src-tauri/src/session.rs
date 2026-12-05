@@ -1,18 +1,31 @@
 //! The open project and its watcher.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
+use margin_core::agents::Agents;
 use margin_core::git::GitRepo;
 use margin_core::watch::{Batch, ProjectWatcher, Targets};
-use margin_core::{Engine, Project, ProjectState};
+use margin_core::{Engine, Project, ProjectState, Runner, RunnerConfig};
 use tauri::{AppHandle, Emitter, Manager};
+
+use crate::process::OsProcesses;
 
 /// Emitted with the full [`ProjectState`] whenever anything in it may have
 /// changed: files, unread markers, git status.
 pub const PROJECT_UPDATED: &str = "project:updated";
 /// Emitted with a `FileChange` for each file that changed on disk.
 pub const FILE_CHANGED: &str = "file:changed";
+/// Emitted with the open project's `AgentState` whenever its runs, its
+/// session or its agent change.
+pub const AGENT_UPDATED: &str = "agent:updated";
+/// Emitted when the `margin` command has written to the database: threads
+/// and authorship may have changed under the windows.
+pub const STORE_CHANGED: &str = "store:changed";
+
+/// How often to look for writes by the `margin` command.
+const STORE_POLL: Duration = Duration::from_millis(400);
 
 pub struct Session {
     pub project: Arc<Project>,
@@ -22,6 +35,7 @@ pub struct Session {
 pub struct AppState {
     pub engine: Engine,
     session: Mutex<Option<Session>>,
+    runner: OnceLock<Runner>,
 }
 
 impl AppState {
@@ -29,6 +43,30 @@ impl AppState {
         AppState {
             engine,
             session: Mutex::new(None),
+            runner: OnceLock::new(),
+        }
+    }
+
+    /// The queue that sends threads to agents. Made on first use, off the
+    /// main thread: finding the agents' tools means asking the login shell
+    /// for its `PATH`, which can take a moment.
+    pub fn runner(&self, app: &AppHandle) -> &Runner {
+        self.runner.get_or_init(|| {
+            let app = app.clone();
+            self.engine.runner(RunnerConfig {
+                agents: Agents::builtin(),
+                processes: Arc::new(OsProcesses),
+                env: crate::environment::resolve(),
+                margin: std::env::current_exe().unwrap_or_else(|_| "margin".into()),
+                on_change: Box::new(move |project_id| emit_agent(&app, project_id)),
+            })
+        })
+    }
+
+    /// Stop every run, as the app quits. Nothing to do if none was started.
+    pub fn stop_runs(&self) {
+        if let Some(runner) = self.runner.get() {
+            runner.stop_all();
         }
     }
 
@@ -118,5 +156,51 @@ pub fn emit_project(app: &AppHandle, project: &Project) {
             let _ = app.emit(PROJECT_UPDATED, state);
         }
         Err(e) => eprintln!("margin: couldn't read project state: {e}"),
+    }
+}
+
+/// Tell the windows about the open project's agent, if `project_id` is it.
+pub fn emit_agent(app: &AppHandle, project_id: &str) {
+    let state = app.state::<AppState>();
+    let (Some(runner), Some(project)) = (state.runner.get(), state.project()) else {
+        return;
+    };
+    if project.id() != project_id {
+        return;
+    }
+    match runner.state(&project) {
+        Ok(agent) => {
+            let _ = app.emit(AGENT_UPDATED, agent);
+        }
+        Err(e) => eprintln!("margin: couldn't read agent state: {e}"),
+    }
+}
+
+/// Get the runner ready and watch for writes by the `margin` command, which
+/// is another process on the same database.
+pub fn watch_store(app: &AppHandle) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("margin-store-watch".into())
+        .spawn(move || {
+            let state = app.state::<AppState>();
+            state.runner(&app);
+            let mut seen = state.engine.data_version().ok();
+            loop {
+                std::thread::sleep(STORE_POLL);
+                let now = state.engine.data_version().ok();
+                if now == seen {
+                    continue;
+                }
+                seen = now;
+                let _ = app.emit(STORE_CHANGED, ());
+                if let Some(project) = state.project() {
+                    emit_project(&app, &project);
+                    emit_agent(&app, project.id());
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("margin: couldn't watch for the margin command's writes: {e}");
     }
 }

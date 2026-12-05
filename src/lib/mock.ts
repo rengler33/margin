@@ -13,7 +13,11 @@ import type { Backend, Unlisten } from "./ipc";
 import { diffItems, tokens } from "./review/linediff";
 import { splitLines } from "./review/redline";
 import type {
+  AgentInfo,
+  AgentState,
   AuthorKind,
+  CommentChanges,
+  ExternalSession,
   FileDiff,
   FileDoc,
   FileEntry,
@@ -26,6 +30,8 @@ import type {
   ProjectState,
   RecentProject,
   RevisionInfo,
+  RunInfo,
+  SessionInfo,
   ThreadInfo,
   Timeline,
   TimelineEntry,
@@ -210,16 +216,25 @@ export function mockBackend(): Backend {
   const files = new Map<number, MockFile>();
   const settings: Record<string, string> = {};
 
-  const addRevision = (file: MockFile, content: string, kind: AuthorKind, at: number, baseline = false) => {
+  const addRevision = (
+    file: MockFile,
+    content: string,
+    kind: AuthorKind,
+    at: number,
+    baseline = false,
+    name: string | null = null,
+  ) => {
     const previous = file.revisions[file.revisions.length - 1];
+    // Each of an agent's runs is a turn of its own.
+    const continues = previous && previous.authorKind === kind && !previous.baseline && kind !== "ai";
     const revision = {
       id: nextRev++,
       fileId: file.entry.id,
       parentId: previous?.id ?? null,
-      turnId: previous && previous.authorKind === kind && !previous.baseline ? previous.turnId : nextRev,
+      turnId: continues ? previous.turnId : nextRev,
       blobHash: hashOf(content),
       authorKind: kind,
-      authorName: null,
+      authorName: name,
       createdAt: at,
       gitCommit: null,
       aiAssisted: false,
@@ -229,6 +244,7 @@ export function mockBackend(): Backend {
     file.revisions.push(revision);
     file.content = content;
     file.entry.lastAuthorKind = kind;
+    file.entry.lastAuthorName = name;
     file.entry.lastChangedAt = at;
     return revision;
   };
@@ -288,7 +304,14 @@ export function mockBackend(): Backend {
       offsetHint: at,
       createdRev: file.revisions[file.revisions.length - 1].id,
       createdAt: minutesAgo(20),
-      comments: bodies.map((body, i) => ({ id: nextComment++, authorKind: "user", body, createdAt: minutesAgo(20 - i) })),
+      comments: bodies.map((body, i) => ({
+        id: nextComment++,
+        authorKind: "user",
+        authorName: null,
+        body,
+        createdAt: minutesAgo(20 - i),
+        changes: null,
+      })),
     });
   };
   seedThread("specs/auth-redesign.md", "question", "stored in an httpOnly cookie scoped to `/auth`", [
@@ -461,7 +484,7 @@ export function mockBackend(): Backend {
             wordsRemoved: pending.reduce((n, h) => n + h.wordsRemoved, 0),
             authors: [...new Set(since.map((r) => r.authorKind))].map((kind) => ({
               kind,
-              name: null,
+              name: since.find((r) => r.authorKind === kind)?.authorName ?? null,
               turns: new Set(since.filter((r) => r.authorKind === kind).map((r) => r.turnId)).size,
             })),
           }
@@ -503,6 +526,143 @@ export function mockBackend(): Backend {
     emit("project:updated", state());
   };
   Object.assign(window, { __mock: { externalWrite, files, state } });
+
+  // An agent, as the Threads tab sees one. A run plays out on timers: it
+  // reads, edits the file if a change was asked for, and replies.
+  // `?agent=missing` is Claude Code not being installed.
+  const claude: AgentInfo = {
+    id: "claude-code",
+    name: "Claude",
+    installed: params.get("agent") !== "missing",
+    installHint: "Install Claude Code from claude.com/claude-code, then run claude in a terminal once to sign in.",
+    canFork: true,
+  };
+  const NO_SESSION: SessionInfo = {
+    started: false,
+    conversations: 0,
+    updatedAt: null,
+    startsFromCopy: false,
+    inTerminal: false,
+  };
+  const STEP_MS = 900;
+  let session: SessionInfo = { ...NO_SESSION };
+  let nextRun = 1;
+  const runs: RunInfo[] = [];
+  let step: ReturnType<typeof setTimeout> | null = null;
+  const theirSessions: ExternalSession[] = [
+    { id: "s-auth", title: "Draft the auth redesign spec with refresh-token rotation", lastUsedAt: minutesAgo(226), messages: 48 },
+    { id: "s-tests", title: "Fix the flaky rate-limit tests", lastUsedAt: minutesAgo(1520), messages: 12 },
+    { id: "s-billing", title: "Plan the billing v2 migration", lastUsedAt: minutesAgo(4500), messages: 96 },
+  ];
+  const active = (run: RunInfo) => run.status === "queued" || run.status === "running";
+
+  const agentState = (): AgentState => {
+    // What is waiting or working, and each thread's last run.
+    const latest = new Map<number, number>();
+    for (const run of runs) for (const id of run.threadIds) latest.set(id, run.id);
+    return structuredClone({
+      agent: claude,
+      agents: [claude],
+      defaultAgent: claude.id,
+      session,
+      runs: runs.filter((run) => active(run) || run.threadIds.some((id) => latest.get(id) === run.id)),
+    });
+  };
+  const announce = () => emit("agent:updated", agentState());
+
+  const finish = (run: RunInfo, status: RunInfo["status"], error: string | null = null) => {
+    run.status = status;
+    run.error = error;
+    run.progress = null;
+    run.endedAt = Date.now();
+    announce();
+    startNext();
+  };
+
+  const startNext = () => {
+    if (runs.some((run) => run.status === "running")) return;
+    const run = runs.find((r) => r.status === "queued");
+    if (!run) return;
+    run.status = "running";
+    run.startedAt = Date.now();
+    if (!claude.installed) {
+      finish(run, "failed", `Claude isn’t installed. ${claude.installHint}`);
+      return;
+    }
+    const sent = run.threadIds.map(thread).filter((t) => t.status === "open");
+    if (!sent.length) {
+      finish(run, "failed", "The thread is no longer open.");
+      return;
+    }
+    session = {
+      ...session,
+      started: true,
+      startsFromCopy: false,
+      conversations: session.conversations + 1,
+      updatedAt: Date.now(),
+    };
+    const file = get(sent[0].fileId);
+    const name = file.entry.relPath.slice(file.entry.relPath.lastIndexOf("/") + 1);
+    let changes: CommentChanges | null = null;
+
+    const edit = () => {
+      const asked = sent.filter((t) => t.kind === "changeRequest" && file.content.includes(t.quote));
+      if (!asked.length) return;
+      const before = file.revisions[file.revisions.length - 1].id;
+      const content = asked.reduce((text, t) => text.replace(t.quote, `${t.quote} by default`), file.content);
+      const revision = addRevision(file, content, "ai", Date.now(), false, claude.name);
+      changes = { count: asked.length, fromRev: before, toRev: revision.id };
+      emit("file:changed", {
+        fileId: file.entry.id,
+        relPath: file.entry.relPath,
+        kind: { type: "modified" },
+        revision: info(revision),
+      });
+      emit("project:updated", state());
+    };
+    const reply = () => {
+      for (const t of sent) {
+        const changed = changes !== null && t.kind === "changeRequest";
+        t.comments.push({
+          id: nextComment++,
+          authorKind: "ai",
+          authorName: claude.name,
+          body: changed
+            ? "Done. It now reads as a default, and I left the rest of the section as it was."
+            : "It follows from the goal stated above it. Nothing else in the file depends on it, so it can stay as written.",
+          createdAt: Date.now(),
+          changes,
+        });
+      }
+      emit("store:changed", null);
+      emit("project:updated", state());
+    };
+
+    const script: Array<[string, () => void]> = [
+      ["Reading the thread", () => {}],
+      [`Reading ${name}`, () => {}],
+    ];
+    if (sent.some((t) => t.kind === "changeRequest")) script.push([`Editing ${name}`, edit]);
+    script.push(["Replying", reply]);
+    const play = (at: number) => {
+      const [progress, action] = script[at];
+      run.progress = progress;
+      announce();
+      step = setTimeout(() => {
+        action();
+        if (at + 1 < script.length) play(at + 1);
+        else finish(run, "done");
+      }, STEP_MS);
+    };
+    play(0);
+  };
+
+  /** The session can't be changed under a run, as in the engine. */
+  const changeSession = (change: () => void) => {
+    if (runs.some(active)) throw new Error("Wait for Claude to finish, or stop it, first");
+    change();
+    announce();
+  };
 
   return {
     view: params.get("view") === "welcome" ? "welcome" : "main",
@@ -657,7 +817,9 @@ export function mockBackend(): Backend {
         status: "open",
         createdRev: file.revisions[file.revisions.length - 1].id,
         createdAt: Date.now(),
-        comments: [{ id: nextComment++, authorKind: "user", body: body.trim(), createdAt: Date.now() }],
+        comments: [
+          { id: nextComment++, authorKind: "user", authorName: null, body: body.trim(), createdAt: Date.now(), changes: null },
+        ],
       };
       threads.push(created);
       emit("project:updated", state());
@@ -665,7 +827,14 @@ export function mockBackend(): Backend {
     },
     replyThread: async (threadId, body) => {
       const t = thread(threadId);
-      t.comments.push({ id: nextComment++, authorKind: "user", body: body.trim(), createdAt: Date.now() });
+      t.comments.push({
+        id: nextComment++,
+        authorKind: "user",
+        authorName: null,
+        body: body.trim(),
+        createdAt: Date.now(),
+        changes: null,
+      });
       t.status = "open";
       emit("project:updated", state());
       return structuredClone(t);
@@ -682,6 +851,62 @@ export function mockBackend(): Backend {
     },
     rememberAnchors: async (_fileId, found) => {
       for (const [id, offset] of found) thread(id).offsetHint = offset;
+    },
+
+    agentState: async () => agentState(),
+    sendThreads: async (threadIds) => {
+      const ids = [...new Set(threadIds)].sort((a, b) => a - b);
+      if (!ids.length) throw new Error("There are no open threads to send");
+      if (ids.map(thread).some((t) => t.kind === "note")) throw new Error("Notes are private and are never sent");
+      if (session.inTerminal) {
+        throw new Error("Claude’s session is open in Terminal. Choose Continue Here first.");
+      }
+      if (runs.some((run) => active(run) && run.threadIds.some((id) => ids.includes(id)))) {
+        throw new Error("Claude already has this thread");
+      }
+      const run: RunInfo = {
+        id: nextRun++,
+        agent: claude.id,
+        threadIds: ids,
+        status: "queued",
+        progress: null,
+        error: null,
+        queuedAt: Date.now(),
+        startedAt: null,
+        endedAt: null,
+      };
+      runs.push(run);
+      const queued = structuredClone(run);
+      announce();
+      startNext();
+      return queued;
+    },
+    stopRun: async (runId) => {
+      const run = runs.find((r) => r.id === runId);
+      if (!run || !active(run)) return;
+      if (run.status === "running" && step) clearTimeout(step);
+      finish(run, "stopped");
+    },
+    newAgentSession: async () => changeSession(() => (session = { ...NO_SESSION })),
+    agentSessions: async () => structuredClone(theirSessions),
+    startFromSession: async (sessionId) => {
+      if (!theirSessions.some((s) => s.id === sessionId)) throw new Error("That session is gone");
+      changeSession(() => (session = { ...NO_SESSION, startsFromCopy: true, updatedAt: Date.now() }));
+    },
+    setProjectAgent: async (agent) => {
+      if (agent !== claude.id) throw new Error(`Margin doesn't know an agent called ${agent}`);
+    },
+    setDefaultAgent: async (agent) => {
+      if (agent !== claude.id) throw new Error(`Margin doesn't know an agent called ${agent}`);
+    },
+    // No terminal to open here; the session is simply marked as away.
+    openInTerminal: async () => {
+      if (!session.started) throw new Error("Send a thread to Claude first; there is no session yet");
+      changeSession(() => (session = { ...session, inTerminal: true }));
+    },
+    continueHere: async () => {
+      session = { ...session, inTerminal: false };
+      announce();
     },
 
     getSettings: async () => ({ ...settings }),

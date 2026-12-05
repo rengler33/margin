@@ -51,6 +51,8 @@ export function authorLabel(kind: AuthorKind, name: string | null): string {
       return name ? `Git · ${name}` : "Git";
     case "external":
       return "External";
+    case "agent":
+      return "Agent";
   }
 }
 
@@ -154,6 +156,8 @@ export function turnSummary(turn: TurnInfo): string {
     case "ai":
       return plural(turn.changes, "change") + where;
     case "external":
+    // Never a revision's author; here for completeness.
+    case "agent":
       return "Changed outside Margin" + (where ? ` ·${where.replace(" in ", " ")}` : "");
   }
 }

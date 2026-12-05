@@ -10,6 +10,7 @@ use crate::git::GitRepo;
 use crate::model::{ProjectKind, RecentProject};
 use crate::now_ms;
 use crate::project::Project;
+use crate::runs::{Runner, RunnerConfig};
 use crate::scan::is_markdown;
 use crate::store::{ProjectRow, Store};
 
@@ -31,22 +32,66 @@ impl Engine {
             .join("Margin")
     }
 
+    /// Open the database as the app: the one long-lived owner of the data
+    /// folder.
     pub fn open(data_dir: &Path) -> Result<Engine> {
-        std::fs::create_dir_all(data_dir).at(data_dir)?;
-        let engine = Engine {
-            store: Arc::new(Mutex::new(Store::open(&data_dir.join("margin.db"))?)),
-            data_dir: data_dir.to_path_buf(),
-        };
+        let engine = Self::attach(data_dir)?;
         // Temp files from a save that was interrupted are never needed again.
         let _ = std::fs::remove_dir_all(engine.scratch_dir());
         Ok(engine)
+    }
+
+    /// Open the database alongside a running app, as the `margin` command
+    /// does. Nothing of the app's is cleaned up or taken over.
+    pub fn attach(data_dir: &Path) -> Result<Engine> {
+        std::fs::create_dir_all(data_dir).at(data_dir)?;
+        Ok(Engine {
+            store: Arc::new(Mutex::new(Store::open(&data_dir.join("margin.db"))?)),
+            data_dir: data_dir.to_path_buf(),
+        })
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// The queue that sends threads to agents. One per app.
+    pub fn runner(&self, config: RunnerConfig) -> Runner {
+        Runner::new(self.store.clone(), self.data_dir.clone(), config)
+    }
+
+    /// Changes whenever another process (the `margin` command) has written
+    /// to the database.
+    pub fn data_version(&self) -> Result<i64> {
+        self.lock().data_version()
+    }
+
+    /// A project Margin already knows, by id, without touching its files.
+    pub fn project_by_id(&self, id: &str) -> Result<Option<Project>> {
+        Ok(self.lock().project(id)?.map(|row| self.project_from(&row)))
+    }
+
+    /// The known project `dir` is in: the nearest one at or above it.
+    pub fn project_containing(&self, dir: &Path) -> Result<Option<Project>> {
+        let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let rows = self.lock().projects()?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let project = self.project_from(row);
+                dir.starts_with(project.root())
+                    .then(|| (project.root().components().count(), project))
+            })
+            // A folder project before a single file in the same folder.
+            .max_by_key(|(depth, project)| (*depth, project.single_file().is_none()))
+            .map(|(_, project)| project))
     }
 
     fn scratch_dir(&self) -> PathBuf {
         self.data_dir.join("tmp")
     }
 
-    fn lock(&self) -> MutexGuard<'_, Store> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
