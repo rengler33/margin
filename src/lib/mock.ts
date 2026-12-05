@@ -972,6 +972,8 @@ export function mockBackend(): Backend {
     openExternal: async (url) => {
       window.open(url, "_blank", "noopener");
     },
+    // A native menu; a browser has none to show.
+    fileMenu: async () => {},
     reportError: (message) => console.error(message),
     assetUrl: () => null,
   };

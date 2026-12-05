@@ -613,6 +613,12 @@ impl Project {
         Ok(row)
     }
 
+    /// Where one of the project's files is on disk.
+    pub fn file_path(&self, file_id: i64) -> Result<PathBuf> {
+        let store = self.lock();
+        Ok(self.abs_path(&self.owned_file(&store, file_id)?.rel_path))
+    }
+
     /// Read a file from disk, first recording anything that changed there.
     pub fn read_file(&self, file_id: i64) -> Result<FileDoc> {
         let store = self.lock();

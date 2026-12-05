@@ -5,16 +5,29 @@
 //! what they do. Opening a project is handled here when there is no project
 //! window to ask, so it works from Welcome and with no windows at all.
 
+use std::path::{Path, PathBuf};
+
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::open_picked;
+use crate::session::AppState;
 use crate::windows;
 
 const OPEN_FOLDER: &str = "open-folder";
 const OPEN_FILE: &str = "open-file";
 const CLOSE_PROJECT: &str = "close-project";
+const REVEAL_FILE: &str = "reveal-file";
+
+/// What each platform calls showing a file in its file manager.
+const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+    "Reveal in Finder"
+} else if cfg!(windows) {
+    "Show in File Explorer"
+} else {
+    "Open Containing Folder"
+};
 
 /// Ids forwarded to the frontend untouched.
 const FORWARDED: &[&str] = &[
@@ -183,8 +196,29 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 }
 
+/// Show the menu for a right-click on a file's name, at the pointer.
+pub fn popup_for_file(window: &WebviewWindow, path: PathBuf) -> tauri::Result<()> {
+    let app = window.app_handle();
+    let reveal = MenuItem::with_id(app, REVEAL_FILE, REVEAL_LABEL, true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&reveal])?;
+    app.state::<AppState>().show_file_menu(menu.clone(), path);
+    window.popup_menu(&menu)
+}
+
+/// Select `path` in the file manager, opening its folder.
+fn reveal(path: &Path) -> Result<(), String> {
+    tauri_plugin_opener::reveal_item_in_dir(path)
+        .map_err(|e| format!("Couldn't show {} in its folder: {e}", path.display()))
+}
+
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
+    if id == REVEAL_FILE {
+        if let Some(path) = app.state::<AppState>().file_menu_path() {
+            report(app, reveal(&path));
+        }
+        return;
+    }
     let forwarded = FORWARDED.contains(&id);
     let project_action = matches!(id, OPEN_FOLDER | OPEN_FILE | CLOSE_PROJECT);
     if !forwarded && !project_action {

@@ -94,6 +94,10 @@ export interface Backend {
   /** Runs before the window closes; the close waits for it. */
   onCloseRequested(handler: () => Promise<void>): Promise<Unlisten>;
   openExternal(url: string): Promise<void>;
+  /** Show the right-click menu for a file's name, at the pointer: Reveal in
+   * Finder, or what the platform calls it. Resolves when the menu has
+   * closed, where the platform waits for that. */
+  fileMenu(fileId: number): Promise<void>;
   /** A URL the web view can load for a file on disk, or `null`. */
   assetUrl(absolutePath: string): string | null;
   /** Record an unexpected error where a bug report can find it. */
@@ -182,6 +186,7 @@ async function tauriBackend(): Promise<Backend> {
         await Promise.race([handler().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       }),
     openExternal: (url) => opener.openUrl(url),
+    fileMenu: (fileId) => invoke("file_menu", { fileId }),
     assetUrl: (path) => convertFileSrc(path),
     reportError: (message) => void invoke("report_error", { message }).catch(() => {}),
     reportStartup: window.__MARGIN__?.trace

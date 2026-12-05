@@ -449,6 +449,19 @@ fn relink_and_forget() {
 }
 
 #[test]
+fn a_file_knows_where_it_is_on_disk() {
+    let fx = Fixture::new();
+    fx.write("specs/auth.md", "# Auth\n");
+    let project = fx.open();
+    let id = file_id(&project, "specs/auth.md");
+    assert_eq!(
+        project.file_path(id).unwrap(),
+        project.root().join("specs").join("auth.md")
+    );
+    assert!(project.file_path(id + 100).is_err(), "not one of its files");
+}
+
+#[test]
 fn single_file_projects() {
     let fx = Fixture::new();
     fx.write("notes.md", "notes\n");

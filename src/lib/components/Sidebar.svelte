@@ -39,6 +39,21 @@
   // project switcher; on macOS it sits under them.
   const lights = backend.platform === "macos";
 
+  /** The file whose right-click menu is up: its row stays marked, as a
+   * file in Finder does, so it is clear what the menu acts on. */
+  let menuFor = $state<number | null>(null);
+  async function fileMenu(event: MouseEvent, file: FileEntry) {
+    event.preventDefault();
+    menuFor = file.id;
+    try {
+      await backend.fileMenu(file.id);
+    } catch (e) {
+      app.fail(e);
+    } finally {
+      if (menuFor === file.id) menuFor = null;
+    }
+  }
+
   const gitTitle = (file: FileEntry) =>
     file.gitStatus === "untracked" ? "Not committed yet" : "Uncommitted changes";
 
@@ -70,11 +85,13 @@
     class="row file"
     class:selected={file.id === app.selectedId}
     class:unread={file.unread}
+    class:menu={file.id === menuFor}
     style:padding-left="{indent}px"
     style:--indent="{indent}px"
     aria-current={file.id === app.selectedId ? "page" : undefined}
     title={file.relPath}
     onclick={() => onSelect(file.id)}
+    oncontextmenu={(event) => fileMenu(event, file)}
   >
     <!-- In the gutter to the left of the name, where source control marks a
          file in an editor's tree; it takes no room, so names stay aligned. -->
@@ -389,6 +406,10 @@
   .row.selected {
     background: var(--fill-selected);
     font-weight: 500;
+  }
+  /* The row a right-click menu is for. */
+  .row.menu {
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
   .label {
     flex: 1;
