@@ -250,6 +250,12 @@ pub enum Point {
     Commit {
         id: String,
     },
+    /// The file as it stood just before a git commit: at the commit's first
+    /// parent, and empty if the commit is the one that added it. Against
+    /// `Commit` with the same id, this is what that commit changed.
+    BeforeCommit {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -726,6 +732,9 @@ mod tests {
         let commit: Point =
             serde_json::from_value(json!({ "type": "commit", "id": "abc" })).unwrap();
         assert_eq!(commit, Point::Commit { id: "abc".into() });
+        let before: Point =
+            serde_json::from_value(json!({ "type": "beforeCommit", "id": "abc" })).unwrap();
+        assert_eq!(before, Point::BeforeCommit { id: "abc".into() });
 
         let hunk = Hunk {
             old_start: 1,

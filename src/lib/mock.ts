@@ -17,6 +17,7 @@ import type {
   AgentState,
   AuthorKind,
   CommentChanges,
+  CommitInfo,
   ExternalSession,
   FileDiff,
   FileDoc,
@@ -126,6 +127,8 @@ const FILES: Array<{
   content: string;
   unreadFrom?: string;
   git?: GitStatus;
+  /** Commits from before the project was opened, oldest first. */
+  earlier?: Array<{ summary: string; content: string }>;
 }> = [
   { path: "specs/auth-redesign.md", content: AUTH_V2, unreadFrom: AUTH_V1, git: "modified" },
   { path: "specs/billing-v2.md", content: "# Billing v2\n\nInvoices split by workspace.\n" },
@@ -134,7 +137,15 @@ const FILES: Array<{
   { path: "plans/migration-tasks.md", content: "# Migration tasks\n\n- [ ] Backfill token families\n" },
   { path: "docs/architecture.md", content: "# Architecture\n" },
   { path: "docs/glossary.md", content: "# Glossary\n" },
-  { path: "README.md", content: "# example-api\n\nThe Example API service.\n" },
+  {
+    // Nothing has changed since it was opened: its history is all commits.
+    path: "README.md",
+    content: "# example-api\n\nThe Example API service.\n\n## Running it\n\n`make dev`, then open port 8080.\n",
+    earlier: [
+      { summary: "Add a README", content: "# example-api\n" },
+      { summary: "Say what the service is", content: "# example-api\n\nThe Example API service.\n" },
+    ],
+  },
   { path: "CLAUDE.md", content: "# Notes for Claude\n\nRun `make test` before committing.\n" },
 ];
 
@@ -147,6 +158,7 @@ interface MockFile {
   readRev: number | null;
   /** What the reader has seen, once individual changes have been kept. */
   readContent: string | null;
+  earlier: Array<{ summary: string; content: string }>;
 }
 
 // A rough stand-in for the engine's diff, enough to exercise the review UI.
@@ -265,6 +277,7 @@ export function mockBackend(): Backend {
       revisions: [],
       readRev: null,
       readContent: null,
+      earlier: seed.earlier ?? [],
     };
     if (seed.unreadFrom && seed.path.endsWith("auth-redesign.md")) {
       // Three turns since the last read: someone else, you, someone else.
@@ -329,6 +342,34 @@ export function mockBackend(): Backend {
   };
   const info = ({ content: _content, ...revision }: MockRevision): RevisionInfo => revision;
 
+  /** A file's commits, newest first, each with the file before and after.
+   * The newest was made just after the file was first seen, as in the
+   * mockups; any others are older than that. */
+  const commitsOf = (file: MockFile): Array<CommitInfo & { content: string; before: string }> => {
+    const first = file.revisions[0];
+    const history = [
+      ...file.earlier.map((commit, i) => ({
+        ...commit,
+        id: `${(i + 11).toString(16)}7c40e9d15a82f36b0c4d7e1a9f2853b6c0d4e`.padEnd(40, "0"),
+        at: first.createdAt - (file.earlier.length - i) * 3_600_000,
+      })),
+      {
+        summary: file.earlier.length ? "Explain how to run it" : "Draft auth redesign spec",
+        content: first.content,
+        id: "a3f91c2d0b6e4f5a8c7d9e1f2a3b4c5d6e7f8091",
+        at: first.createdAt + 60_000,
+      },
+    ];
+    return history
+      .map((commit, i) => ({
+        ...commit,
+        author: "You",
+        aiAssisted: false,
+        before: history[i - 1]?.content ?? "",
+      }))
+      .reverse();
+  };
+
   const resolve = (file: MockFile, point: Point): { info: PointInfo; content: string; chain: number | null } => {
     const at = (revision: MockRevision | undefined, content: string) => ({
       info: { point, at: revision?.createdAt ?? null, revision: revision ? info(revision) : null, commit: null },
@@ -346,7 +387,16 @@ export function mockBackend(): Backend {
         return at(revision, revision.content);
       }
       case "commit":
-        throw new Error("The mock project has no commits to compare");
+      case "beforeCommit": {
+        const found = commitsOf(file).find((c) => c.id === point.id);
+        if (!found) throw new Error(`unknown commit ${point.id}`);
+        const { content, before, ...commit } = found;
+        return {
+          info: { point, at: commit.at, revision: null, commit },
+          content: point.type === "commit" ? content : before,
+          chain: null,
+        };
+      }
     }
   };
 
@@ -717,16 +767,12 @@ export function mockBackend(): Backend {
     fileTimeline: async (fileId): Promise<Timeline> => {
       const file = get(fileId);
       const entries: TimelineEntry[] = turnsOf(file).map((turn) => ({ type: "turn", ...turn }));
-      // One commit, placed just after the baseline, as in the mockups.
-      const baseline = file.revisions[0];
-      entries.splice(Math.max(0, entries.length - 1), 0, {
-        type: "commit",
-        id: "a3f91c2d0b6e4f5a8c7d9e1f2a3b4c5d6e7f8091",
-        author: "You",
-        at: baseline.createdAt + 60_000,
-        summary: "Draft auth redesign spec",
-        aiAssisted: false,
-      });
+      // The commits go just after the baseline, and before it.
+      const [newest, ...older] = commitsOf(file).map(
+        ({ content: _content, before: _before, ...commit }): TimelineEntry => ({ type: "commit", ...commit }),
+      );
+      entries.splice(Math.max(0, entries.length - 1), 0, newest);
+      entries.push(...older);
       return {
         entries,
         readRev: file.readRev,

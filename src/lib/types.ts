@@ -123,7 +123,9 @@ export type Point =
   | { type: "lastRead" }
   | { type: "now" }
   | { type: "revision"; id: number }
-  | { type: "commit"; id: string };
+  | { type: "commit"; id: string }
+  /** The file just before a commit; with `commit`, what that commit changed. */
+  | { type: "beforeCommit"; id: string };
 
 export interface CommitInfo {
   id: string;

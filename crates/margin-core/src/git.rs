@@ -312,6 +312,24 @@ impl GitRepo {
     }
 }
 
+impl GitRepo {
+    /// `rel` as it stood just before `commit`: at its first parent. Empty
+    /// when the commit has no parent or the file wasn't there yet; `None`
+    /// when there is no such commit.
+    pub fn content_before(&self, commit: &str, rel: &str) -> Option<String> {
+        let id = ObjectId::from_hex(commit.as_bytes()).ok()?;
+        let commit = self.repo.find_object(id).ok()?.try_into_commit().ok()?;
+        let Some(parent) = commit.parent_ids().next() else {
+            return Some(String::new());
+        };
+        let parent = parent.object().ok()?.try_into_commit().ok()?;
+        match self.blob_in(&parent, rel) {
+            Some(blob) => String::from_utf8(self.repo.find_object(blob).ok()?.data.clone()).ok(),
+            None => Some(String::new()),
+        }
+    }
+}
+
 /// `Co-Authored-By: Claude …` in a commit message, case-insensitively.
 pub fn has_claude_trailer(message: &str) -> bool {
     message.lines().any(|line| {

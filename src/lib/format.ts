@@ -101,7 +101,7 @@ export function shortcut(platform: Platform, keys: string): string {
 
 /** A stable identity for a point, for comparing and keying. */
 export const pointKey = (point: Point): string =>
-  point.type === "revision" || point.type === "commit" ? `${point.type}:${point.id}` : point.type;
+  point.type === "now" || point.type === "lastRead" ? point.type : `${point.type}:${point.id}`;
 
 /** "Today 2:09 PM", "Yesterday 5:48 PM", "Nov 28 9:14 AM" — or just the time today. */
 export function stamp(ms: number, now = Date.now()): string {
@@ -120,6 +120,8 @@ export function pointLabel(info: PointInfo, now = Date.now()): string {
       return info.at === null ? "Never read" : `Last read · ${stamp(info.at, now)}`;
     case "commit":
       return `Commit ${shortCommit(info.point.id)}`;
+    case "beforeCommit":
+      return `Before ${shortCommit(info.point.id)}`;
     case "revision": {
       const r = info.revision;
       if (!r) return "Earlier version";

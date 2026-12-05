@@ -2,6 +2,12 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — commits in the Changes panel
+
+- **A commit row is a change, picked like any other.** One click compares the file just before the commit with the commit: what it changed. A second click stretches to another row, commit or turn, with the same dashed preview. This replaces "a commit is itself a version, so Old sits above its row": there, a click meant "everything since this commit", the two-click stretch skipped commits, and a file whose only history was commits had a selector that half worked.
+- **`beforeCommit` is a comparison point.** The file at the commit's first parent, and empty when the commit is the one that added it, so the oldest commit can be clicked too. It names itself by the commit ("Before a3f91c2") and is not offered in the toolbar's pickers.
+- **A commit picked as From in the toolbar still leaves that commit out.** Old sits above its row; against now, New sits above the top row; against another commit, above that one. With nothing in between, both lines share one gap.
+
 ## 2026-12-04 — sending threads, as built
 
 Decisions made while implementing `docs/specs/002-sending-threads.md`.
@@ -77,7 +83,7 @@ Decisions made while building M2 and M3.
 - **There is no separate history page.** It listed changes across the whole project, which the owner rarely wants; everything else it did is in the two tabs. Its clock button is gone, and Document ▸ History (⌘Y) opens the History tab. What went with it: the project-wide list, search over changed text, the author filters and "Copy as markdown". The engine still answers the project-wide and search queries.
 - **A comparison is picked by the changes it takes in.** The history panel lists changes, but a comparison is between two versions, and a version is the file as it stood *between* two changes. So nobody has to work out whether a clicked row is included: click the newest change wanted, then the oldest, and both are in. The first click alone shows that one change. The second click has to follow while the pointer is still in the panel; once it has left, or after a second click, the choice stands and the next click starts again. Either end can also be picked from the toolbar.
 - **Its two ends are drawn as lines in the gaps**: "New" above the newest change taken in, "Old" below the oldest, which is where those two versions are. Before a first click, pointing at a row only highlights it. After one, a dashed line follows the pointer to show where a second click would move that end, while the comparison's own lines stay where they are. Rows in the comparison are not tinted.
-- **No "Now", "Last read" or "First seen" rows.** The panel lists changes, and none of these is one. Now is always the file just after the top change; the last-read point shows as the Old line whenever the comparison starts from it; and the file as first seen is simply what the oldest change is compared against, so Old below the last row means "since the beginning". A file nothing has changed yet says "No changes yet". A commit is itself a version, so Old sits just above its row.
+- **No "Now", "Last read" or "First seen" rows.** The panel lists changes, and none of these is one. Now is always the file just after the top change; the last-read point shows as the Old line whenever the comparison starts from it; and the file as first seen is simply what the oldest change is compared against, so Old below the last row means "since the beginning". A file nothing has changed yet says "No changes yet". A commit row is a change like the others (see "commits in the Changes panel").
 
 ### Threads
 

@@ -139,6 +139,32 @@ impl Project {
                     },
                 })
             }
+            Point::BeforeCommit { id } => {
+                let git = GitRepo::discover(self.root())
+                    .ok_or_else(|| Error::Other("This project isn't in a git repository".into()))?;
+                let content = git.content_before(id, &row.rel_path).ok_or_else(|| {
+                    Error::Other(format!(
+                        "There is no commit {} in this repository",
+                        &id[..7.min(id.len())]
+                    ))
+                })?;
+                // Named after the commit it comes before.
+                let commit = git
+                    .file_commits(&row.rel_path, MAX_COMMITS)
+                    .into_iter()
+                    .find(|c| c.id == *id)
+                    .map(commit_info);
+                Ok(Resolved {
+                    content,
+                    chain: None,
+                    info: PointInfo {
+                        point: point.clone(),
+                        at: commit.as_ref().map(|c| c.at),
+                        revision: None,
+                        commit,
+                    },
+                })
+            }
         }
     }
 
