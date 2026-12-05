@@ -36,6 +36,7 @@ pub fn run() {
             commands::relink_project,
             commands::forget_project,
             commands::read_file,
+            commands::file_menu,
             commands::save_file,
             commands::mark_read,
             commands::file_timeline,

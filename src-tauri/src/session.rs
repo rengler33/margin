@@ -1,6 +1,6 @@
 //! The open project and its watcher.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -8,7 +8,8 @@ use margin_core::agents::Agents;
 use margin_core::git::GitRepo;
 use margin_core::watch::{Batch, ProjectWatcher, Targets};
 use margin_core::{Engine, Project, ProjectState, Runner, RunnerConfig};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::menu::Menu;
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::process::OsProcesses;
 
@@ -36,6 +37,8 @@ pub struct AppState {
     pub engine: Engine,
     session: Mutex<Option<Session>>,
     runner: OnceLock<Runner>,
+    /// The right-click menu last shown for a file, and the file it was for.
+    file_menu: Mutex<Option<(Menu<Wry>, PathBuf)>>,
 }
 
 impl AppState {
@@ -44,7 +47,21 @@ impl AppState {
             engine,
             session: Mutex::new(None),
             runner: OnceLock::new(),
+            file_menu: Mutex::new(None),
         }
+    }
+
+    /// Remember the menu being shown for a file. It is kept until the next
+    /// one: where showing a menu doesn't wait for it to close, it has to
+    /// outlive the call that showed it.
+    pub fn show_file_menu(&self, menu: Menu<Wry>, path: PathBuf) {
+        *self.file_menu.lock().unwrap_or_else(|e| e.into_inner()) = Some((menu, path));
+    }
+
+    /// The file the last right-click menu was for.
+    pub fn file_menu_path(&self) -> Option<PathBuf> {
+        let shown = self.file_menu.lock().unwrap_or_else(|e| e.into_inner());
+        shown.as_ref().map(|(_, path)| path.clone())
     }
 
     /// The queue that sends threads to agents. Made on first use, off the

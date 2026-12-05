@@ -2,6 +2,11 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — a file's right-click menu
+
+- **Right-clicking a file in the sidebar shows a native menu with one item:** "Reveal in Finder" on macOS, "Show in File Explorer" on Windows, "Open Containing Folder" on Linux. It selects the file in the file manager. The menu is the system's own (popped up by the shell), not one drawn in the web view, and the row it is for stays outlined while it is up.
+- **The shell builds the menu and acts on it.** The web view only says which file was right-clicked; the path never crosses the bridge.
+
 ## 2026-12-04 — commits in the Changes panel
 
 - **A commit row is a change, picked like any other.** One click compares the file just before the commit with the commit: what it changed. A second click stretches to another row, commit or turn, with the same dashed preview. This replaces "a commit is itself a version, so Old sits above its row": there, a click meant "everything since this commit", the two-click stretch skipped commits, and a file whose only history was commits had a selector that half worked.

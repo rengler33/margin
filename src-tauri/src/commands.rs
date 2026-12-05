@@ -13,11 +13,11 @@ use margin_core::{
     HunkRef, NewThread, Point, Project, ProjectState, RecentProject, RevisionInfo, RunInfo,
     SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::session::{emit_project, AppState, FILE_CHANGED};
-use crate::windows;
+use crate::{menu, windows};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -116,6 +116,14 @@ pub fn forget_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
 #[tauri::command(async)]
 pub fn read_file(state: State<'_, AppState>, file_id: i64) -> CmdResult<FileDoc> {
     project(&state)?.read_file(file_id).map_err(err)
+}
+
+/// Show the right-click menu for a file's name. Returns once it has closed
+/// where the platform waits for that (macOS, Windows).
+#[tauri::command(async)]
+pub fn file_menu(window: WebviewWindow, state: State<'_, AppState>, file_id: i64) -> CmdResult<()> {
+    let path = project(&state)?.file_path(file_id).map_err(err)?;
+    menu::popup_for_file(&window, path).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
