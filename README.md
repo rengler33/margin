@@ -6,22 +6,6 @@ A Mac-first app for reading, editing and reviewing the markdown specs you write 
 
 ![Reviewing changes side by side: the version last read on the left, the file as it is now on the right, with keep and revert buttons between them](docs/images/side-by-side.png)
 
-- [Specs](docs/specs/), starting with the [v0 spec](docs/specs/001-v0.md)
-- [Decisions](docs/decisions.md)
-- [Design mockups](design/README.md)
-
-## Status
-
-The v0 milestones in the spec are built:
-
-- Open a folder or a single file; read and edit in Read / Edit / Raw.
-- See what changed on disk since you last read each file, attributed to You, Git or External.
-- Review changes as a redline, side by side or as source; keep or revert each one; compare any two points in history.
-- Read the file as it stood at any earlier point, and restore that version.
-- Comment threads anchored to text, which follow the text as it is edited, with Copy as prompt.
-
-It is developed on Linux, and builds and installs on macOS. Windows builds but is untried. CI builds and tests all three on every push.
-
 ## Install on a Mac
 
 ### From a release
@@ -36,6 +20,8 @@ xattr -dr com.apple.quarantine /Applications/Margin.app
 
 ### Build it yourself
 
+An app you build yourself opens without a warning.
+
 You need the Xcode command line tools (`xcode-select --install`), [Rust](https://rustup.rs), Node and pnpm (`npm install -g pnpm`).
 
 ```sh
@@ -46,7 +32,6 @@ pnpm tauri build --bundles app,dmg    # a few minutes the first time
 open target/release/bundle/dmg        # the disk image; drag Margin to Applications
 ```
 
-An app you build yourself opens without a warning.
 
 ## Develop
 
