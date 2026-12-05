@@ -2,13 +2,17 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — numbered specs
+
+- **Specs live in `docs/specs/`, numbered in the order they were written:** `001-v0.md` (was `docs/spec.md`), `002-sending-threads.md`. A new feature gets the next number. Decisions stay in one log.
+
 ## 2026-12-04 — sending threads to an agent
 
-The spec left open how comments reach the AI. Full design in `docs/sending-threads.md`.
+The spec left open how comments reach the AI. Full design in `docs/specs/002-sending-threads.md`.
 
 - **Agents sit behind a port.** Claude Code is first; OpenAI Codex and Google Antigravity are expected. The engine owns threads, the queue, the instructions, the `margin` command and attribution; an adapter per agent only translates (command line, output events, hook payload, where sessions live) and declares its capabilities. Process spawning is a port too, so tests replay recorded output instead of needing an agent installed.
 - **Margin owns one session per project and agent.** Sending into a session the user also has open in a terminal means two writers on one conversation, which loses messages. Tracking which sessions are live, queueing for them and handing threads over through hooks would have worked, but it needed user-level hooks and still left a race. With Margin's own session there is nothing to coordinate. Prior context comes in by forking an existing session (`--fork-session`) once; the original is never written to.
-- **Run the agent's installed command-line tool, no SDK sidecar.** Claude's Agent SDK would mean bundling a JavaScript runtime or requiring Node. `claude -p --resume … --output-format stream-json` gives the same session handling from Rust. Each later adapter has to confirm its agent has a non-interactive CLI with resumable sessions; see `docs/sending-threads.md`.
+- **Run the agent's installed command-line tool, no SDK sidecar.** Claude's Agent SDK would mean bundling a JavaScript runtime or requiring Node. `claude -p --resume … --output-format stream-json` gives the same session handling from Rust. Each later adapter has to confirm its agent has a non-interactive CLI with resumable sessions; see `docs/specs/002-sending-threads.md`.
 - **No MCP.** Some organisations forbid it. Agents reach threads through a `margin` command instead (the app binary with subcommands), which they run with their shell tool. That also makes it agent-neutral.
 - **Hooks and settings are passed per run** from Margin's app data (`--settings` for Claude Code). Nothing is written to the project or to the agent's own config folder.
 - **Comments from the command carry the agent's name only inside a Margin run** (`MARGIN_RUN` token); otherwise "Agent", since anything can run it.

@@ -17,7 +17,7 @@ use crate::model::{AuthorKind, ProjectKind, RevisionInfo};
 pub const TURN_IDLE_GAP_MS: i64 = 10 * 60 * 1000;
 
 const MIGRATIONS: &[&str] = &[
-    // 1 — the v0 data model from docs/spec.md, plus the bookkeeping columns
+    // 1 — the v0 data model from docs/specs/001-v0.md, plus the bookkeeping columns
     // noted in docs/decisions.md.
     r#"
     CREATE TABLE projects (

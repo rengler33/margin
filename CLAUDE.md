@@ -1,6 +1,6 @@
 # Margin
 
-Mac-first Tauri 2 app for reading, editing and reviewing markdown specs written with AI. Read `docs/spec.md` before making product or architecture changes, and log new decisions in `docs/decisions.md`.
+Mac-first Tauri 2 app for reading, editing and reviewing markdown specs written with AI. Specs are numbered in `docs/specs/`, in the order they were written (`001-v0.md` is the base). Read the relevant ones before making product or architecture changes, add a new spec with the next number for a new feature, and log new decisions in `docs/decisions.md`.
 
 Non-negotiables:
 - Never write anything into the user's project folder except the markdown file being edited.
