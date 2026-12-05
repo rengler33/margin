@@ -373,6 +373,33 @@ fn commits_appear_in_the_timeline_and_can_be_compared() {
         since_first.from.commit.as_ref().unwrap().summary,
         "Add spec skeleton"
     );
+
+    // What one commit changed: the file just before it, against it.
+    let changed_by = |commit: &str| {
+        project
+            .diff(
+                id,
+                &Point::BeforeCommit { id: commit.into() },
+                &Point::Commit { id: commit.into() },
+            )
+            .unwrap()
+    };
+    let draft = changed_by(&commits[0].id);
+    // Its parent is the unrelated commit, where the file was still "v1".
+    assert_eq!(
+        (draft.old.as_str(), draft.new.as_str()),
+        ("v1\n", "v1\nv2\n")
+    );
+    assert_eq!(
+        draft.from.commit.as_ref().unwrap().summary,
+        "Draft the spec"
+    );
+    // The commit that added the file is compared against nothing.
+    let added = changed_by(&commits[1].id);
+    assert_eq!((added.old.as_str(), added.new.as_str()), ("", "v1\n"));
+    assert!(project
+        .diff(id, &Point::BeforeCommit { id: "0".repeat(40) }, &Point::Now)
+        .is_err());
 }
 
 #[test]

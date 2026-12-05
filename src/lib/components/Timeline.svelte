@@ -1,8 +1,8 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { authorLabel, clockTime, dayLabel, pointKey } from "../format";
-  import { between, ends, type Bounds } from "../review/span";
-  import type { Review, TimelineEntry, TurnInfo } from "../types";
+  import { marks, rowKey, stretch, within, type Marks, type Span, type Version } from "../review/span";
+  import type { Point, Review, TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
 
@@ -12,8 +12,7 @@
   const entries = $derived(
     (timeline?.entries ?? []).filter((e) => e.type === "commit" || !e.baseline),
   );
-  const turns = $derived(entries.filter((e): e is { type: "turn" } & TurnInfo => e.type === "turn"));
-  const key = (entry: TimelineEntry) => entry.type + entry.id;
+  const key = rowKey;
 
   /** Group by day for the headings; entries arrive newest first. */
   const days = $derived.by(() => {
@@ -28,67 +27,43 @@
   });
 
   // ── What is being compared ────────────────────────────────────────────────
-  // Either a stretch of this file's own history, or a commit against now.
-  type Selection = { bounds: Bounds } | { commit: string };
 
   /** The comparison on screen, in the panel's terms. */
-  const current = $derived.by<Selection | null>(() => {
+  const current = $derived.by<Span | null>(() => {
     const review = app.review;
     if (!review || !timeline) return null;
-    if (review.from.type === "commit") {
-      return review.to.type === "now" ? { commit: review.from.id } : null;
-    }
-    const upto =
-      review.to.type === "now"
-        ? timeline.currentRev
-        : review.to.type === "revision"
-          ? review.to.id
-          : (app.diff?.to.revision?.id ?? null);
-    const after =
-      review.from.type === "revision"
-        ? review.from.id
-        : review.from.type === "lastRead"
-          ? timeline.readRev
-          : null;
-    return upto === null || after === null ? null : { bounds: { after, upto } };
+    // The last-read point shows where its revision is.
+    const version = (point: Point): Version | null =>
+      point.type !== "lastRead"
+        ? point
+        : timeline.readRev === null
+          ? null
+          : { type: "revision", id: timeline.readRev };
+    const from = version(review.from);
+    const to = version(review.to);
+    return from && to && { from, to };
   });
 
   /** A first click, waiting for a second to stretch the comparison to. */
-  let anchor = $state<number | null>(null);
+  let anchor = $state<string | null>(null);
   /** The row under the pointer (or holding the keyboard focus). */
   let pointed = $state<string | null>(null);
+  const entryAt = (which: string | null) =>
+    which === null ? undefined : entries.find((e) => key(e) === which);
 
   /** Where a second click on the pointed-at row would stretch the
    * comparison to. Before a first click there is nothing to stretch: the
    * row's own highlight is all the pointer shows. */
-  const preview = $derived.by<Selection | null>(() => {
-    const first = turns.find((t) => t.id === anchor);
-    const entry = pointed === null ? null : entries.find((e) => key(e) === pointed);
-    if (!first || !entry || entry.type !== "turn" || !timeline) return null;
-    const bounds = between(first, entry);
-    return bounds && { bounds };
+  const preview = $derived.by<Span | null>(() => {
+    const first = entryAt(anchor);
+    const entry = entryAt(pointed);
+    return first && entry ? stretch(entries, first, entry) : null;
   });
 
   // Where a comparison's two ends fall in the list: New above the newest
-  // change it takes in, Old below the oldest. A commit is itself a version,
-  // so Old sits above it.
-  interface Marks {
-    newAbove: string | null;
-    oldAt: string | null;
-    oldSide: "above" | "below";
-  }
-  function marksFor(selection: Selection | null): Marks | null {
-    if (!selection) return null;
-    if ("commit" in selection) {
-      return {
-        newAbove: turns.length ? `turn${turns[0].id}` : null,
-        oldAt: `commit${selection.commit}`,
-        oldSide: "above",
-      };
-    }
-    const found = ends(turns, selection.bounds);
-    return found && { newAbove: `turn${found.newest}`, oldAt: `turn${found.oldest}`, oldSide: "below" };
-  }
+  // change it takes in, Old below the oldest.
+  const marksFor = (span: Span | null): Marks | null =>
+    span && timeline ? marks(entries, span, timeline.currentRev) : null;
 
   interface Line {
     label: "New" | "Old";
@@ -116,7 +91,9 @@
    * keeps its two; after a first click, a dashed one follows the pointer to
    * show where a second click would move that end. */
   const lines = $derived.by(() => {
-    const out = new Map<string, { above?: Line; below?: Line }>();
+    // A side holds two when a commit is compared with the file as it is
+    // and nothing lies between them.
+    const out = new Map<string, Record<Side, Line[]>>();
     const taken = new Map<string, Line["label"]>();
     const draw = (entry: string | null, side: Side, label: Line["label"], ghost: boolean) => {
       if (!entry) return;
@@ -125,8 +102,8 @@
       // Already there for real: nothing would change.
       if (there === label) return;
       if (!ghost) taken.set(gap, label);
-      const row = out.get(entry) ?? out.set(entry, {}).get(entry)!;
-      row[side] = { label, ghost, beside: there !== undefined };
+      const row = out.get(entry) ?? out.set(entry, { above: [], below: [] }).get(entry)!;
+      row[side].push({ label, ghost, beside: there !== undefined });
     };
     const is = marksFor(current);
     if (is) {
@@ -141,11 +118,8 @@
     return out;
   });
 
-  const included = (turn: TurnInfo) =>
-    !!current &&
-    "bounds" in current &&
-    turn.lastRev > current.bounds.after &&
-    turn.lastRev <= current.bounds.upto;
+  /** The rows the comparison on screen takes in. */
+  const included = $derived(within(entries, marksFor(current)));
 
   // ── Choosing ──────────────────────────────────────────────────────────────
 
@@ -169,27 +143,21 @@
   /** The first click picks one change. A second, made before the pointer
    * leaves the panel, stretches the comparison from it to another. After
    * that, or once the pointer has been away, a click starts again. */
-  function pick(turn: TurnInfo) {
+  function pick(entry: TimelineEntry) {
     if (!timeline) return;
-    const first = turns.find((t) => t.id === anchor && t.id !== turn.id);
-    const bounds = between(first ?? turn, turn);
-    if (!bounds) return;
-    anchor = first ? null : turn.id;
-    open({
-      from: { type: "revision", id: bounds.after },
-      to: bounds.upto === timeline.currentRev ? { type: "now" } : { type: "revision", id: bounds.upto },
-    });
+    const first = anchor === key(entry) ? undefined : entryAt(anchor);
+    const span = stretch(entries, first ?? entry, entry);
+    if (!span) return;
+    anchor = first ? null : key(entry);
+    const { currentRev } = timeline;
+    const to: Point = span.to.type === "revision" && span.to.id === currentRev ? { type: "now" } : span.to;
+    open({ from: span.from, to });
   }
 
   /** The pointer has left the panel: the choice, as far as it got, stands. */
   function leave() {
     pointed = null;
     anchor = null;
-  }
-
-  function pickCommit(id: string) {
-    anchor = null;
-    open({ from: { type: "commit", id }, to: { type: "now" } });
   }
 
   const span = (turn: TurnInfo) => {
@@ -201,17 +169,14 @@
 </script>
 
 {#snippet ends_(entry: string)}
-  {@const line = lines.get(entry)}
-  {#if line?.above}
-    <span class="end above" class:ghost={line.above.ghost} class:beside={line.above.beside} aria-hidden="true">
-      <span class="tag">{line.above.label}</span>
-    </span>
-  {/if}
-  {#if line?.below}
-    <span class="end below" class:ghost={line.below.ghost} class:beside={line.below.beside} aria-hidden="true">
-      <span class="tag">{line.below.label}</span>
-    </span>
-  {/if}
+  {@const row = lines.get(entry)}
+  {#each ["above", "below"] as const as side (side)}
+    {#each row?.[side] ?? [] as line (line.label + line.ghost)}
+      <span class="end {side}" class:ghost={line.ghost} class:beside={line.beside} aria-hidden="true">
+        <span class="tag">{line.label}</span>
+      </span>
+    {/each}
+  {/each}
 {/snippet}
 
 <div class="timeline">
@@ -228,7 +193,8 @@
           {#if entry.type === "commit"}
             <button
               class="row"
-              onclick={() => pickCommit(entry.id)}
+              aria-pressed={included.has(key(entry))}
+              onclick={() => pick(entry)}
               onpointerenter={() => (pointed = key(entry))}
               onfocus={() => (pointed = key(entry))}
               onblur={() => (pointed = null)}
@@ -247,7 +213,7 @@
           {:else}
             <button
               class="row"
-              aria-pressed={included(entry)}
+              aria-pressed={included.has(key(entry))}
               onclick={() => pick(entry)}
               onpointerenter={() => (pointed = key(entry))}
               onfocus={() => (pointed = key(entry))}
