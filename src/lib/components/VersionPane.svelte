@@ -8,6 +8,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { fromRaw } from "../editor/rawdoc";
+  import type { Checkpoint } from "../review/checkpoints";
   import { versionState } from "../review/views";
 
   let host = $state<HTMLDivElement>();
@@ -28,10 +29,10 @@
     view = new EditorView({ parent: host, state: versionState(text, mode) });
   }
 
-  async function load(fileId: number, rev: number) {
+  async function load(fileId: number, point: Checkpoint) {
     const mine = ++request;
     try {
-      const content = await backend.contentAt(fileId, { type: "revision", id: rev });
+      const content = await backend.contentAt(fileId, point);
       if (mine !== request) return;
       failure = null;
       text = fromRaw(content, "").text;
@@ -44,9 +45,9 @@
 
   $effect(() => {
     const fileId = app.selectedId;
-    const rev = app.asOf;
-    if (!host || fileId === null || rev === null) return;
-    untrack(() => void load(fileId, rev));
+    const point = app.asOf;
+    if (!host || fileId === null || point === null) return;
+    untrack(() => void load(fileId, point));
   });
 
   // Read and Raw are two ways of looking at the same version.

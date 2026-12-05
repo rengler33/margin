@@ -1,6 +1,7 @@
 /** Window-level state for the main window. */
 
 import { backend } from "./ipc";
+import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import type {
   AgentState,
@@ -94,8 +95,9 @@ class App {
   choosingSession = $state(false);
   inspectorTab = $state<"threads" | "changes" | "history">("threads");
   /** The checkpoint of the selected file being looked at in place of the
-   * live document: the revision the file was at then. `null` is the present. */
-  asOf = $state<number | null>(null);
+   * live document: a revision the file was at, or a commit of it. `null` is
+   * the present. */
+  asOf = $state<Checkpoint | null>(null);
   /** The document is scrolled away from its top. */
   scrolled = $state(false);
   /** Why the selected file couldn't be shown, if it couldn't. */
