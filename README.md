@@ -6,7 +6,7 @@ A Mac-first app for reading, editing and reviewing the markdown specs you write 
 
 ![Reviewing changes side by side: the version last read on the left, the file as it is now on the right, with keep and revert buttons between them](docs/images/side-by-side.png)
 
-- [v0 spec](docs/spec.md)
+- [Specs](docs/specs/), starting with the [v0 spec](docs/specs/001-v0.md)
 - [Decisions](docs/decisions.md)
 - [Design mockups](design/README.md)
 
