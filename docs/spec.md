@@ -1,6 +1,6 @@
 # Margin — v0 Spec
 
-> Status: Draft · M0–M3 built; builds and installs on macOS · Last updated 2026-12-03
+> Status: Draft · M0–M3 built; builds and installs on macOS · Last updated 2026-12-04
 
 ## What Margin is
 
@@ -70,12 +70,12 @@ Your repository only ever gets your markdown. Comments and history live in Margi
 | Source | Detection | Label |
 |---|---|---|
 | Edits in Margin | Direct | **You** (blue) |
-| Agent edits | Agent hook or MCP call reports file + content hash; matched to the watcher event | **Claude** (purple), with real turn boundaries |
+| Agent edits | A hook reports file + content hash; matched to the watcher event (see `claude.md`) | **Claude** (purple), with real turn boundaries |
 | Git operations | A ref moved (`.git/HEAD`, refs) and new content matches the committed blob | **Git · author**; commits with a `Co-Authored-By: Claude` trailer marked AI-assisted |
 | Anything else | No match | **External** (gray) |
 | Corrections | User right-clicks a turn | Reassigned |
 
-- **v0 ships You / Git / External.** Hook and MCP attribution come in v1, but the data model supports them from day one.
+- **v0 ships You / Git / External.** Hook attribution comes with sending threads to Claude (`claude.md`); the data model supports it from day one.
 - Line-level authorship for git changes uses the commit range (old HEAD → new HEAD), refined with blame.
 
 ### Snapshot rules
@@ -156,13 +156,13 @@ macOS polish: transparent title bar with inset traffic lights, sidebar vibrancy,
 - Windows has not been run either.
 
 ### Post-v0
-- Agent attribution via hooks and MCP; AI replies and proposed edits in threads; AI-initiated threads.
+- Sending threads to Claude: replies and edits in threads, Claude attribution through a hook. Planned in [`claude.md`](claude.md).
+- AI-initiated threads.
 - Team sync as a paid tier.
 - Mermaid, export, multi-window, Windows polish.
 
 ## Open questions
 
-- How comments reach the AI: hooks + CLI, MCP server, or both.
 - Do we index non-`.md` text files (e.g. `.mdx`, `.txt`)?
 - Retention: prune old revisions, or keep everything (storage is cheap)?
 - App name availability: "Margin".
