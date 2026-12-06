@@ -398,6 +398,9 @@
   .lists {
     min-height: 0;
     overflow-y: auto;
+    /* The room a scrollbar takes is kept whether or not it is there, so
+       nothing moves when one appears. An overlay scrollbar takes none. */
+    scrollbar-gutter: stable;
     margin: 0 -12px;
     padding: 0 12px 16px;
     /* What scrolls under the drop target fades out, not cut off. */

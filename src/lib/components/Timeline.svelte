@@ -262,6 +262,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* The room a scrollbar takes is kept whether or not it is there, so
+       nothing moves when one appears. An overlay scrollbar takes none. */
+    scrollbar-gutter: stable;
     padding: 0 8px 12px;
     display: flex;
     flex-direction: column;

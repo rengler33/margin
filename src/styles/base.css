@@ -58,8 +58,10 @@ input:focus-visible,
   background: var(--selection);
 }
 
-/* Thin overlay-style scrollbars where the platform doesn't provide them. */
-* {
+/* Thin, quiet scrollbars where the platform's own are heavy. Not on macOS:
+   giving WebKit a scrollbar colour replaces the system's overlay scrollbar
+   with one drawn into the layout, which takes width from what scrolls. */
+:root:not([data-platform="macos"]) * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
