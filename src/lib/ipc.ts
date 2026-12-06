@@ -60,6 +60,10 @@ export interface Backend {
   moveFile(fileId: number, into: string): Promise<string>;
   /** Move a folder and everything in it likewise. */
   moveFolder(path: string, into: string): Promise<string>;
+  /** Move a markdown file to the Trash (the Recycle Bin on Windows). Its
+   * history stays. The sidebar's Move to Trash comes back as a `tree:trash`
+   * event carrying the file's id. */
+  trashFile(fileId: number): Promise<void>;
 
   readFile(fileId: number): Promise<FileDoc>;
   saveFile(fileId: number, content: string, baseHash: string): Promise<SaveOutcome>;
@@ -162,6 +166,7 @@ async function tauriBackend(): Promise<Backend> {
     createFolder: (folder, name) => invoke("create_folder", { folder, name }),
     moveFile: (fileId, into) => invoke("move_file", { fileId, into }),
     moveFolder: (path, into) => invoke("move_folder", { path, into }),
+    trashFile: (fileId) => invoke("trash_file", { fileId }),
 
     readFile: (fileId) => invoke("read_file", { fileId }),
     saveFile: (fileId, content, baseHash) => invoke("save_file", { fileId, content, baseHash }),

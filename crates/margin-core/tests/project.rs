@@ -723,6 +723,59 @@ fn a_moved_folder_takes_everything_in_it() {
 }
 
 #[test]
+fn a_file_moved_to_the_trash_leaves_the_list_and_keeps_its_history() {
+    let fx = Fixture::new();
+    fx.write("notes.md", "# Notes\n");
+    fx.write("docs/auth.md", "# Auth\n");
+    let project = fx.open();
+    let id = file_id(&project, "notes.md");
+    let trash = fx.root.with_file_name("trash");
+    fs::create_dir(&trash).unwrap();
+    let to_trash = |path: &std::path::Path| fs::rename(path, trash.join(path.file_name().unwrap()));
+
+    project.trash_file(id, to_trash).unwrap();
+
+    assert!(!fx.root.join("notes.md").exists());
+    assert_eq!(
+        fs::read_to_string(trash.join("notes.md")).unwrap(),
+        "# Notes\n"
+    );
+    assert!(
+        project
+            .reconcile(&[fx.root.join("notes.md")])
+            .unwrap()
+            .is_empty(),
+        "the watcher finds nothing to record"
+    );
+    let state = project.state().unwrap();
+    let paths: Vec<_> = state.files.iter().map(|f| f.rel_path.as_str()).collect();
+    assert_eq!(paths, ["docs/auth.md"]);
+    assert_eq!(project.revisions(id).unwrap().len(), 1, "history is kept");
+    assert!(project.trash_file(id, to_trash).is_err(), "gone already");
+
+    // If it can't be moved, it stays, listed.
+    let auth = file_id(&project, "docs/auth.md");
+    let refused = |_: &std::path::Path| Err(std::io::Error::other("the Trash is full"));
+    let error = project.trash_file(auth, refused).unwrap_err().to_string();
+    assert!(
+        error.contains("auth.md") && error.contains("the Trash is full"),
+        "{error}"
+    );
+    assert!(fx.root.join("docs/auth.md").exists());
+    assert_eq!(project.state().unwrap().files.len(), 1);
+}
+
+#[test]
+fn a_single_file_project_cant_trash_its_file() {
+    let fx = Fixture::new();
+    fx.write("solo.md", "# Solo\n");
+    let project = fx.engine.open_project(&fx.root.join("solo.md")).unwrap();
+    let id = file_id(&project, "solo.md");
+    assert!(project.trash_file(id, |_| Ok(())).is_err());
+    assert!(fx.root.join("solo.md").exists());
+}
+
+#[test]
 fn a_move_never_replaces_or_strays() {
     let fx = Fixture::new();
     fx.write("notes.md", "top\n");
@@ -887,7 +940,10 @@ fn recent_files_are_those_you_edited_anywhere_and_those_opened_alone() {
     let names = |files: &[RecentFile]| files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
     let recent = fx.engine.recent_files(10).unwrap();
     assert_eq!(names(&recent), ["a.md", "b.md"]);
-    assert_eq!(recent[1].path, fx.root.join("docs/b.md").display().to_string());
+    assert_eq!(
+        recent[1].path,
+        fx.root.join("docs/b.md").display().to_string()
+    );
     assert_eq!(recent[1].rel_path, "docs/b.md");
     assert_eq!(recent[1].project_id, project.id());
     assert_eq!(recent[1].project_path, fx.root.display().to_string());
@@ -899,7 +955,10 @@ fn recent_files_are_those_you_edited_anywhere_and_those_opened_alone() {
     fs::create_dir(&loose).unwrap();
     write(&loose, "notes.md", "n\n");
     let single = fx.engine.open_project(&loose.join("notes.md")).unwrap();
-    assert_eq!(names(&fx.engine.recent_files(10).unwrap()), ["notes.md", "a.md", "b.md"]);
+    assert_eq!(
+        names(&fx.engine.recent_files(10).unwrap()),
+        ["notes.md", "a.md", "b.md"]
+    );
 
     // Opened on its own too: listed once, as it was most recently.
     pause();

@@ -660,7 +660,7 @@ export function mockBackend(): Backend {
   };
   // `emit` stands in for the menu bar and the sidebar's right-click menu,
   // which a browser doesn't have: `emit("menu", "new-file")`,
-  // `emit("tree:new", { kind: "folder", folder: "plans" })`.
+  // `emit("tree:new", { kind: "folder", folder: "plans" })`, `emit("tree:trash", 3)`.
   Object.assign(window, { __mock: { externalWrite, files, state, emit } });
 
   // An agent, as the Threads tab sees one. A run plays out on timers: it
@@ -865,6 +865,14 @@ export function mockBackend(): Backend {
       return move(from, into, (to) => {
         file.entry = { ...file.entry, relPath: to };
       });
+    },
+    trashFile: async (fileId) => {
+      const path = get(fileId).entry.relPath;
+      files.delete(fileId);
+      // Its folder is still there, though it may hold no markdown now.
+      const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+      if (folder) bareFolders.add(folder);
+      emit("project:updated", state());
     },
     moveFolder: async (path, into) => {
       if (into === path || into.startsWith(`${path}/`)) {

@@ -10,15 +10,15 @@ use std::sync::Arc;
 
 use margin_core::{
     AgentState, CommitInfo, ExternalSession, FileChange, FileChangeKind, FileDiff, FileDoc,
-    HunkRef, NewThread, Point, Project, ProjectState, RecentFile, RecentProject, RevisionInfo, RunInfo,
-    SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
+    HunkRef, NewThread, Point, Project, ProjectState, RecentFile, RecentProject, RevisionInfo,
+    RunInfo, SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::session::{emit_project, AppState, MenuTarget, FILE_CHANGED};
-use crate::{menu, windows};
+use crate::{menu, trash, windows};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -169,15 +169,19 @@ pub fn tree_menu(
             MenuTarget {
                 path,
                 folder: folder.filter(|_| addable),
+                // Nor can it put its one file in the Trash.
+                file: addable.then_some(id),
             }
         }
         TreeItem::Folder { path } => MenuTarget {
             path: project.folder_path(&path).map_err(err)?,
             folder: Some(path),
+            file: None,
         },
         TreeItem::Project | TreeItem::Add => MenuTarget {
             path: project.path().to_path_buf(),
             folder: addable.then(String::new),
+            file: None,
         },
     };
     menu::popup_for_tree(&window, target, reveal).map_err(|e| e.to_string())
@@ -212,6 +216,15 @@ pub fn create_folder(
     state.sync_watched_dirs(&project);
     emit_project(&app, &project);
     Ok(made)
+}
+
+/// Move one of the project's markdown files to the Trash. Its history stays.
+#[tauri::command(async)]
+pub fn trash_file(app: AppHandle, state: State<'_, AppState>, file_id: i64) -> CmdResult<()> {
+    let project = project(&state)?;
+    project.trash_file(file_id, trash::trash).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(())
 }
 
 /// Move a markdown file into one of the project's folders (`""` is the

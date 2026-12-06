@@ -738,6 +738,37 @@ impl Project {
         Ok(rel)
     }
 
+    // ── Deleting ────────────────────────────────────────────────────────────
+
+    /// Move one of the project's markdown files to the Trash, with
+    /// `to_trash`: only the OS knows where its Trash is. The file leaves the
+    /// list; its history and threads stay in the store, as for a file
+    /// deleted by anything else. Done under the store lock, so the watcher
+    /// finds nothing left to record.
+    pub fn trash_file(
+        &self,
+        file_id: i64,
+        to_trash: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<()> {
+        if self.single.is_some() {
+            return Err(Error::Other(
+                "A project that is one file can't put its file in the Trash.".into(),
+            ));
+        }
+        let store = self.lock();
+        let row = self.owned_file(&store, file_id)?;
+        let path = self.abs_path(&row.rel_path);
+        if row.deleted_at.is_some() || !path.is_file() {
+            return Err(Error::NotFound(path));
+        }
+        to_trash(&path).map_err(|e| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            Error::Other(format!("Couldn't move “{name}” to the Trash: {e}"))
+        })?;
+        store.set_file_deleted(file_id, Some(now_ms()))?;
+        Ok(())
+    }
+
     // ── Moving ──────────────────────────────────────────────────────────────
 
     /// Move one of the project's markdown files into `into`, a folder's path

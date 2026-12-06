@@ -330,6 +330,26 @@ try {
     JSON.stringify(recent),
   );
 
+  // ── Move to Trash ───────────────────────────────────────────────────────
+  // As the sidebar's menu does: the window gets the file's id.
+  await page.run(`
+    const files = (await window.__TAURI_INTERNALS__.invoke("current_project")).files;
+    const id = files.find((f) => f.relPath === "notes.md").id;
+    await window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "tree:trash", payload: id });
+  `);
+  await page.waitFor(
+    `![...document.querySelectorAll("nav .tree .row.file .label")].some((l) => l.textContent.trim() === "notes.md")`,
+    { what: "notes.md to leave the list" },
+  );
+  check(
+    "a file moved to the Trash leaves the project and the list, and another opens",
+    !existsSync(join(project, "notes.md")) && (await title()) !== "notes.md",
+  );
+  check(
+    "it is in the Trash, where it can be put back from",
+    existsSync(join(process.env.XDG_DATA_HOME ?? "", "Trash", "files", "notes.md")),
+  );
+
 } catch (error) {
   check("completed without error", false, error.message);
 }

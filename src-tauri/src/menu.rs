@@ -23,12 +23,17 @@ const CLOSE_PROJECT: &str = "close-project";
 const REVEAL: &str = "tree-reveal";
 const NEW_FILE_HERE: &str = "tree-new-file";
 const NEW_FOLDER_HERE: &str = "tree-new-folder";
+const TRASH: &str = "tree-trash";
 /// View › Toggle All Folders; the frontend owns the setting.
 const TOGGLE_ALL_FOLDERS: &str = "toggle-all-folders";
 
 /// Emitted to the main window when New File or New Folder is chosen from
 /// the sidebar's menu: it asks for the name.
 const TREE_NEW: &str = "tree:new";
+
+/// Emitted to the main window when Move to Trash is chosen, with the file's
+/// id: it saves what was typed in it first, then asks for it to go.
+const TREE_TRASH: &str = "tree:trash";
 
 #[derive(Clone, Serialize)]
 struct NewInTree<'a> {
@@ -241,6 +246,10 @@ pub fn popup_for_tree(
         }
         menu.append(&item(REVEAL, REVEAL_LABEL)?)?;
     }
+    if target.file.is_some() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        menu.append(&item(TRASH, crate::trash::LABEL)?)?;
+    }
     app.state::<AppState>().show_tree_menu(menu.clone(), target);
     window.popup_menu(&menu)
 }
@@ -253,12 +262,16 @@ fn reveal(path: &Path) -> Result<(), String> {
 
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
-    if matches!(id, REVEAL | NEW_FILE_HERE | NEW_FOLDER_HERE) {
+    if matches!(id, REVEAL | NEW_FILE_HERE | NEW_FOLDER_HERE | TRASH) {
         let Some(target) = app.state::<AppState>().tree_menu_target() else {
             return;
         };
         if id == REVEAL {
             report(app, reveal(&target.path));
+        } else if id == TRASH {
+            if let Some(file) = target.file {
+                let _ = app.emit_to(windows::MAIN, TREE_TRASH, file);
+            }
         } else if let Some(folder) = target.folder {
             let kind = if id == NEW_FILE_HERE {
                 "file"

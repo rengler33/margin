@@ -2,6 +2,13 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — Move to Trash
+
+- **A file can be moved to the Trash from its right-click menu** (spec 003). The system's Trash, not a permanent delete, so it can be put back from there; and so, as in Finder, Margin doesn't ask first. Files only: a folder holds things that aren't markdown, which Margin never shows.
+- **The engine decides, the shell trashes.** `Project::trash_file` takes the OS's trash function, calls it under the store lock and marks the file deleted, so the watcher finds nothing to record and the file's history and threads stay, as for any deleted file.
+- **No new crate.** macOS uses `NSFileManager` (Finder's own Trash, with Put Back). Linux follows the freedesktop.org spec directly: the home Trash, or the disk's own `.Trash-<uid>` when the project is on another disk. Windows uses .NET's Recycle Bin call through PowerShell, which has not been run.
+- **Checked on macOS** by the opt-in test `trash::real`, which moves a scratch file to the real Trash. The Linux code is type-checked and tested on a Mac; the e2e check is Linux only and not run here. The menu item hasn't been chosen in the real window.
+
 ## 2026-12-05 — dragging in the sidebar, smoothly
 
 - **What follows the pointer while dragging moves without repainting.** It was placed with `left`/`top`, which repainted it, its blurred shadow, and whatever was beneath it (the sidebar's glass, or the document) on every move. It is now a composited layer moved by `transform`, written to the element directly rather than through Svelte state.
