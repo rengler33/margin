@@ -45,6 +45,14 @@
   text-indent: calc(var(--md-hang, 0) * var(--reading-size) * -1);
   position: relative;
 }
+/* A line showing its markdown source. WebKit goes on painting a line as
+   selected when everything on it is replaced in the same update that takes
+   the selection off it, which is what hiding a code fence or a rule again
+   does. A different `display` makes it build the line afresh, forgetting
+   that; `flow-root` lays a line out exactly as `block` does. */
+.md-editor .cm-editor .cm-md-shown {
+  display: flow-root;
+}
 
 /* CodeMirror brackets hidden ranges with zero-width images so the caret has
    somewhere to sit. Its default alignment lets them poke out of tight lines

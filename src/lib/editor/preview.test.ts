@@ -112,6 +112,28 @@ describe("live preview", () => {
     expect(line).not.toContain("https://");
   });
 
+  it("marks the lines showing their source, and only those", async () => {
+    // WebKit needs to be told when such a line stops: see `.cm-md-shown`.
+    const v = open("live");
+    const marked = () =>
+      [...v.contentDOM.querySelectorAll(".cm-line.cm-md-shown")].map((line) => line.textContent ?? "");
+    expect(marked()).toEqual([]);
+
+    // Inside a code block, the whole block shows its fences.
+    await focusAt(v, "let a");
+    expect(marked()).toEqual(["```js", "let a = 1;", "```"]);
+
+    // A selection across a rule shows it; moving off hides it again.
+    const text = v.state.doc.toString();
+    v.dispatch({ selection: EditorSelection.range(text.lastIndexOf("---"), text.length) });
+    expect(marked()).toContain("---");
+    await focusAt(v, "Title");
+    expect(marked()).toEqual(["# Title"]);
+
+    setMode(v, "read");
+    expect(marked()).toEqual([]);
+  });
+
   it("shows a table's source while the cursor is inside it", async () => {
     const v = open("live");
     expect(v.contentDOM.querySelector(".cm-md-table")).not.toBeNull();
