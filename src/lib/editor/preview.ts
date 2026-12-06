@@ -78,13 +78,17 @@ export const imageResolver = Facet.define<(src: string) => string | null>();
 /** Decides what the selection reveals. */
 class Reveal {
   private readonly active: boolean;
+  /** Every stretch found to be revealed, as it was asked about. */
+  readonly shown: Array<[from: number, to: number]> = [];
   constructor(private readonly state: EditorState) {
     this.active = state.facet(modeFacet) === "live" && state.field(focusField);
   }
   /** The selection touches `[from, to]`. */
   range(from: number, to: number): boolean {
     if (!this.active) return false;
-    return this.state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+    const touched = this.state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+    if (touched) this.shown.push([from, to]);
+    return touched;
   }
   /** The selection touches the line containing `pos`. */
   line(pos: number): boolean {
@@ -525,9 +529,24 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
     }
   }
 
+  // Lines showing their source say so (see `.cm-md-shown` in editor.css).
+  // Only those on screen: a long code block is one stretch.
+  const shown = new Set<number>();
+  for (const [from, to] of reveal.shown) {
+    const first = Math.max(from, view.viewport.from);
+    const last = Math.min(to, view.viewport.to);
+    for (let pos = first; pos <= last; ) {
+      const line = doc.lineAt(pos);
+      shown.add(line.from);
+      lineInfo(line.from);
+      pos = line.to + 1;
+    }
+  }
+
   for (const [from, info] of lines) {
     const line = doc.lineAt(from);
     const vars: string[] = [];
+    if (shown.has(from)) info.classes.push("cm-md-shown");
     const pad = info.list * LIST_INDENT + info.quote * QUOTE_INDENT;
     if (pad) vars.push(`--md-pad:${pad}`);
     if (info.hang) vars.push(`--md-hang:${LIST_INDENT}`);

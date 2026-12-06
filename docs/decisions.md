@@ -2,6 +2,10 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — selection over a code block
+
+- **A line showing its markdown source lays out as `flow-root`, not `block`.** In Edit mode, selecting over a code fence or a rule and then deselecting left those lines painted as selected in the app's web view (WebKit), because everything on the line is replaced in the same update that takes the selection off it. Changing the line's `display` makes WebKit build it afresh; the two values lay a line out identically. Chrome never showed it.
+
 ## 2026-12-04 — commits in the History tab
 
 - **History lists commits as well as turns.** Each commit that touched the file is a version to go back to, including those from before Margin first saw it, which sit below "First seen". Picking one shows the file as committed, read-only, with the same Compare with now and Restore this version. A commit row carries its message, as in the Changes tab.
