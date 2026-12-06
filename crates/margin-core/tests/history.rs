@@ -319,6 +319,44 @@ fn consecutive_saves_are_one_turn() {
 }
 
 #[test]
+fn first_seen_as_committed_is_that_commit() {
+    let fx = Fixture::new();
+    fx.init_git();
+    fx.write("spec.md", "v1\n");
+    fx.commit_all("Add spec skeleton");
+    fx.write("spec.md", "v1\nv2\n");
+    fx.commit_all("Draft the spec");
+    let project = fx.open();
+    let id = file_id(&project, "spec.md");
+    fx.write("spec.md", "v1\nv2\nmore\n");
+    project.reconcile(&[fx.root.join("spec.md")]).unwrap();
+
+    let timeline = project.timeline(id).unwrap();
+    let newest_commit = timeline.entries.iter().find_map(|e| match e {
+        TimelineEntry::Commit(c) => Some(c.id.clone()),
+        _ => None,
+    });
+    assert_eq!(timeline.baseline_commit, newest_commit);
+
+    // First seen with changes that were never committed: it stands alone.
+    let fx = Fixture::new();
+    fx.init_git();
+    fx.write("spec.md", "v1\n");
+    fx.commit_all("Add spec skeleton");
+    fx.write("spec.md", "v1\nuncommitted\n");
+    let project = fx.open();
+    let id = file_id(&project, "spec.md");
+    assert_eq!(project.timeline(id).unwrap().baseline_commit, None);
+
+    // No repository: nothing to match.
+    let fx = Fixture::new();
+    fx.write("spec.md", "v1\n");
+    let project = fx.open();
+    let id = file_id(&project, "spec.md");
+    assert_eq!(project.timeline(id).unwrap().baseline_commit, None);
+}
+
+#[test]
 fn commits_appear_in_the_timeline_and_can_be_compared() {
     let fx = Fixture::new();
     fx.init_git();

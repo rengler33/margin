@@ -418,7 +418,8 @@ impl Project {
             let (info, _) = self.summarise_turn(&store, &row.rel_path, turn)?;
             entries.push((info.ended_at, TimelineEntry::Turn(info)));
         }
-        if let Some(git) = GitRepo::discover(self.root()) {
+        let git = GitRepo::discover(self.root());
+        if let Some(git) = &git {
             for commit in git.file_commits(&row.rel_path, MAX_COMMITS) {
                 entries.push((commit.at, TimelineEntry::Commit(commit_info(commit))));
             }
@@ -426,11 +427,27 @@ impl Project {
         // Newest first; the sort is stable, so turns keep their own order.
         entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
 
+        // The file as first seen, and the commit listed just before it.
+        let pair = entries.windows(2).find_map(|pair| match (&pair[0].1, &pair[1].1) {
+            (TimelineEntry::Turn(turn), TimelineEntry::Commit(commit)) if turn.baseline => {
+                Some((turn.last_rev, commit.id.as_str()))
+            }
+            _ => None,
+        });
+        let mut baseline_commit = None;
+        if let (Some((rev, commit)), Some(git)) = (pair, &git) {
+            let seen = store.blob_text(&store.revision(rev)?.blob_hash)?;
+            if git.content_at(commit, &row.rel_path).as_deref() == Some(seen.as_str()) {
+                baseline_commit = Some(commit.to_string());
+            }
+        }
+
         Ok(Timeline {
             entries: entries.into_iter().map(|(_, e)| e).collect(),
             read_rev: store.read_mark(file_id)?.map(|m| m.rev_id),
             current_rev: row.current_rev.ok_or(Error::UnknownFile(file_id))?,
             revision_count: revisions.len(),
+            baseline_commit,
         })
     }
 

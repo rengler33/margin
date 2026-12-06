@@ -57,6 +57,7 @@ const timeline = (readRev: number | null, currentRev: number): Timeline => ({
   readRev,
   currentRev,
   revisionCount: currentRev,
+  baselineCommit: null,
 });
 
 describe("runs and threads", () => {

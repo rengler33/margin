@@ -5,19 +5,19 @@
   // whole, in place of the live document.
   import { app } from "../app.svelte";
   import { authorLabel, clockTime, dayLabel, pointKey, shortCommit } from "../format";
-  import { checkpointOf, checkpoints } from "../review/checkpoints";
+  import { checkpoints, type Version } from "../review/checkpoints";
   import type { TimelineEntry, TurnInfo } from "../types";
 
   let { now }: { now: number } = $props();
 
   const timeline = $derived(app.timeline);
   /** Newest first. */
-  const points = $derived(checkpoints(timeline?.entries ?? []));
+  const points = $derived(checkpoints(timeline ?? { entries: [], baselineCommit: null }));
   const at = (point: TimelineEntry) => (point.type === "turn" ? point.endedAt : point.at);
   const days = $derived.by(() => {
-    const out: Array<{ label: string; points: TimelineEntry[] }> = [];
+    const out: Array<{ label: string; points: Version[] }> = [];
     for (const point of points) {
-      const label = dayLabel(at(point), now);
+      const label = dayLabel(at(point.entry), now);
       const day = out[out.length - 1];
       if (day && day.label === label) day.points.push(point);
       else out.push({ label, points: [point] });
@@ -25,11 +25,15 @@
     return out;
   });
 
-  const key = (point: TimelineEntry) => pointKey(checkpointOf(point));
+  const key = (version: Version) => pointKey(version.point);
   /** The file as it is now: the version the newest turn left. */
-  const current = (point: TimelineEntry) => point.type === "turn" && point.lastRev === timeline?.currentRev;
-  const showing = (point: TimelineEntry) =>
-    app.asOf === null ? current(point) : pointKey(app.asOf) === key(point);
+  const current = (version: Version) => version.rev !== null && version.rev === timeline?.currentRev;
+  /** Picked, as itself or as the revision it is the same as. */
+  const showing = (version: Version) => {
+    const asOf = app.asOf;
+    if (asOf === null) return current(version);
+    return pointKey(asOf) === key(version) || (asOf.type === "revision" && asOf.id === version.rev);
+  };
   const who = (point: TurnInfo) =>
     point.baseline ? "First seen" : authorLabel(point.authorKind, point.authorName);
 </script>
@@ -40,11 +44,12 @@
   {:else if timeline}
     {#each days as day (day.label)}
       <h3>{day.label}</h3>
-      {#each day.points as point (key(point))}
+      {#each day.points as version (key(version))}
+        {@const point = version.entry}
         <button
           class="row"
-          aria-current={showing(point) ? "true" : undefined}
-          onclick={() => (app.asOf = current(point) ? null : checkpointOf(point))}
+          aria-current={showing(version) ? "true" : undefined}
+          onclick={() => (app.asOf = current(version) ? null : version.point)}
         >
           <span class="mark">
             {#if point.type === "commit" || point.authorKind === "git"}
@@ -64,7 +69,7 @@
                 <span class="who {point.baseline ? '' : point.authorKind}">{who(point)}</span>
               {/if}
               <span class="time">{clockTime(at(point))}</span>
-              {#if current(point)}
+              {#if current(version)}
                 <span class="grow"></span>
                 <span class="time">Current</span>
               {/if}
