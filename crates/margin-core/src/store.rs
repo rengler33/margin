@@ -182,6 +182,16 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone)]
+pub struct RecentFileRow {
+    pub project_id: String,
+    pub project_path: String,
+    pub project_kind: ProjectKind,
+    pub rel_path: String,
+    pub at: i64,
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct ProjectRow {
     pub id: String,
     pub identity: String,
@@ -487,6 +497,43 @@ impl Store {
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
+    }
+
+    /// Files you edited (not a baseline: content that was already there),
+    /// and the files of single-file projects, most recent first. A file in
+    /// two projects (a folder, and opened on its own) has a row for each.
+    pub fn recent_files(&self, limit: usize) -> Result<Vec<RecentFileRow>> {
+        let mut stmt = self.conn.prepare(
+            "WITH edits AS (
+                 SELECT file_id, MAX(created_at) AS at FROM revisions
+                 WHERE author_kind = 'user' AND baseline = 0
+                 GROUP BY file_id
+             )
+             SELECT f.project_id, p.path, p.kind, f.rel_path,
+                    MAX(COALESCE(e.at, 0),
+                        CASE WHEN p.kind = 'file' THEN p.last_opened_at ELSE 0 END) AS at,
+                    COALESCE(rm.blob_hash, rr.blob_hash) IS NULL
+                        OR COALESCE(rm.blob_hash, rr.blob_hash) <> f.current_blob
+             FROM files f
+             JOIN projects p ON p.id = f.project_id
+             LEFT JOIN edits e ON e.file_id = f.id
+             LEFT JOIN read_marks rm ON rm.file_id = f.id
+             LEFT JOIN revisions rr ON rr.id = rm.rev_id
+             WHERE f.deleted_at IS NULL AND (e.at IS NOT NULL OR p.kind = 'file')
+             ORDER BY at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |row| {
+            Ok(RecentFileRow {
+                project_id: row.get(0)?,
+                project_path: row.get(1)?,
+                project_kind: ProjectKind::parse(&row.get::<_, String>(2)?),
+                rel_path: row.get(3)?,
+                at: row.get(4)?,
+                unread: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn revision_count(&self, project_id: &str) -> Result<i64> {

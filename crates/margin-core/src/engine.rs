@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::error::{Error, IoContext, Result};
 use crate::fsutil::{self, to_slash};
 use crate::git::GitRepo;
-use crate::model::{ProjectKind, RecentProject};
+use crate::model::{ProjectKind, RecentFile, RecentProject};
 use crate::now_ms;
 use crate::project::Project;
 use crate::runs::{Runner, RunnerConfig};
@@ -237,6 +237,43 @@ impl Engine {
                 })
             })
             .collect()
+    }
+
+    /// Up to `limit` files you edited in any project, or opened on their
+    /// own, most recent first. A file is listed once, for the project it was
+    /// most recently edited or opened in.
+    pub fn recent_files(&self, limit: usize) -> Result<Vec<RecentFile>> {
+        // Room for files listed twice, and for files gone from disk.
+        let rows = self.lock().recent_files(limit.saturating_mul(3))?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for row in rows {
+            let project = Path::new(&row.project_path);
+            let path = match row.project_kind {
+                ProjectKind::File => project.to_path_buf(),
+                ProjectKind::Folder => project.join(&row.rel_path),
+            };
+            let missing = !path.is_file();
+            if (missing && row.project_kind == ProjectKind::Folder) || !seen.insert(path.clone()) {
+                continue;
+            }
+            out.push(RecentFile {
+                name: display_name(&path),
+                display_folder: path.parent().map(fsutil::display_path).unwrap_or_default(),
+                path: path.display().to_string(),
+                project_id: row.project_id,
+                project_path: row.project_path,
+                project_kind: row.project_kind,
+                rel_path: row.rel_path,
+                at: row.at,
+                unread: row.unread,
+                missing,
+            });
+            if out.len() == limit {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {

@@ -6,7 +6,7 @@ use std::fs;
 
 use common::*;
 use margin_core::watch::{Batch, ProjectWatcher, Targets};
-use margin_core::{AuthorKind, FileChangeKind, GitStatus, ProjectKind, SaveOutcome};
+use margin_core::{AuthorKind, FileChangeKind, GitStatus, ProjectKind, RecentFile, SaveOutcome};
 
 #[test]
 fn first_open_baselines_everything_as_read() {
@@ -856,4 +856,66 @@ fn watcher_reports_external_writes_and_new_folders() {
         saw_git |= batch.git;
     }
     assert!(saw_git, "the commit should be noticed");
+}
+
+#[test]
+fn recent_files_are_those_you_edited_anywhere_and_those_opened_alone() {
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(3));
+    let fx = Fixture::new();
+    fx.write("a.md", "a\n");
+    fx.write("docs/b.md", "b\n");
+    fx.write("c.md", "c\n");
+    let project = fx.open();
+    assert!(
+        fx.engine.recent_files(10).unwrap().is_empty(),
+        "opening a project edits nothing"
+    );
+
+    let edit = |rel: &str, text: &str| {
+        let id = file_id(&project, rel);
+        let doc = project.read_file(id).unwrap();
+        saved(project.save_file(id, text, &doc.hash).unwrap());
+    };
+    edit("docs/b.md", "b2\n");
+    pause();
+    edit("a.md", "a2\n");
+    pause();
+    // Changed by something else: not an edit of yours.
+    fx.write("c.md", "c2\n");
+    project.reconcile(&[fx.root.join("c.md")]).unwrap();
+
+    let names = |files: &[RecentFile]| files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    let recent = fx.engine.recent_files(10).unwrap();
+    assert_eq!(names(&recent), ["a.md", "b.md"]);
+    assert_eq!(recent[1].path, fx.root.join("docs/b.md").display().to_string());
+    assert_eq!(recent[1].rel_path, "docs/b.md");
+    assert_eq!(recent[1].project_id, project.id());
+    assert_eq!(recent[1].project_path, fx.root.display().to_string());
+    assert!(!recent[1].missing && !recent[1].unread);
+
+    // A file opened on its own is recent though nothing was edited.
+    pause();
+    let loose = fx.root.with_file_name("loose");
+    fs::create_dir(&loose).unwrap();
+    write(&loose, "notes.md", "n\n");
+    let single = fx.engine.open_project(&loose.join("notes.md")).unwrap();
+    assert_eq!(names(&fx.engine.recent_files(10).unwrap()), ["notes.md", "a.md", "b.md"]);
+
+    // Opened on its own too: listed once, as it was most recently.
+    pause();
+    let alone = fx.engine.open_project(&fx.root.join("a.md")).unwrap();
+    let recent = fx.engine.recent_files(10).unwrap();
+    assert_eq!(names(&recent), ["a.md", "notes.md", "b.md"]);
+    assert_eq!(recent[0].project_id, alone.id());
+    assert_eq!(recent[0].project_kind, ProjectKind::File);
+    assert_eq!(fx.engine.recent_files(2).unwrap().len(), 2);
+
+    // Deleted: gone. Moved, when opened on its own: offered for relinking.
+    fs::remove_file(fx.root.join("docs/b.md")).unwrap();
+    project.reconcile(&[fx.root.join("docs/b.md")]).unwrap();
+    fs::rename(loose.join("notes.md"), loose.join("renamed.md")).unwrap();
+    let recent = fx.engine.recent_files(10).unwrap();
+    assert_eq!(names(&recent), ["a.md", "notes.md"]);
+    assert!(recent[1].missing);
+    assert_eq!(recent[1].project_id, single.id());
 }

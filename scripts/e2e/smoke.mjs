@@ -319,6 +319,17 @@ try {
     existsSync(join(project, "notes.md")) && !existsSync(join(project, "drafts", "notes.md")) && (await title()) === "notes.md",
   );
 
+  // ── Recent files ────────────────────────────────────────────────────────
+  // What Welcome lists, over the bridge: the files typed in, newest first.
+  const recent = await page.run(
+    `return (await window.__TAURI_INTERNALS__.invoke("recent_files")).map((f) => f.relPath);`,
+  );
+  check(
+    "files you edited are recent, newest first",
+    recent[0] === "notes.md" && recent.includes("README.md"),
+    JSON.stringify(recent),
+  );
+
 } catch (error) {
   check("completed without error", false, error.message);
 }

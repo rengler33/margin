@@ -30,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             commands::recent_projects,
+            commands::recent_files,
             commands::open_project,
             commands::pick_project_folder,
             commands::pick_single_file,
