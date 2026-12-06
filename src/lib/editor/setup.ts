@@ -7,6 +7,8 @@ import {
   StateEffect,
   StateField,
   type Extension,
+  type SelectionRange,
+  type Text,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -27,6 +29,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
+import { gapLayout } from "./gaps";
 import { imageResolver, linkHandler, livePreview, modeFacet } from "./preview";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
@@ -123,30 +126,281 @@ function modeExtension(mode: Mode): Extension {
   ];
 }
 
-/**
- * Where the document is on screen, as an effect that puts it back after the
- * lines change height. The cursor's line stays at the same height if it is in
- * view; otherwise the line at the top of the window stays at the top.
- */
-function keepPlace(view: EditorView): StateEffect<unknown> {
-  const head = view.state.selection.main.head;
-  const frame = view.scrollDOM.getBoundingClientRect();
-  const caret = view.coordsAtPos(head);
-  if (caret && caret.top >= frame.top && caret.bottom <= frame.bottom) {
-    return EditorView.scrollIntoView(head, { y: "start", yMargin: caret.top - frame.top });
-  }
-  return view.scrollSnapshot();
+/** Some text and how far down the window it is, in pixels. */
+interface Place {
+  pos: number;
+  offset: number;
+}
+
+/** How far down the window `pos` is, or null if it isn't drawn. */
+function offsetOf(view: EditorView, pos: number): number | null {
+  if (pos < view.viewport.from || pos > view.viewport.to) return null;
+  const box = view.coordsAtPos(pos);
+  return box && box.top - view.scrollDOM.getBoundingClientRect().top;
 }
 
 /**
- * Switch view mode. The document, selection and undo history are untouched,
- * and the text that was in view stays where it was. Returns whether the mode
- * changed.
+ * What to keep in place across a switch: the cursor, if it is in view;
+ * otherwise the text at the middle of the window, so what moves least is
+ * what you were most likely reading.
  */
-export function setMode(view: EditorView, mode: Mode): boolean {
-  if (view.state.facet(modeFacet) === mode) return false;
-  view.dispatch({ effects: [keepPlace(view), modeCompartment.reconfigure(modeExtension(mode))] });
-  return true;
+function placeOf(view: EditorView): Place | null {
+  const frame = view.scrollDOM.getBoundingClientRect();
+  const content = view.contentDOM.getBoundingClientRect();
+  const middle = view.posAtCoords({ x: content.left + content.width / 2, y: frame.top + frame.height / 2 }, false);
+  for (const pos of [view.state.selection.main.head, middle]) {
+    const offset = offsetOf(view, pos);
+    if (offset !== null && offset >= 0 && offset <= frame.height) return { pos, offset };
+  }
+  return null;
+}
+
+interface Kept {
+  place: Place;
+  doc: Text;
+  selection: SelectionRange;
+  scrollTop: number;
+}
+
+const kept = new WeakMap<EditorView, Kept>();
+
+/** Remember where a switch put the document. */
+function keepPlace(view: EditorView, place: Place) {
+  kept.set(view, {
+    place,
+    doc: view.state.doc,
+    selection: view.state.selection.main,
+    scrollTop: view.scrollDOM.scrollTop,
+  });
+}
+
+/**
+ * Where the last switch put the document, if nothing has moved since. Each
+ * switch lands within a pixel of the place it aims for; measured afresh
+ * every time, those fractions add up, and going back and forth crept down
+ * the page.
+ */
+function keptPlace(view: EditorView): Place | null {
+  const last = kept.get(view);
+  if (!last) return null;
+  const still =
+    last.doc === view.state.doc &&
+    last.selection.eq(view.state.selection.main) &&
+    Math.abs(last.scrollTop - view.scrollDOM.scrollTop) < 1;
+  return still ? last.place : null;
+}
+
+const scrollTo = ({ pos, offset }: Place) => EditorView.scrollIntoView(pos, { y: "start", yMargin: offset });
+
+const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+
+/**
+ * Put `place` back where it was, until it stays there. Every line changes
+ * height when the mode does, and CodeMirror scrolls to text it hasn't drawn
+ * by estimating the height of everything above it; drawn, the text lands
+ * somewhere else. Once it is drawn, the window moves by exactly as far as
+ * it is off, rather than by CodeMirror's estimates again.
+ */
+async function settle(view: EditorView, place: Place) {
+  for (let frames = 0, still = 0; frames < 12 && still < 2; frames++) {
+    await nextFrame();
+    if (!view.dom.isConnected) return;
+    const offset = offsetOf(view, place.pos);
+    if (offset !== null && Math.abs(offset - place.offset) < 1) {
+      still++;
+    } else {
+      still = 0;
+      if (offset !== null) view.scrollDOM.scrollTop += offset - place.offset;
+      else view.dispatch({ effects: scrollTo(place) });
+    }
+  }
+}
+
+/** Bumped by each switch, so only the latest one tidies up after itself. */
+let switches = 0;
+
+/**
+ * Switch view mode. The document, selection and undo history are untouched,
+ * and the text you were looking at stays where it was in the window.
+ * `focus` gives the editor the keyboard, to show the cursor where it was.
+ * Resolves once the new mode is in place.
+ *
+ * The new mode takes a few frames to settle into place, and those frames
+ * aren't seen: a still copy of the old mode lies over the document until
+ * the new one is in place, then fades. Nor is the caret (`md-switching`,
+ * in editor.css); it comes back once, where it ends up.
+ */
+export async function setMode(view: EditorView, mode: Mode, options: { focus?: boolean } = {}) {
+  if (view.state.facet(modeFacet) === mode) return;
+  const place = keptPlace(view) ?? placeOf(view);
+  const mine = ++switches;
+  const root = document.documentElement;
+  const scroller = view.scrollDOM;
+  // Keeping your place scrolls the document a few times, and macOS shows
+  // its overlay scrollbar each time; there is none until the document is
+  // next used (`hideScrollbarTillUsed`). Not one that takes room, though:
+  // hiding that would move the text.
+  const quiet = scroller.offsetWidth === scroller.clientWidth;
+  const still = holdStill(view, quiet);
+  if (quiet) hideScrollbarTillUsed(scroller);
+  root.classList.add("md-switching");
+
+  view.dispatch({
+    effects: [place ? scrollTo(place) : view.scrollSnapshot(), modeCompartment.reconfigure(modeExtension(mode))],
+  });
+  restyle(view);
+  if (options.focus && mode !== "read" && !view.hasFocus) focusInPlace(view);
+
+  // However long it takes, the window isn't left showing the old mode.
+  if (place) await Promise.race([settle(view, place), new Promise((done) => setTimeout(done, 400))]);
+  // A switch made meanwhile has taken over the copy.
+  if (mine !== switches) return;
+  if (place) keepPlace(view, place);
+  // WebKit can go on drawing the caret where the text was before the switch
+  // until the selection is set again.
+  if (view.hasFocus) selectInPage(view, true);
+  root.classList.remove("md-switching");
+  await still.release();
+}
+
+const USE = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+const hidden = new WeakSet<HTMLElement>();
+
+/**
+ * Hide an overlay scrollbar until the document is next scrolled, clicked or
+ * typed in. macOS only shows one while scrolling, so nothing looks missing,
+ * and bringing it back any sooner can flash it.
+ */
+function hideScrollbarTillUsed(scroller: HTMLElement) {
+  if (hidden.has(scroller)) return;
+  hidden.add(scroller);
+  scroller.style.setProperty("scrollbar-width", "none");
+  const show = () => {
+    hidden.delete(scroller);
+    scroller.style.removeProperty("scrollbar-width");
+    for (const type of USE) scroller.removeEventListener(type, show, true);
+  };
+  for (const type of USE) scroller.addEventListener(type, show, { capture: true, passive: true });
+}
+
+interface Still {
+  /** Fade the copy out and remove it. */
+  release(): Promise<void>;
+  fading: boolean;
+}
+
+const stills = new WeakMap<EditorView, Still>();
+
+/**
+ * Lay a copy of the document, as drawn now, over it. Only the document
+ * changes under it: a view transition would do the same but redraws the
+ * whole window, and macOS then flashes every scrollbar in it, the
+ * sidebar's included. A copy still showing from a switch that hasn't
+ * finished is kept, since it is what's on screen.
+ */
+function holdStill(view: EditorView, quiet: boolean): Still {
+  const current = stills.get(view);
+  if (current && !current.fading) return current;
+
+  const original = view.dom;
+  const copy = original.cloneNode(true) as HTMLElement;
+  copy.classList.add("md-still");
+  copy.setAttribute("aria-hidden", "true");
+  copy.inert = true;
+  const box = original.getBoundingClientRect();
+  // CodeMirror's own position for the editor is `!important`.
+  copy.style.setProperty("position", "absolute", "important");
+  copy.style.left = "0px";
+  copy.style.top = "0px";
+  copy.style.width = `${box.width}px`;
+  copy.style.height = `${box.height}px`;
+  copy.style.zIndex = "1";
+  copy.style.pointerEvents = "none";
+  copy.style.background = backgroundBehind(original);
+  original.after(copy);
+  const at = copy.getBoundingClientRect();
+  copy.style.left = `${box.left - at.left}px`;
+  copy.style.top = `${box.top - at.top}px`;
+  const scroller = copy.querySelector<HTMLElement>(".cm-scroller");
+  if (scroller) {
+    if (quiet) scroller.style.setProperty("scrollbar-width", "none");
+    scroller.scrollTop = view.scrollDOM.scrollTop;
+    scroller.scrollLeft = view.scrollDOM.scrollLeft;
+  }
+
+  const still: Still = {
+    fading: false,
+    async release() {
+      if (still.fading) return;
+      still.fading = true;
+      if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches && copy.animate) {
+        const fade = copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 140,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "forwards",
+        });
+        await fade.finished.catch(() => {});
+      }
+      copy.remove();
+      if (stills.get(view) === still) stills.delete(view);
+    },
+  };
+  current?.release();
+  stills.set(view, still);
+  return still;
+}
+
+/** The first colour that isn't see-through, from `element` up. */
+function backgroundBehind(element: HTMLElement): string {
+  for (let at: HTMLElement | null = element; at; at = at.parentElement) {
+    const colour = getComputedStyle(at).backgroundColor;
+    if (colour && colour !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(colour)) return colour;
+  }
+  return "Canvas";
+}
+
+/**
+ * Lay the document out afresh in its new mode. WebKit, as WKWebView ships
+ * it on macOS, doesn't always restyle the lines when the mode's class
+ * changes on the editor: for a frame or more they keep the old mode's font
+ * and size, so CodeMirror measures them wrong and the text and cursor jump
+ * once they catch up. Rebuilding the boxes restyles them at once; it happens
+ * within this task, so the page is never painted without them.
+ */
+function restyle(view: EditorView) {
+  const scroller = view.scrollDOM;
+  const top = scroller.scrollTop;
+  // CodeMirror's own style for the scroller is `!important`.
+  scroller.style.setProperty("display", "none", "important");
+  void scroller.offsetHeight;
+  scroller.style.removeProperty("display");
+  scroller.scrollTop = top;
+}
+
+/**
+ * Set the page's selection to the editor's. `afresh` clears it first, so
+ * that WebKit works out where to draw the caret again even when the
+ * selection is where it was.
+ */
+function selectInPage(view: EditorView, afresh = false) {
+  const selection = document.getSelection();
+  if (!selection) return;
+  const { main } = view.state.selection;
+  const anchor = view.domAtPos(main.anchor);
+  const head = view.domAtPos(main.head);
+  if (afresh) selection.removeAllRanges();
+  selection.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+}
+
+/** Give the editor the keyboard without anything moving on screen. */
+function focusInPlace(view: EditorView) {
+  // Put the page's selection at the cursor first: given focus without one
+  // there, WebKit shows its own caret for a moment before CodeMirror's.
+  selectInPage(view);
+  view.focus();
+  // CodeMirror notices focus on a timer; Edit then shows the markdown around
+  // the cursor and the lines move. An update now notices it at once.
+  view.dispatch({});
 }
 
 export interface EditorOptions {
@@ -177,6 +431,7 @@ export function documentExtensions(mode: Mode, fill = true): Extension {
     EditorState.tabSize.of(4),
     baseTheme,
     fill ? fillTheme : [],
+    gapLayout,
     livePreview(),
     modeCompartment.of(modeExtension(mode)),
   ];

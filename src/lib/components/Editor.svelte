@@ -518,12 +518,17 @@
     window.addEventListener("mouseup", onUp);
     document.addEventListener("selectionchange", onSelectionChange);
     ready = true;
+    // Raw's typeface is loaded when first used, which would lay Raw out
+    // twice, moving its lines, the first time it is shown. Load it once
+    // startup is done instead.
+    const fonts = setTimeout(() => void document.fonts?.load('16px "JetBrains Mono Variable"').catch(() => {}), 500);
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("mousedown", onDown);
       window.removeEventListener("mouseup", onUp);
       document.removeEventListener("selectionchange", onSelectionChange);
       clearTimeout(settle);
+      clearTimeout(fonts);
       generation++;
       session?.dispose();
       view?.destroy();
@@ -548,9 +553,7 @@
   $effect(() => {
     const mode = app.mode;
     if (!ready || !view) return;
-    untrack(() => {
-      if (setMode(view!, mode) && mode !== "read" && !typingElsewhere()) view!.focus();
-    });
+    untrack(() => void setMode(view!, mode, { focus: !typingElsewhere() }));
   });
 
   const fonts = {

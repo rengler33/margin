@@ -102,11 +102,14 @@
     </div>
   </div>
 
+  <!-- The switch doesn't take focus on a click, so the document keeps the
+       keyboard, and its cursor, from one mode to the next. -->
   <div class="segmented glass" role="group" aria-label="View mode">
     {#each modes as option (option.id)}
       <button
         class:edit={option.id === "live"}
         aria-pressed={mode === option.id}
+        onmousedown={(e) => e.preventDefault()}
         onclick={() => app.setMode(option.id)}
       >
         {option.label}

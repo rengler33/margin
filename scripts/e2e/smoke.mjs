@@ -347,10 +347,16 @@ try {
     await new Promise((r) => setTimeout(r, 100));
     return [line.textContent, Math.round(line.getBoundingClientRect().top - top)];
   `);
-  const placeOf = () =>
+  // A switch settles over a few frames, under a still copy of the old mode;
+  // it is done when the copy is gone.
+  const placeOf = (mode) =>
     page.run(`
+      const editor = document.querySelector(".cm-editor");
+      for (let i = 0; i < 100 && (!editor.classList.contains("md-mode-${mode}") || document.querySelector(".md-still")); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 300));
       const scroller = document.querySelector(".cm-scroller");
       const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === ${JSON.stringify(placed[0])});
       return [
@@ -359,9 +365,9 @@ try {
       ];
     `);
   const places = [];
-  for (const mode of ["Edit", "Read", "Raw"]) {
+  for (const [mode, id] of [["Edit", "live"], ["Read", "read"], ["Raw", "source"]]) {
     await click(".toolbar .segmented button", mode);
-    places.push([mode, ...(await placeOf())]);
+    places.push([mode, ...(await placeOf(id))]);
   }
   check(
     "Edit, Read and Raw keep the cursor's line where it was in the window",
