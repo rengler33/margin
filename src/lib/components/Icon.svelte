@@ -28,6 +28,11 @@
     relink: '<path d="M10 4v8M6.5 8.5L10 12l3.5-3.5M4 15h12"/>',
     close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
     minus: '<path d="M5 10h10"/>',
+    // Light, dark, and following the system: a circle half lit.
+    sun: '<circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.75M10 15.75v1.75M2.5 10h1.75M15.75 10h1.75M4.7 4.7l1.24 1.24M14.06 14.06l1.24 1.24M4.7 15.3l1.24-1.24M14.06 5.94l1.24-1.24"/>',
+    moon: '<path d="M16 12.2A6.5 6.5 0 0 1 7.8 4a6.5 6.5 0 1 0 8.2 8.2z"/>',
+    "light-dark":
+      '<circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" stroke="none"/>',
     plus: '<path d="M10 5v10M5 10h10"/>',
     more: '<circle cx="4.5" cy="10" r="1" fill="currentColor"/><circle cx="10" cy="10" r="1" fill="currentColor"/><circle cx="15.5" cy="10" r="1" fill="currentColor"/>',
     send: '<path d="M10 16V4M5 9l5-5 5 5"/>',

@@ -577,6 +577,9 @@ pub fn set_setting(
     value: String,
 ) -> CmdResult<()> {
     state.engine.set_setting(&key, &value).map_err(err)?;
+    if key == crate::windows::THEME {
+        crate::windows::apply_appearance(&app, &value);
+    }
     let _ = app.emit("settings:changed", (key, value));
     Ok(())
 }

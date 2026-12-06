@@ -19,10 +19,19 @@
   --font-mono: "JetBrains Mono Variable", monospace;
   --font-mono-system: monospace;
 
-  --bg: #ffffff;
+  --bg-plain: #ffffff;
   --bg-sidebar: #eeeff3;
-  --bg-inspector: #f7f7f9;
-  --bg-bar: #f4f4f7;
+  --bg-inspector-plain: #f7f7f9;
+  --bg-bar-plain: #f4f4f7;
+  /* A theme (src/lib/theme.ts) washes these with its colours; with none
+     they are the plain ones. Only the amount differs from light to dark. */
+  --bg: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-plain));
+  --bg-inspector: color-mix(
+    in srgb,
+    var(--theme-wash, #000) var(--theme-wash-amount, 0%),
+    var(--bg-inspector-plain)
+  );
+  --bg-bar: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-bar-plain));
   --bg-raised: #ffffff;
   --bg-code: #f2f2f5;
 
@@ -134,10 +143,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1c1e;
+    --bg-plain: #1c1c1e;
     --bg-sidebar: #28282b;
-    --bg-inspector: #222224;
-    --bg-bar: #232325;
+    --bg-inspector-plain: #222224;
+    --bg-bar-plain: #232325;
     --bg-raised: #2c2c2e;
     --bg-code: #2c2c2e;
 
