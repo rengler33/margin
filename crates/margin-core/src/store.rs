@@ -579,7 +579,8 @@ impl Store {
              SELECT id, project_id, path, kind, rel_path, at, unread FROM candidates
              -- Removed, and not edited or opened since.
              WHERE removed IS NULL OR at > removed
-             ORDER BY at DESC
+             -- In the same millisecond, the file Margin met later first.
+             ORDER BY at DESC, id DESC
              LIMIT ?1",
         )?;
         // SQLite reads a negative limit as none.
