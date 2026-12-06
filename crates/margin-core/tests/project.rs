@@ -978,3 +978,115 @@ fn recent_files_are_those_you_edited_anywhere_and_those_opened_alone() {
     assert!(recent[1].missing);
     assert_eq!(recent[1].project_id, single.id());
 }
+
+#[test]
+fn a_project_removed_from_recents_keeps_its_history_and_comes_back_when_opened() {
+    let fx = Fixture::new();
+    fx.write("a.md", "a\n");
+    let project = fx.open();
+    let id = file_id(&project, "a.md");
+    let doc = project.read_file(id).unwrap();
+    saved(project.save_file(id, "a2\n", &doc.hash).unwrap());
+    let project_id = project.id().to_string();
+    let loose = fx.root.with_file_name("loose");
+    fs::create_dir(&loose).unwrap();
+    write(&loose, "notes.md", "n\n");
+    fx.engine.open_project(&loose.join("notes.md")).unwrap();
+    let projects = || {
+        fx.engine
+            .recent_projects()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>()
+    };
+    let files = || {
+        fx.engine
+            .recent_files(10)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(projects(), ["notes.md", "atlas"]);
+    assert_eq!(files(), ["notes.md", "a.md"]);
+
+    fx.engine.remove_from_recents(&project_id).unwrap();
+    assert_eq!(projects(), ["notes.md"]);
+    assert_eq!(files(), ["notes.md"], "nor are its files recent");
+
+    // Opened again: back, with its history.
+    let reopened = fx.open();
+    assert_eq!(reopened.id(), project_id);
+    assert_eq!(reopened.revisions(id).unwrap().len(), 2);
+    assert_eq!(projects(), ["atlas", "notes.md"]);
+    assert_eq!(files(), ["notes.md", "a.md"]);
+
+    assert!(fx.engine.remove_from_recents("no-such-project").is_err());
+}
+
+#[test]
+fn a_file_removed_from_recents_comes_back_when_edited_or_opened_again() {
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(3));
+    let fx = Fixture::new();
+    fx.write("a.md", "a\n");
+    fx.write("b.md", "b\n");
+    let project = fx.open();
+    let edit = |rel: &str, text: &str| {
+        let id = file_id(&project, rel);
+        let doc = project.read_file(id).unwrap();
+        saved(project.save_file(id, text, &doc.hash).unwrap());
+    };
+    edit("a.md", "a2\n");
+    edit("b.md", "b2\n");
+    let loose = fx.root.with_file_name("loose");
+    fs::create_dir(&loose).unwrap();
+    write(&loose, "notes.md", "n\n");
+    let single = fx.engine.open_project(&loose.join("notes.md")).unwrap();
+    let names = || {
+        fx.engine
+            .recent_files(10)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.name)
+            .collect::<Vec<_>>()
+    };
+    let path = |p: std::path::PathBuf| p.display().to_string();
+    assert_eq!(names(), ["notes.md", "b.md", "a.md"]);
+
+    pause();
+    fx.engine
+        .remove_recent_file(&path(fx.root.join("a.md")))
+        .unwrap();
+    assert_eq!(names(), ["notes.md", "b.md"]);
+    // Opened on its own, it is that project's entry too: it leaves the
+    // switcher's list as well.
+    fx.engine
+        .remove_recent_file(&path(loose.join("notes.md")))
+        .unwrap();
+    assert_eq!(names(), ["b.md"]);
+    assert!(!fx
+        .engine
+        .recent_projects()
+        .unwrap()
+        .iter()
+        .any(|p| p.id == single.id()));
+
+    // Edited again, or opened again: back.
+    pause();
+    edit("a.md", "a3\n");
+    assert_eq!(names(), ["a.md", "b.md"]);
+    pause();
+    fx.engine.open_project(&loose.join("notes.md")).unwrap();
+    assert_eq!(names(), ["notes.md", "a.md", "b.md"]);
+
+    // Listed for two projects: removed from both.
+    pause();
+    fx.engine.open_project(&fx.root.join("b.md")).unwrap();
+    fx.engine
+        .remove_recent_file(&path(fx.root.join("b.md")))
+        .unwrap();
+    assert_eq!(names(), ["notes.md", "a.md"]);
+
+    assert!(fx.engine.remove_recent_file("/no/such/file.md").is_err());
+}

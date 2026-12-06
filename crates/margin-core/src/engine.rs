@@ -216,10 +216,21 @@ impl Engine {
         self.lock().delete_project(id)
     }
 
+    /// Leave a project out of the recent projects, and its files out of the
+    /// recent files, until it is next opened. Unlike `forget_project`, its
+    /// history stays.
+    pub fn remove_from_recents(&self, id: &str) -> Result<()> {
+        if self.lock().remove_from_recents(id)? {
+            Ok(())
+        } else {
+            Err(Error::Other(format!("There is no project {id}")))
+        }
+    }
+
     pub fn recent_projects(&self) -> Result<Vec<RecentProject>> {
         let store = self.lock();
         store
-            .projects()?
+            .recent_projects()?
             .into_iter()
             .map(|row| {
                 let (markdown_files, unread) = store.project_counts(&row.id)?;
@@ -244,15 +255,11 @@ impl Engine {
     /// most recently edited or opened in.
     pub fn recent_files(&self, limit: usize) -> Result<Vec<RecentFile>> {
         // Room for files listed twice, and for files gone from disk.
-        let rows = self.lock().recent_files(limit.saturating_mul(3))?;
+        let rows = self.lock().recent_files(Some(limit.saturating_mul(3)))?;
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
         for row in rows {
-            let project = Path::new(&row.project_path);
-            let path = match row.project_kind {
-                ProjectKind::File => project.to_path_buf(),
-                ProjectKind::Folder => project.join(&row.rel_path),
-            };
+            let path = row.path();
             let missing = !path.is_file();
             if (missing && row.project_kind == ProjectKind::Folder) || !seen.insert(path.clone()) {
                 continue;
@@ -274,6 +281,31 @@ impl Engine {
             }
         }
         Ok(out)
+    }
+
+    /// Leave the file at `path` out of Recent files until it is edited, or
+    /// opened on its own, again. From every project it is listed for; and a
+    /// file opened on its own is that project's entry too, so the project
+    /// leaves the recent projects with it.
+    pub fn remove_recent_file(&self, path: &str) -> Result<()> {
+        let store = self.lock();
+        let now = now_ms();
+        let mut found = false;
+        for row in store.recent_files(None)? {
+            if row.path() != Path::new(path) {
+                continue;
+            }
+            store.remove_file_from_recents(row.file_id, now)?;
+            if row.project_kind == ProjectKind::File {
+                store.remove_from_recents(&row.project_id)?;
+            }
+            found = true;
+        }
+        if found {
+            Ok(())
+        } else {
+            Err(Error::Other(format!("{path} isn't among the recent files")))
+        }
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {

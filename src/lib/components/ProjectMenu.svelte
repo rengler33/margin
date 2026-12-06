@@ -18,14 +18,24 @@
 
   let recents = $state<RecentProject[]>([]);
 
-  onMount(() => {
+  const refresh = () =>
     backend
       .recentProjects()
       .then((list) => {
         recents = list.filter((p) => p.id !== app.project?.id && !p.missing).slice(0, 6);
       })
       .catch(() => {});
-  });
+  onMount(() => void refresh());
+
+  /** Off the list, and Welcome's, until it is next opened. */
+  async function remove(project: RecentProject) {
+    try {
+      await backend.removeRecentProject(project.id);
+    } catch (e) {
+      app.fail(e);
+    }
+    await refresh();
+  }
 
   const pick = (action: () => Promise<unknown>) => {
     onClose();
@@ -37,11 +47,21 @@
   {#if recents.length}
     <div class="label">Recent projects</div>
     {#each recents as project (project.id)}
-      <button role="menuitem" onclick={() => pick(() => backend.openProject(project.path))}>
-        <span class="glyph"><Icon name={project.kind === "file" ? "file" : "folder"} /></span>
-        <span class="name">{project.name}</span>
-        {#if project.unread > 0}<span class="dot" aria-label="Has unread changes"></span>{/if}
-      </button>
+      <div class="item">
+        <button role="menuitem" onclick={() => pick(() => backend.openProject(project.path))}>
+          <span class="glyph"><Icon name={project.kind === "file" ? "file" : "folder"} /></span>
+          <span class="name">{project.name}</span>
+          {#if project.unread > 0}<span class="dot" aria-label="Has unread changes"></span>{/if}
+        </button>
+        <button
+          class="remove"
+          aria-label="Remove {project.name} from Recents"
+          title="Remove from Recents"
+          onclick={() => remove(project)}
+        >
+          <Icon name="close" size={12} stroke={1.8} />
+        </button>
+      </div>
     {/each}
     <hr />
   {/if}
@@ -102,7 +122,8 @@
     text-align: left;
   }
   button:hover,
-  button:focus-visible {
+  button:focus-visible,
+  .item:hover > button[role="menuitem"] {
     background: var(--accent-fill);
     color: var(--on-accent);
     outline: none;
@@ -110,8 +131,43 @@
   button:hover kbd,
   button:hover .glyph,
   button:focus-visible kbd,
-  button:focus-visible .glyph {
+  button:focus-visible .glyph,
+  .item:hover .glyph {
     color: inherit;
+  }
+  /* A recent project's row, with Remove from Recents at its end while it
+     is pointed at, over the accent like the row's own text. */
+  .item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .item:hover .dot {
+    visibility: hidden;
+  }
+  .remove {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--on-accent);
+    opacity: 0;
+  }
+  .item:hover .remove,
+  .remove:focus-visible {
+    opacity: 1;
+  }
+  .remove:hover,
+  .remove:focus-visible {
+    background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  }
+  .item:has(.remove:focus-visible) > button[role="menuitem"] {
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
   .glyph {
     width: 18px;

@@ -47,6 +47,12 @@ export interface Backend {
   closeProject(): Promise<void>;
   relinkProject(id: string): Promise<boolean>;
   forgetProject(id: string): Promise<void>;
+  /** Leave a project out of the recent lists until it is next opened; its
+   * history stays. */
+  removeRecentProject(id: string): Promise<void>;
+  /** Leave a file (its absolute path) out of Recent files until it is
+   * edited, or opened on its own, again. */
+  removeRecentFile(path: string): Promise<void>;
 
   /** Make an empty markdown file called `name` in one of the project's
    * folders (`""` is its root); a name with no markdown extension gets
@@ -161,6 +167,8 @@ async function tauriBackend(): Promise<Backend> {
     closeProject: () => invoke("close_project"),
     relinkProject: (id) => invoke("relink_project", { id }),
     forgetProject: (id) => invoke("forget_project", { id }),
+    removeRecentProject: (id) => invoke("remove_recent_project", { id }),
+    removeRecentFile: (path) => invoke("remove_recent_file", { path }),
 
     createFile: (folder, name) => invoke("create_file", { folder, name }),
     createFolder: (folder, name) => invoke("create_folder", { folder, name }),

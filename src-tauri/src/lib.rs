@@ -39,6 +39,8 @@ pub fn run() {
             commands::close_project,
             commands::relink_project,
             commands::forget_project,
+            commands::remove_recent_project,
+            commands::remove_recent_file,
             commands::read_file,
             commands::tree_menu,
             commands::create_file,

@@ -597,7 +597,7 @@ export function mockBackend(): Backend {
     return file;
   };
 
-  const recents: RecentProject[] = [
+  let recents: RecentProject[] = [
     { id: "mock", name: "example-api", path: "/Users/you/code/example-api", displayPath: "~/code/example-api", kind: "folder", markdownFiles: 14, unread: 2, lastOpenedAt: Date.now(), missing: false },
     { id: "b", name: "billing-service", path: "/Users/you/code/billing-service", displayPath: "~/code/billing-service", kind: "folder", markdownFiles: 6, unread: 0, lastOpenedAt: Date.now() - 86_400_000, missing: false },
     { id: "d", name: "docs-site", path: "/Users/you/code/docs-site", displayPath: "~/code/docs-site", kind: "folder", markdownFiles: 38, unread: 0, lastOpenedAt: Date.now() - 5 * 86_400_000, missing: false },
@@ -630,7 +630,7 @@ export function mockBackend(): Backend {
     unread: false,
     missing,
   });
-  const recentFiles: RecentFile[] = [
+  let recentFiles: RecentFile[] = [
     inMock("specs/auth-redesign.md", Date.now() - 600_000, true),
     alone("/Users/you/Desktop/standup-notes.md", Date.now() - 3_600_000),
     inMock("plans/rollout-plan.md", Date.now() - day),
@@ -823,6 +823,16 @@ export function mockBackend(): Backend {
     closeProject: async () => goto("welcome"),
     relinkProject: async () => false,
     forgetProject: async () => {},
+    removeRecentProject: async (id) => {
+      recents = recents.filter((p) => p.id !== id);
+      recentFiles = recentFiles.filter((f) => f.projectId !== id);
+    },
+    removeRecentFile: async (path) => {
+      const gone = recentFiles.find((f) => f.path === path);
+      recentFiles = recentFiles.filter((f) => f.path !== path);
+      // Opened on its own, it is that project's entry too.
+      if (gone?.projectKind === "file") recents = recents.filter((p) => p.id !== gone.projectId);
+    },
 
     createFile: async (folder, name) => {
       let path = newPath(folder, name);
