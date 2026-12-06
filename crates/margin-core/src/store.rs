@@ -9,7 +9,7 @@
 //! front, so two writers queue behind each other instead of one failing.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
@@ -179,16 +179,38 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX agent_edits_file ON agent_edits(file_id, blob_hash);
     CREATE INDEX agent_edits_run ON agent_edits(run_id, file_id);
     "#,
+    // 4 — a project removed from the recent lists, until it is next opened.
+    // Its history stays.
+    r#"
+    ALTER TABLE projects ADD COLUMN removed_from_recents INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // 5 — a file removed from Recent files: when. It is listed again once
+    // it is edited, or opened on its own, after that.
+    r#"
+    ALTER TABLE files ADD COLUMN removed_from_recents_at INTEGER;
+    "#,
 ];
 
 #[derive(Debug, Clone)]
 pub struct RecentFileRow {
+    pub file_id: i64,
     pub project_id: String,
     pub project_path: String,
     pub project_kind: ProjectKind,
     pub rel_path: String,
     pub at: i64,
     pub unread: bool,
+}
+
+impl RecentFileRow {
+    /// Where the file is on disk.
+    pub fn path(&self) -> PathBuf {
+        let project = Path::new(&self.project_path);
+        match self.project_kind {
+            ProjectKind::File => project.to_path_buf(),
+            ProjectKind::Folder => project.join(&self.rel_path),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -405,6 +427,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The projects to list as recent, most recently opened first.
+    pub fn recent_projects(&self) -> Result<Vec<ProjectRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM projects WHERE removed_from_recents = 0
+             ORDER BY last_opened_at DESC",
+            Self::PROJECT_COLS
+        ))?;
+        let rows = stmt.query_map([], Self::project_from)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn projects(&self) -> Result<Vec<ProjectRow>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {} FROM projects ORDER BY last_opened_at DESC",
@@ -447,12 +480,24 @@ impl Store {
         Ok(())
     }
 
+    /// Opened just now: listed among the recent projects again, if it had
+    /// been removed from them.
     pub fn touch_project(&self, id: &str, at: i64) -> Result<()> {
         self.conn.execute(
-            "UPDATE projects SET last_opened_at = ?2 WHERE id = ?1",
+            "UPDATE projects SET last_opened_at = ?2, removed_from_recents = 0 WHERE id = ?1",
             params![id, at],
         )?;
         Ok(())
+    }
+
+    /// Leave a project out of the recent lists until it is next opened.
+    /// False if there is no such project.
+    pub fn remove_from_recents(&self, id: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE projects SET removed_from_recents = 1 WHERE id = ?1",
+            [id],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Remove a project and all of its history. Blobs no longer referenced by
@@ -500,40 +545,62 @@ impl Store {
     }
 
     /// Files you edited (not a baseline: content that was already there),
-    /// and the files of single-file projects, most recent first. A file in
+    /// and the files of single-file projects, most recent first; none from a
+    /// project removed from the recent lists. A file in
     /// two projects (a folder, and opened on its own) has a row for each.
-    pub fn recent_files(&self, limit: usize) -> Result<Vec<RecentFileRow>> {
+    /// Up to `limit` of them (`None`: all).
+    pub fn recent_files(&self, limit: Option<usize>) -> Result<Vec<RecentFileRow>> {
         let mut stmt = self.conn.prepare(
             "WITH edits AS (
                  SELECT file_id, MAX(created_at) AS at FROM revisions
                  WHERE author_kind = 'user' AND baseline = 0
                  GROUP BY file_id
+             ),
+             candidates AS (
+                 SELECT f.id, f.project_id, p.path, p.kind, f.rel_path,
+                        MAX(COALESCE(e.at, 0),
+                            CASE WHEN p.kind = 'file' THEN p.last_opened_at ELSE 0 END) AS at,
+                        COALESCE(rm.blob_hash, rr.blob_hash) IS NULL
+                            OR COALESCE(rm.blob_hash, rr.blob_hash) <> f.current_blob AS unread,
+                        f.removed_from_recents_at AS removed
+                 FROM files f
+                 JOIN projects p ON p.id = f.project_id
+                 LEFT JOIN edits e ON e.file_id = f.id
+                 LEFT JOIN read_marks rm ON rm.file_id = f.id
+                 LEFT JOIN revisions rr ON rr.id = rm.rev_id
+                 WHERE f.deleted_at IS NULL AND p.removed_from_recents = 0
+                   AND (e.at IS NOT NULL OR p.kind = 'file')
              )
-             SELECT f.project_id, p.path, p.kind, f.rel_path,
-                    MAX(COALESCE(e.at, 0),
-                        CASE WHEN p.kind = 'file' THEN p.last_opened_at ELSE 0 END) AS at,
-                    COALESCE(rm.blob_hash, rr.blob_hash) IS NULL
-                        OR COALESCE(rm.blob_hash, rr.blob_hash) <> f.current_blob
-             FROM files f
-             JOIN projects p ON p.id = f.project_id
-             LEFT JOIN edits e ON e.file_id = f.id
-             LEFT JOIN read_marks rm ON rm.file_id = f.id
-             LEFT JOIN revisions rr ON rr.id = rm.rev_id
-             WHERE f.deleted_at IS NULL AND (e.at IS NOT NULL OR p.kind = 'file')
+             SELECT id, project_id, path, kind, rel_path, at, unread FROM candidates
+             -- Removed, and not edited or opened since.
+             WHERE removed IS NULL OR at > removed
              ORDER BY at DESC
              LIMIT ?1",
         )?;
-        let rows = stmt.query_map([limit as i64], |row| {
+        // SQLite reads a negative limit as none.
+        let limit = limit.map_or(-1, |n| n as i64);
+        let rows = stmt.query_map([limit], |row| {
             Ok(RecentFileRow {
-                project_id: row.get(0)?,
-                project_path: row.get(1)?,
-                project_kind: ProjectKind::parse(&row.get::<_, String>(2)?),
-                rel_path: row.get(3)?,
-                at: row.get(4)?,
-                unread: row.get(5)?,
+                file_id: row.get(0)?,
+                project_id: row.get(1)?,
+                project_path: row.get(2)?,
+                project_kind: ProjectKind::parse(&row.get::<_, String>(3)?),
+                rel_path: row.get(4)?,
+                at: row.get(5)?,
+                unread: row.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Leave a file out of Recent files until it is edited, or opened on
+    /// its own, after `at`.
+    pub fn remove_file_from_recents(&self, file_id: i64, at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE files SET removed_from_recents_at = ?2 WHERE id = ?1",
+            params![file_id, at],
+        )?;
+        Ok(())
     }
 
     pub fn revision_count(&self, project_id: &str) -> Result<i64> {

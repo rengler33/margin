@@ -115,6 +115,20 @@ pub fn relink_project(app: AppHandle, state: State<'_, AppState>, id: String) ->
     Ok(true)
 }
 
+/// Leave a project out of Recent projects, and the project switcher, until
+/// it is next opened. Its history stays.
+#[tauri::command(async)]
+pub fn remove_recent_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.engine.remove_from_recents(&id).map_err(err)
+}
+
+/// Leave a file out of Recent files until it is edited, or opened on its
+/// own, again.
+#[tauri::command(async)]
+pub fn remove_recent_file(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    state.engine.remove_recent_file(&path).map_err(err)
+}
+
 #[tauri::command(async)]
 pub fn forget_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     if state.project().is_some_and(|p| p.id() == id) {

@@ -2,6 +2,14 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — Remove from Recents
+
+- **Removing a project from Recents hides it; it doesn't forget it** (spec 004). Its history stays, and opening it again lists it again. The engine's `forget_project`, which deletes the history, stays without a button: losing history should not be one click on a list.
+- **One list of recents.** Removing from Welcome or from the project switcher removes from both, and the project's files leave Recent files, since they were recent as part of it.
+- **A recent file can be removed too, until it is next edited or opened on its own.** The store keeps when it was removed, rather than a flag, so the next edit brings it back without anything having to clear the mark. Removing a file opened on its own removes that project from the switcher too: in Welcome it is listed as a file, but it is the same entry.
+- **A × at the row's end, while the row is pointed at**, in place of the date, rather than a right-click menu: it is found without knowing to look, and works the same in the switcher, which is a web view popover, not a native menu.
+- Seen in WebKit against the mock; the e2e check is Linux only and not run here.
+
 ## 2026-12-05 — Move to Trash
 
 - **A file can be moved to the Trash from its right-click menu** (spec 003). The system's Trash, not a permanent delete, so it can be put back from there; and so, as in Finder, Margin doesn't ask first. Files only: a folder holds things that aren't markdown, which Margin never shows.

@@ -66,6 +66,28 @@
     void run(() => backend.openProject(file.projectPath));
   }
 
+  /** Off the list until it is next opened; its history stays. */
+  async function removeRecent(project: RecentProject) {
+    error = null;
+    try {
+      await backend.removeRecentProject(project.id);
+      await refresh();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Off the list until it is edited, or opened on its own, again. */
+  async function removeRecentFile(file: RecentFile) {
+    error = null;
+    try {
+      await backend.removeRecentFile(file.path);
+      await refresh();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   function openRecent(project: RecentProject) {
     if (project.missing) {
       void run(async () => {
@@ -138,7 +160,7 @@
           <h2>Recent projects</h2>
           <ul>
             {#each projects as project (project.id)}
-              <li>
+              <li class="item">
                 <button class="recent" onclick={() => openRecent(project)} disabled={busy}>
                   <span class="meta">
                     <span class="name">{project.name}</span>
@@ -153,6 +175,17 @@
                   {:else}
                     <span class="when">{dayLabel(project.lastOpenedAt)}</span>
                   {/if}
+                </button>
+                <!-- Where the date is; shown in its place while the row is
+                     pointed at. -->
+                <button
+                  class="remove"
+                  aria-label="Remove {project.name} from Recents"
+                  title="Remove from Recents"
+                  onclick={() => removeRecent(project)}
+                  disabled={busy}
+                >
+                  <Icon name="close" size={12} stroke={1.8} />
                 </button>
               </li>
             {/each}
@@ -170,7 +203,7 @@
           <h2 class:after={recents.length > 0}>Recent files</h2>
           <ul>
             {#each files as file (file.path)}
-              <li>
+              <li class="item">
                 <button class="recent" title={file.path} onclick={() => openRecentFile(file)} disabled={busy}>
                   <span class="meta">
                     <span class="name">{file.name}</span>
@@ -185,6 +218,15 @@
                   {:else}
                     <span class="when">{dayLabel(file.at)}</span>
                   {/if}
+                </button>
+                <button
+                  class="remove"
+                  aria-label="Remove {file.name} from Recents"
+                  title="Remove from Recents"
+                  onclick={() => removeRecentFile(file)}
+                  disabled={busy}
+                >
+                  <Icon name="close" size={12} stroke={1.8} />
                 </button>
               </li>
             {/each}
@@ -383,8 +425,42 @@
     transition: background-color 120ms;
   }
   .recent:hover,
-  .recent:focus-visible {
+  .recent:focus-visible,
+  .item:hover .recent {
     background: var(--fill-selected);
+  }
+  /* Remove from Recents: at the row's end, while the row is pointed at. */
+  .item {
+    position: relative;
+  }
+  .remove {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--text-2);
+    opacity: 0;
+    transition: background-color 120ms;
+  }
+  .item:hover .remove,
+  .remove:focus-visible {
+    opacity: 1;
+  }
+  .remove:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+  .item:hover .recent .when,
+  .item:hover .recent .unread,
+  .item:has(.remove:focus-visible) .recent .when,
+  .item:has(.remove:focus-visible) .recent .unread {
+    visibility: hidden;
   }
   .more {
     padding: 6px 12px;

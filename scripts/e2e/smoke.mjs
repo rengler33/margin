@@ -350,6 +350,26 @@ try {
     existsSync(join(process.env.XDG_DATA_HOME ?? "", "Trash", "files", "notes.md")),
   );
 
+  // ── Remove from Recents ─────────────────────────────────────────────────
+  const fileListed = await page.run(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const recent = await invoke("recent_files");
+    await invoke("remove_recent_file", { path: recent[0].path });
+    return (await invoke("recent_files")).some((f) => f.path === recent[0].path);
+  `);
+  check("a file removed from Recent files leaves them", fileListed === false);
+  const stillListed = await page.run(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const id = (await invoke("current_project")).id;
+    await invoke("remove_recent_project", { id });
+    return [(await invoke("recent_projects")).some((p) => p.id === id), (await invoke("recent_files")).length];
+  `);
+  check(
+    "a project removed from Recents leaves them, and so do its files",
+    !stillListed[0] && stillListed[1] === 0,
+    JSON.stringify(stillListed),
+  );
+
 } catch (error) {
   check("completed without error", false, error.message);
 }
