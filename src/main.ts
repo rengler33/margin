@@ -34,6 +34,12 @@ async function start() {
     const [project] = await Promise.all([backend.currentProject(), app.loadSettings()]);
     app.setProject(project, true);
     mark("project and settings loaded");
+  } else {
+    // Welcome wears the theme too, and follows it when it changes.
+    await app.loadTheme();
+    backend.on<[string, string]>("settings:changed", ([key, value]) => {
+      if (key === "theme") app.applySetting(key, value);
+    });
   }
 
   mount(App, { target: document.getElementById("app")! });

@@ -3,6 +3,7 @@
   import Checkpoints from "./Checkpoints.svelte";
   import Icon from "./Icon.svelte";
   import ReadingSettings from "./ReadingSettings.svelte";
+  import ThemeEditor from "./ThemeEditor.svelte";
   import Threads from "./Threads.svelte";
   import Timeline from "./Timeline.svelte";
 
@@ -19,6 +20,12 @@
   } = $props();
 
   let settingsOpen = $state(false);
+  let coloursOpen = $state(false);
+  const colours = $derived(
+    app.theme.colors.length > 1
+      ? `linear-gradient(155deg, ${app.theme.colors.join(", ")})`
+      : app.theme.colors[0],
+  );
   export function openSettings() {
     settingsOpen = true;
   }
@@ -55,6 +62,20 @@
   {/if}
 
   <footer>
+    <div class="anchor">
+      <button
+        class="icon-button"
+        aria-label="Colours"
+        title="Colours"
+        aria-expanded={coloursOpen}
+        onclick={() => (coloursOpen = !coloursOpen)}
+      >
+        <span class="colours" class:off={app.theme.intensity === 0} style:background={colours}></span>
+      </button>
+      {#if coloursOpen}
+        <ThemeEditor onClose={() => (coloursOpen = false)} />
+      {/if}
+    </div>
     <div class="anchor">
       <button
         class="icon-button aa"
@@ -108,11 +129,22 @@
     flex-shrink: 0;
     display: flex;
     justify-content: flex-end;
+    gap: 2px;
     padding: 8px 12px;
     border-top: 1px solid var(--border);
   }
   .anchor {
     position: relative;
+  }
+  .colours {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  /* The colours, not yet put on the window. */
+  .colours.off {
+    opacity: 0.45;
   }
   .aa {
     width: auto;

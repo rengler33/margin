@@ -376,6 +376,33 @@ try {
   );
   check("Edit and Raw keep the cursor, with the keyboard", places[0][2] && places[2][2], JSON.stringify(places));
 
+  // ── Colours ─────────────────────────────────────────────────────────────
+  // A swatch colours the window and is kept; No Colour takes it off again.
+  await page.run(`
+    if (!document.querySelector('button[aria-label="Colours"]')?.offsetParent) {
+      document.querySelector('[aria-label="Show threads, changes and history"]').click();
+    }
+  `);
+  await page.waitFor(`!!document.querySelector('button[aria-label="Colours"]')?.offsetParent`, {
+    what: "the panel",
+  });
+  await click('button[aria-label="Colours"]');
+  await page.waitFor(`!!document.querySelector('[role="dialog"][aria-label="Colours"]')`, { what: "the colours" });
+  await click('button[aria-label="#0090FF"]');
+  await page.waitFor(`document.documentElement.style.getPropertyValue("--theme-sidebar").includes("0, 144, 255")`, {
+    what: "the sidebar to take the colour",
+  });
+  const kept = await page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).theme ?? null;`);
+  check("a swatch colours the window and is kept", JSON.parse(kept ?? "{}").colors?.[0] === "#0090FF", kept);
+  await click('button[aria-label="More colours"]');
+  await click('button[aria-label="More colours"]');
+  await click('button[aria-label="No colour"]');
+  await page.waitFor(`!document.documentElement.style.getPropertyValue("--theme-sidebar")`, {
+    what: "the colour to go",
+  });
+  check("No colour takes it off", true);
+  await page.run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));`);
+
   // ── Recent files ────────────────────────────────────────────────────────
   // What Welcome lists, over the bridge: the files typed in, newest first.
   const recent = await page.run(

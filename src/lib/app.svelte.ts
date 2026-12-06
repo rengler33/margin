@@ -2,6 +2,7 @@
 
 import { backend } from "./ipc";
 import { rememberedFile, rememberFile } from "./lastfile";
+import { applyTheme, DEFAULT_THEME, parseTheme, type Theme } from "./theme";
 import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import { folderOf, movedPath, withParents } from "./tree";
@@ -78,6 +79,11 @@ class App {
   sidebar = $state(true);
   inspector = $state(false);
   reading = $state<ReadingSettings>({ ...DEFAULT_READING });
+  /** The window's colours; see theme.ts. */
+  theme = $state<Theme>(DEFAULT_THEME);
+  /** The stored theme as last read or written, so a save coming back from
+   * the backend doesn't undo a change made since. */
+  private storedTheme: string | undefined;
   filter = $state("");
   /** The document currently loaded in the editor. */
   doc = $state<DocInfo | null>(null);
@@ -158,6 +164,12 @@ class App {
     this.applySetting("sidebarWidth", stored.sidebarWidth);
     this.applySetting("inspectorWidth", stored.inspectorWidth);
     this.applySetting("allFolders", stored.allFolders);
+    this.applySetting("theme", stored.theme);
+  }
+
+  /** Load only the theme: all Welcome needs. */
+  async loadTheme() {
+    this.applySetting("theme", (await backend.getSettings()).theme);
   }
 
   /** Apply one stored setting; unknown or malformed values are ignored. */
@@ -188,6 +200,12 @@ class App {
           break;
         case "allFolders":
           this.allFolders = value === "true";
+          break;
+        case "theme":
+          if (value === this.storedTheme) break;
+          this.storedTheme = value;
+          this.theme = parseTheme(value);
+          applyTheme(this.theme);
           break;
       }
     } catch {
@@ -293,6 +311,19 @@ class App {
   setReading(patch: Partial<ReadingSettings>) {
     this.reading = { ...this.reading, ...patch };
     this.persist("reading", JSON.stringify(this.reading));
+  }
+
+  /** Show a theme while it is being chosen (during a drag), without keeping it. */
+  previewTheme(theme: Theme) {
+    this.theme = theme;
+    applyTheme(theme);
+  }
+
+  /** Show a theme and keep it, for every window. */
+  saveTheme(theme: Theme) {
+    this.previewTheme(theme);
+    this.storedTheme = JSON.stringify(theme);
+    this.persist("theme", this.storedTheme);
   }
 
   /** Adopt a project (newly opened, or refreshed after a change on disk). */

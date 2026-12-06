@@ -32,8 +32,36 @@ fn init_script() -> String {
 fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Margin")
+        .theme(stored_appearance(app))
         .initialization_script(init_script());
     mac_chrome(builder)
+}
+
+/// The setting that holds the theme the reader chose (see `src/lib/theme.ts`).
+pub const THEME: &str = "theme";
+
+/// Light or dark as the theme asks, or `None` to follow the system. The
+/// window's appearance is what the web view's `prefers-color-scheme` reports,
+/// so this is all it takes for the frontend's colours to follow.
+pub fn appearance(theme: &str) -> Option<tauri::Theme> {
+    let value: serde_json::Value = serde_json::from_str(theme).ok()?;
+    match value.get("appearance")?.as_str()? {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
+
+fn stored_appearance(app: &AppHandle) -> Option<tauri::Theme> {
+    let theme = app.try_state::<AppState>()?.engine.setting(THEME).ok().flatten()?;
+    appearance(&theme)
+}
+
+/// Give every open window the theme's appearance.
+pub fn apply_appearance(app: &AppHandle, theme: &str) {
+    for window in app.webview_windows().values() {
+        let _ = window.set_theme(appearance(theme));
+    }
 }
 
 /// Transparent title bar with inset traffic lights, and vibrancy behind the
@@ -182,5 +210,14 @@ mod tests {
         assert_eq!(main_size(Some((1470.0, 919.0))), (1352.0, 845.0));
         // Never smaller than it can be made.
         assert_eq!(main_size(Some((700.0, 400.0))), (760.0, 480.0));
+    }
+
+    #[test]
+    fn the_theme_sets_light_or_dark_or_follows_the_system() {
+        assert_eq!(appearance(r#"{"appearance":"dark","colors":[]}"#), Some(tauri::Theme::Dark));
+        assert_eq!(appearance(r#"{"appearance":"light"}"#), Some(tauri::Theme::Light));
+        assert_eq!(appearance(r#"{"appearance":"auto"}"#), None);
+        assert_eq!(appearance(r#"{"colors":[]}"#), None);
+        assert_eq!(appearance("not json"), None);
     }
 }
