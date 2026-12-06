@@ -576,9 +576,17 @@ pub fn set_setting(
     key: String,
     value: String,
 ) -> CmdResult<()> {
+    use crate::windows::{appearance, apply_appearance, THEME};
+    // Most theme changes are to the colours: only a change of light or dark
+    // goes to the windows.
+    let before = if key == THEME {
+        state.engine.setting(THEME).map_err(err)?
+    } else {
+        None
+    };
     state.engine.set_setting(&key, &value).map_err(err)?;
-    if key == crate::windows::THEME {
-        crate::windows::apply_appearance(&app, &value);
+    if key == THEME && appearance(before.as_deref().unwrap_or_default()) != appearance(&value) {
+        apply_appearance(&app, &value);
     }
     let _ = app.emit("settings:changed", (key, value));
     Ok(())

@@ -6,19 +6,25 @@
   import { dismissable } from "../actions";
   import {
     addHandle,
+    canKeep,
     colorAt,
+    DEFAULT_THEME,
     FIRST_INTENSITY,
     handleAt,
     hexOf,
     hsbOf,
+    keepLook,
+    lookOf,
     moveHandle,
     pointOf,
     recolor,
     removeHandle,
     rgba,
+    sameLook,
     SWATCHES,
     type Appearance,
     type HSB,
+    type Look,
     type Theme,
   } from "../theme";
   import Icon from "./Icon.svelte";
@@ -76,15 +82,16 @@
     }
   }
 
-  function local(event: PointerEvent, element: Element) {
-    const box = element.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
-  }
+  // Measured once a drag starts: measuring on every move would make the
+  // browser restyle the window for the last move before it could answer.
+  let fieldBox: DOMRect | null = null;
+  const local = (event: PointerEvent, box: DOMRect) => ({ x: event.clientX - box.left, y: event.clientY - box.top });
 
   function grab(event: PointerEvent) {
     if (event.button !== 0) return;
     const field = event.currentTarget as HTMLElement;
-    const at = local(event, field);
+    fieldBox = field.getBoundingClientRect();
+    const at = local(event, fieldBox);
     dragging = handleAt(handles, at.x, at.y, FIELD) ?? selected;
     selected = dragging;
     field.setPointerCapture(event.pointerId);
@@ -93,8 +100,8 @@
   }
 
   function drag(event: PointerEvent) {
-    if (dragging === null) return;
-    const at = local(event, event.currentTarget as Element);
+    if (dragging === null || !fieldBox) return;
+    const at = local(event, fieldBox);
     const to = colorAt(at.x, at.y, FIELD);
     setHandles(moveHandle(handles, dragging, to), false);
   }
@@ -133,6 +140,42 @@
     setHandles(recolor(handles, hsbOf(hex)!), true);
   }
 
+  // ── Saved ──
+
+  const isDefault = $derived(noColor && theme.appearance === DEFAULT_THEME.appearance);
+  const gradient = (colors: string[]) =>
+    colors.length > 1 ? `linear-gradient(155deg, ${colors.join(", ")})` : colors[0];
+  const saveNote = $derived(
+    noColor
+      ? "Choose some colours to save them"
+      : app.looks.some((look) => sameLook(look, theme))
+        ? "These colours are saved"
+        : canKeep(app.looks, theme)
+          ? "Save these colours, to come back to"
+          : "Remove a saved set to save another",
+  );
+
+  /** Margin's own: no colour, grain or strength, following the system. */
+  function reset() {
+    handles = DEFAULT_THEME.colors.map((c) => hsbOf(c)!);
+    selected = 0;
+    app.saveTheme({ ...DEFAULT_THEME });
+  }
+
+  function choose(look: Look) {
+    handles = look.colors.map((c) => hsbOf(c)!);
+    selected = 0;
+    change(lookOf(look), true);
+  }
+
+  function keep() {
+    app.setLooks(keepLook(app.looks, theme));
+  }
+
+  function forget(index: number) {
+    app.setLooks(app.looks.filter((_, i) => i !== index));
+  }
+
   // ── Sliders ──
 
   /** A drag on a slider-like control: `valueAt` maps the pointer to 0–1. */
@@ -145,8 +188,8 @@
     const element = event.currentTarget as HTMLElement;
     element.setPointerCapture(event.pointerId);
     element.focus();
+    const box = element.getBoundingClientRect();
     const set = (e: PointerEvent, keep: boolean) => {
-      const box = element.getBoundingClientRect();
       change({ [key]: valueAt(e.clientX - box.left, e.clientY - box.top, box) }, keep);
     };
     set(event, false);
@@ -268,6 +311,49 @@
   </div>
 
   <div class="swatches">
+    <div class="saved" role="group" aria-label="Saved colours">
+      <button
+        class="text"
+        aria-pressed={isDefault}
+        title="Margin’s own look: no colour, following the system"
+        onclick={reset}
+      >
+        Default
+      </button>
+      <div class="looks">
+        {#each app.looks as look, index (index)}
+          <span class="look">
+            <button
+              class="swatch"
+              class:current={!noColor && sameLook(look, theme)}
+              style:background={gradient(look.colors)}
+              aria-label="Saved colours {index + 1}"
+              title={look.colors.join(", ")}
+              onclick={() => choose(look)}
+              onkeydown={(e) => {
+                if (e.key === "Backspace" || e.key === "Delete") {
+                  e.preventDefault();
+                  forget(index);
+                }
+              }}
+            ></button>
+            <button
+              class="forget"
+              aria-label="Remove saved colours {index + 1}"
+              title="Remove"
+              onclick={() => forget(index)}
+            >
+              <Icon name="close" size={8} stroke={2.2} />
+            </button>
+          </span>
+        {:else}
+          <span class="hint">No saved colours</span>
+        {/each}
+      </div>
+      <button class="text" disabled={!canKeep(app.looks, theme)} title={saveNote} onclick={keep}>
+        Save
+      </button>
+    </div>
     <div class="row">
       <button
         class="page"
@@ -500,6 +586,73 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
+  }
+  .saved {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .saved .text {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--fill-quiet);
+    transition: background-color 120ms;
+  }
+  .saved .text:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--fill);
+  }
+  .saved .text:disabled {
+    color: var(--text-4);
+  }
+  .saved .text[aria-pressed="true"] {
+    color: var(--text);
+    box-shadow: inset 0 0 0 1.5px var(--text-2);
+  }
+  .looks {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  .look {
+    position: relative;
+    display: flex;
+  }
+  .hint {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  /* Shown on the saved set the pointer is over, or the one focused. */
+  .forget {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 14px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--text);
+    background: var(--bg-raised);
+    box-shadow:
+      0 0 0 0.5px var(--border-strong),
+      0 1px 2px rgba(0, 0, 0, 0.2);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .look:hover .forget,
+  .look:focus-within .forget {
+    opacity: 1;
   }
   .row {
     align-self: stretch;

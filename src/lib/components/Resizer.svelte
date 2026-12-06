@@ -6,6 +6,8 @@
     edge,
     label,
     width,
+    min,
+    max,
     onResize,
     onCommit,
     onReset,
@@ -14,6 +16,9 @@
     edge: "left" | "right";
     label: string;
     width: number;
+    /** How narrow and how wide the panel can be made now. */
+    min: number;
+    max: number;
     /** The width being asked for; the owner applies its own limits. */
     onResize: (width: number) => void;
     /** The drag is over: the width is settled. */
@@ -26,6 +31,15 @@
   let from = { x: 0, width: 0 };
   // Dragging away from the panel's own side makes it wider.
   const direction = $derived(edge === "right" ? 1 : -1);
+  // The cursor says which way the edge can go, as a split view's does: both
+  // ways, or only one way once the panel is as narrow or as wide as it gets.
+  const cursor = $derived.by(() => {
+    const wider = width < max - 0.5;
+    const narrower = width > min + 0.5;
+    if (wider && narrower) return "col-resize";
+    if (!wider && !narrower) return "default";
+    return (wider ? direction : -direction) > 0 ? "e-resize" : "w-resize";
+  });
 
   function down(event: PointerEvent) {
     if (event.button !== 0) return;
@@ -63,14 +77,24 @@
   onpointercancel={dragging ? up : undefined}
 />
 
+<!-- While dragging, a cover over the window keeps the cursor one shape
+     wherever the pointer goes, and keeps what it passes over from reacting:
+     no hover, no I-beam over the text. -->
+{#if dragging}
+  <div class="cover" style:cursor={cursor}></div>
+{/if}
+
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="resizer {edge}"
+  style:cursor={cursor}
   class:dragging
   role="separator"
   aria-orientation="vertical"
   aria-label={label}
   aria-valuenow={Math.round(width)}
+  aria-valuemin={Math.round(min)}
+  aria-valuemax={Math.round(max)}
   tabindex="0"
   onpointerdown={down}
   ondblclick={onReset}
@@ -85,8 +109,12 @@
     z-index: 15;
     /* A wider target than the hairline it stands on. */
     width: 9px;
-    cursor: col-resize;
     touch-action: none;
+  }
+  .cover {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
   }
   .resizer.right {
     right: -5px;

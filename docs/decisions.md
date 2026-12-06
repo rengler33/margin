@@ -8,6 +8,28 @@ A running log of product and architecture decisions. Newest first.
 - **Best first.** Of the ways a word's letters can be found, the best is taken, scored after fzy: a letter following the last one scores most, then one starting a word (after `/`, `-`, `_`, `.` or a space, or a capital), and letters skipped cost a little. A word found in the file's name counts double. Ties are in name order.
 - **The letters matched are in bold**, as Spotlight marks them.
 
+## 2026-12-06 — saved colours
+
+- **Colours can be saved and a default put back** (spec 005), in a row above the swatches: Default, then the saved sets, then Save. Default is Margin's own look in full (no colour, no grain, following the system); No colour, on the Neutral page, only takes the colours off and keeps the rest.
+- **A saved set is colours, strength and grain, not light or dark.** Appearance is more often a matter of the hour than of taste, and a set chosen at night shouldn't turn the window light.
+- **Five, in one row.** More would need a second row or scrolling in a popover that is already full; a set is removed with its × or Delete to make room. Saving the same set twice does nothing.
+- Stored as its own setting, `looks`, so the theme's setting and the code that reads it are unchanged. Seen in WebKit against the mock, light and dark; the e2e check is Linux only and not run here.
+
+## 2026-12-06 — panel edges
+
+- **A popover is above the panel's edge.** The edge a panel is dragged by lies over the panel's side, above it, so with the colours open it could be grabbed through the popover. While a popover or menu is open in a panel, the panel is raised over its edge; the part of the edge outside the panel still works, and a click there closes the popover as any click outside does.
+- **The cursor says which way the edge can go**, as a split view's divider does on macOS: both ways (`col-resize`), or one way once the panel is as narrow or as wide as it can be (`e-resize` or `w-resize`), on hover and while dragging.
+- **A drag holds the cursor still.** While an edge is dragged, a clear cover lies over the window: the cursor no longer turned to an I-beam over the text or an arrow over buttons as the pointer passed them, and nothing under it lights up on hover.
+- Seen in WebKit against the mock. The shapes macOS draws for `e-resize` and `w-resize` haven't been looked at in the app.
+
+## 2026-12-06 — colours at the display's rate
+
+- **The web view draws at 120 Hz on a ProMotion display.** WKWebView draws a page at 60 frames a second or near it on any display (its `PreferPageRenderingUpdatesNear60FPSEnabled` feature), so a dragged colour handle moved at half the pointer's rate and trailed it. Each window turns the feature off when it is built (`src-tauri/src/frame_rate.rs`), through WebKit's list of features, as Safari's Feature Flags settings do. That list is not public API: on a WebKit without it nothing changes. It applies to the whole window, so scrolling by script, transitions and animations run at the display's rate too, as native views do.
+- **A drag restyles the window once a frame.** Pointer events can come twice a frame, and each wrote the theme; each pointer move also measured the control, which made WebKit restyle for the previous one first. The theme is now written in the next frame (`applyThemeSoon`), the control is measured when the drag starts, and only properties whose value changed are written. Ending a drag or choosing a swatch puts the theme on at once.
+- **The theme is on `#app`, not the root.** Any change to a custom property restyles everything inside the element that holds it, and on the root that included the root's own style with all its tokens, about a third of the cost. `--bg`, `--bg-inspector` and `--bg-bar` are worked out on `#app` with it.
+- **The window's appearance is set only when light or dark changes.** Each save of the theme set it again, to the same value nearly every time, on every window.
+- Measured in the real app on an M3 Max with a 120 Hz display, by in-page pointer events at 120 Hz: the web process went from about 42% of a core during a drag to 28% at 60 Hz; at 120 Hz frames take 8 ms at the median and 9–11 ms at the 90th percentile, against 8–9 ms with no theme change at all. A change still restyles every element in the window, about 2 ms here, and growing with the size of the page; making it cheaper means taking the colours out of inherited custom properties. The e2e check is Linux only and not run here.
+
 ## 2026-12-06 — colours
 
 - **OpenBoard's theme editor, ported** (spec 005). Its controls, presets and colour maths are taken from OpenBoard (MIT; the notice is in `src/lib/theme.ts`): a field of hue and saturation with a handle per colour, swatches, a wave for strength and a dial for grain. It is Svelte here, not SwiftUI, and the maths is pure functions with tests.

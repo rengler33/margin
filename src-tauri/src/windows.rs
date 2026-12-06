@@ -53,7 +53,12 @@ pub fn appearance(theme: &str) -> Option<tauri::Theme> {
 }
 
 fn stored_appearance(app: &AppHandle) -> Option<tauri::Theme> {
-    let theme = app.try_state::<AppState>()?.engine.setting(THEME).ok().flatten()?;
+    let theme = app
+        .try_state::<AppState>()?
+        .engine
+        .setting(THEME)
+        .ok()
+        .flatten()?;
     appearance(&theme)
 }
 
@@ -100,12 +105,15 @@ pub fn show_welcome(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         window.set_focus()?;
         return Ok(window);
     }
-    builder(app, WELCOME)
+    let window = builder(app, WELCOME)
         .inner_size(960.0, 600.0)
         .resizable(false)
         .maximizable(false)
         .center()
-        .build()
+        .build()?;
+    #[cfg(target_os = "macos")]
+    crate::frame_rate::full_rate(&window);
+    Ok(window)
 }
 
 /// The project window's size when it opens, and the least it can be made.
@@ -131,7 +139,10 @@ fn show_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         return Ok(window);
     }
     let area = app.primary_monitor().ok().flatten().map(|monitor| {
-        let size = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+        let size = monitor
+            .work_area()
+            .size
+            .to_logical::<f64>(monitor.scale_factor());
         (size.width, size.height)
     });
     let (width, height) = main_size(area);
@@ -145,6 +156,8 @@ fn show_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         builder = builder.menu(menu::build(app)?);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    crate::frame_rate::full_rate(&window);
     crate::trace::point("window created");
 
     let handle = app.clone();
@@ -214,8 +227,14 @@ mod tests {
 
     #[test]
     fn the_theme_sets_light_or_dark_or_follows_the_system() {
-        assert_eq!(appearance(r#"{"appearance":"dark","colors":[]}"#), Some(tauri::Theme::Dark));
-        assert_eq!(appearance(r#"{"appearance":"light"}"#), Some(tauri::Theme::Light));
+        assert_eq!(
+            appearance(r#"{"appearance":"dark","colors":[]}"#),
+            Some(tauri::Theme::Dark)
+        );
+        assert_eq!(
+            appearance(r#"{"appearance":"light"}"#),
+            Some(tauri::Theme::Light)
+        );
         assert_eq!(appearance(r#"{"appearance":"auto"}"#), None);
         assert_eq!(appearance(r#"{"colors":[]}"#), None);
         assert_eq!(appearance("not json"), None);

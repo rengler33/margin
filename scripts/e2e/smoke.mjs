@@ -389,18 +389,33 @@ try {
   await click('button[aria-label="Colours"]');
   await page.waitFor(`!!document.querySelector('[role="dialog"][aria-label="Colours"]')`, { what: "the colours" });
   await click('button[aria-label="#0090FF"]');
-  await page.waitFor(`document.documentElement.style.getPropertyValue("--theme-sidebar").includes("0, 144, 255")`, {
+  await page.waitFor(`document.getElementById("app").style.getPropertyValue("--theme-sidebar").includes("0, 144, 255")`, {
     what: "the sidebar to take the colour",
   });
   const kept = await page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).theme ?? null;`);
   check("a swatch colours the window and is kept", JSON.parse(kept ?? "{}").colors?.[0] === "#0090FF", kept);
+  // Save is the last button in the row above the swatches, Default the first.
+  await click(".saved > button:last-child");
+  await page.waitFor(`!!document.querySelector('button[aria-label="Saved colours 1"]')`, { what: "the saved colours" });
+  const looks = await page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).looks ?? null;`);
+  check("Save keeps the colours to come back to", JSON.parse(looks ?? "[]")[0]?.colors?.[0] === "#0090FF", looks);
   await click('button[aria-label="More colours"]');
   await click('button[aria-label="More colours"]');
   await click('button[aria-label="No colour"]');
-  await page.waitFor(`!document.documentElement.style.getPropertyValue("--theme-sidebar")`, {
+  await page.waitFor(`!document.getElementById("app").style.getPropertyValue("--theme-sidebar")`, {
     what: "the colour to go",
   });
   check("No colour takes it off", true);
+  await click('button[aria-label="Saved colours 1"]');
+  await page.waitFor(`document.getElementById("app").style.getPropertyValue("--theme-sidebar").includes("0, 144, 255")`, {
+    what: "the saved colours to come back",
+  });
+  await click(".saved > button:first-child");
+  await page.waitFor(`!document.getElementById("app").style.getPropertyValue("--theme-sidebar")`, {
+    what: "Default to take the colours off",
+  });
+  const reset = await page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).theme ?? null;`);
+  check("a saved set comes back, and Default puts Margin's own look back", JSON.parse(reset ?? "{}").intensity === 0, reset);
   await page.run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));`);
 
   // ── Recent files ────────────────────────────────────────────────────────

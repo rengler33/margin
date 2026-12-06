@@ -2,7 +2,7 @@
 
 import { backend } from "./ipc";
 import { rememberedFile, rememberFile } from "./lastfile";
-import { applyTheme, DEFAULT_THEME, parseTheme, type Theme } from "./theme";
+import { applyTheme, applyThemeSoon, DEFAULT_THEME, parseLooks, parseTheme, type Look, type Theme } from "./theme";
 import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import { folderOf, movedPath, withParents } from "./tree";
@@ -81,6 +81,8 @@ class App {
   reading = $state<ReadingSettings>({ ...DEFAULT_READING });
   /** The window's colours; see theme.ts. */
   theme = $state<Theme>(DEFAULT_THEME);
+  /** Themes saved to come back to, in the colour editor. */
+  looks = $state<Look[]>([]);
   /** The stored theme as last read or written, so a save coming back from
    * the backend doesn't undo a change made since. */
   private storedTheme: string | undefined;
@@ -165,6 +167,7 @@ class App {
     this.applySetting("inspectorWidth", stored.inspectorWidth);
     this.applySetting("allFolders", stored.allFolders);
     this.applySetting("theme", stored.theme);
+    this.applySetting("looks", stored.looks);
   }
 
   /** Load only the theme: all Welcome needs. */
@@ -206,6 +209,9 @@ class App {
           this.storedTheme = value;
           this.theme = parseTheme(value);
           applyTheme(this.theme);
+          break;
+        case "looks":
+          this.looks = parseLooks(value);
           break;
       }
     } catch {
@@ -316,14 +322,21 @@ class App {
   /** Show a theme while it is being chosen (during a drag), without keeping it. */
   previewTheme(theme: Theme) {
     this.theme = theme;
-    applyTheme(theme);
+    applyThemeSoon(theme);
   }
 
   /** Show a theme and keep it, for every window. */
   saveTheme(theme: Theme) {
-    this.previewTheme(theme);
+    this.theme = theme;
+    applyTheme(theme);
     this.storedTheme = JSON.stringify(theme);
     this.persist("theme", this.storedTheme);
+  }
+
+  /** Keep the saved themes, for every window. */
+  setLooks(looks: Look[]) {
+    this.looks = looks;
+    this.persist("looks", JSON.stringify(looks));
   }
 
   /** Adopt a project (newly opened, or refreshed after a change on disk). */
