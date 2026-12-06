@@ -988,6 +988,8 @@ fn a_project_removed_from_recents_keeps_its_history_and_comes_back_when_opened()
     let doc = project.read_file(id).unwrap();
     saved(project.save_file(id, "a2\n", &doc.hash).unwrap());
     let project_id = project.id().to_string();
+    // Recent files are in order of the millisecond they were edited or opened.
+    std::thread::sleep(std::time::Duration::from_millis(3));
     let loose = fx.root.with_file_name("loose");
     fs::create_dir(&loose).unwrap();
     write(&loose, "notes.md", "n\n");
