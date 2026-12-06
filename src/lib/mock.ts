@@ -678,7 +678,6 @@ export function mockBackend(): Backend {
     conversations: 0,
     updatedAt: null,
     startsFromCopy: false,
-    inTerminal: false,
   };
   const STEP_MS = 900;
   let session: SessionInfo = { ...NO_SESSION };
@@ -1085,9 +1084,6 @@ export function mockBackend(): Backend {
       const ids = [...new Set(threadIds)].sort((a, b) => a - b);
       if (!ids.length) throw new Error("There are no open threads to send");
       if (ids.map(thread).some((t) => t.kind === "note")) throw new Error("Notes are private and are never sent");
-      if (session.inTerminal) {
-        throw new Error("Claude’s session is open in Terminal. Choose Continue Here first.");
-      }
       if (runs.some((run) => active(run) && run.threadIds.some((id) => ids.includes(id)))) {
         throw new Error("Claude already has this thread");
       }
@@ -1125,15 +1121,6 @@ export function mockBackend(): Backend {
     },
     setDefaultAgent: async (agent) => {
       if (agent !== claude.id) throw new Error(`Margin doesn't know an agent called ${agent}`);
-    },
-    // No terminal to open here; the session is simply marked as away.
-    openInTerminal: async () => {
-      if (!session.started) throw new Error("Send a thread to Claude first; there is no session yet");
-      changeSession(() => (session = { ...session, inTerminal: true }));
-    },
-    continueHere: async () => {
-      session = { ...session, inTerminal: false };
-      announce();
     },
 
     getSettings: async () => ({ ...settings }),

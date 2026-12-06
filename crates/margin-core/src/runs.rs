@@ -63,7 +63,6 @@ pub(crate) struct SessionRow {
     pub session_id: Option<String>,
     /// The session of the agent's own this one is (or will be) a copy of.
     pub forked_from: Option<String>,
-    pub in_terminal: bool,
     pub updated_at: i64,
 }
 
@@ -218,15 +217,14 @@ impl Store {
         Ok(self
             .conn()
             .query_row(
-                "SELECT session_id, forked_from, in_terminal, updated_at FROM agent_sessions
+                "SELECT session_id, forked_from, updated_at FROM agent_sessions
                  WHERE project_id = ?1 AND agent = ?2",
                 params![project_id, agent],
                 |r| {
                     Ok(SessionRow {
                         session_id: r.get(0)?,
                         forked_from: r.get(1)?,
-                        in_terminal: r.get::<_, i64>(2)? != 0,
-                        updated_at: r.get(3)?,
+                        updated_at: r.get(2)?,
                     })
                 },
             )
@@ -235,17 +233,15 @@ impl Store {
 
     fn put_agent_session(&self, project_id: &str, agent: &str, row: &SessionRow) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO agent_sessions (project_id, agent, session_id, forked_from, in_terminal,
-                                         updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO agent_sessions (project_id, agent, session_id, forked_from, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(project_id, agent) DO UPDATE
-                SET session_id = ?3, forked_from = ?4, in_terminal = ?5, updated_at = ?6",
+                SET session_id = ?3, forked_from = ?4, updated_at = ?5",
             params![
                 project_id,
                 agent,
                 row.session_id,
                 row.forked_from,
-                row.in_terminal as i64,
                 row.updated_at
             ],
         )?;
@@ -256,20 +252,6 @@ impl Store {
         self.conn().execute(
             "DELETE FROM agent_sessions WHERE project_id = ?1 AND agent = ?2",
             params![project_id, agent],
-        )?;
-        Ok(())
-    }
-
-    /// Hand a session to, or take it back from, the agent's own tool.
-    pub(crate) fn set_session_in_terminal(
-        &self,
-        project_id: &str,
-        agent: &str,
-        in_terminal: bool,
-    ) -> Result<()> {
-        self.conn().execute(
-            "UPDATE agent_sessions SET in_terminal = ?3 WHERE project_id = ?1 AND agent = ?2",
-            params![project_id, agent, in_terminal as i64],
         )?;
         Ok(())
     }
@@ -326,16 +308,6 @@ pub struct RunnerConfig {
     pub margin: PathBuf,
     /// Called with a project's id whenever its runs or session change.
     pub on_change: Box<dyn Fn(&str) + Send + Sync>,
-}
-
-/// What to run in a terminal for "Open in Terminal".
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TerminalHandoff {
-    pub cwd: PathBuf,
-    /// The agent's own tool, resuming Margin's session.
-    pub command: Vec<String>,
-    /// To run once that exits: gives the session back to Margin.
-    pub release: Vec<String>,
 }
 
 #[derive(Default)]
@@ -417,14 +389,12 @@ impl Runner {
                 },
                 updated_at: Some(row.updated_at),
                 starts_from_copy: row.session_id.is_none() && row.forked_from.is_some(),
-                in_terminal: row.in_terminal,
             },
             None => SessionInfo {
                 started: false,
                 conversations: 0,
                 updated_at: None,
                 starts_from_copy: false,
-                in_terminal: false,
             },
         };
 
@@ -482,14 +452,6 @@ impl Runner {
                 return Err(Error::Other(
                     "Threads sent together must be on the same file".into(),
                 ));
-            }
-            if store
-                .agent_session(project.id(), adapter.id())?
-                .is_some_and(|s| s.in_terminal)
-            {
-                return Err(Error::Other(format!(
-                    "{name}'s session is open in Terminal. Choose Continue Here first."
-                )));
             }
             let busy = store
                 .recent_runs(project.id(), RECENT_RUNS)?
@@ -605,7 +567,6 @@ impl Runner {
                 &SessionRow {
                     session_id: None,
                     forked_from: Some(session_id.to_string()),
-                    in_terminal: false,
                     updated_at: now_ms(),
                 },
             )
@@ -624,55 +585,6 @@ impl Runner {
     pub fn set_default_agent(&self, agent: &str) -> Result<()> {
         self.inner.known(agent)?;
         self.inner.store().set_setting(DEFAULT_AGENT_SETTING, agent)
-    }
-
-    /// Hand the session to the agent's own tool. Margin stops sending to it
-    /// until [`Runner::continue_here`], so the two never write to it at once.
-    pub fn open_in_terminal(&self, project: &Project) -> Result<TerminalHandoff> {
-        let inner = &self.inner;
-        let mut handoff = None;
-        self.change_session(project, |store, adapter| {
-            let name = adapter.display_name();
-            let session = store
-                .agent_session(project.id(), adapter.id())?
-                .and_then(|s| s.session_id)
-                .ok_or_else(|| {
-                    Error::Other(format!(
-                        "Send a thread to {name} first; there is no session yet"
-                    ))
-                })?;
-            let Availability::Ready { program } = adapter.detect(&inner.config.env) else {
-                return Err(Error::Other(format!(
-                    "{name} isn't installed. {}",
-                    adapter.install_hint()
-                )));
-            };
-            store.set_session_in_terminal(project.id(), adapter.id(), true)?;
-            handoff = Some(TerminalHandoff {
-                cwd: project.root().to_path_buf(),
-                command: adapter.resume_command(&program, &session),
-                release: vec![
-                    inner.config.margin.display().to_string(),
-                    "session".into(),
-                    "release".into(),
-                    project.id().to_string(),
-                    adapter.id().to_string(),
-                ],
-            });
-            Ok(())
-        })?;
-        handoff.ok_or_else(|| Error::Other("the session could not be handed over".into()))
-    }
-
-    /// The user is back from the terminal: Margin may send again.
-    pub fn continue_here(&self, project: &Project) -> Result<()> {
-        {
-            let store = self.inner.store();
-            let adapter = self.inner.project_agent(&store, project.id())?;
-            store.set_session_in_terminal(project.id(), adapter.id(), false)?;
-        }
-        self.inner.changed(project.id());
-        Ok(())
     }
 
     /// Block until no run is waiting or working. For tests.
@@ -935,11 +847,6 @@ impl Inner {
             .store()
             .agent_session(&run.project_id, adapter.id())?
             .unwrap_or_default();
-        if session.in_terminal {
-            return Ok(Outcome::failed(format!(
-                "{name}'s session is open in Terminal. Choose Continue Here, then send again."
-            )));
-        }
         let resume = session
             .session_id
             .as_deref()
@@ -1020,7 +927,6 @@ impl Inner {
                             &SessionRow {
                                 session_id: Some(id),
                                 forked_from: session.forked_from.clone(),
-                                in_terminal: false,
                                 updated_at: now_ms(),
                             },
                         )?;

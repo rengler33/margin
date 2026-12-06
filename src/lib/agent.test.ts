@@ -33,7 +33,7 @@ const state = (runs: RunInfo[], patch: Partial<AgentState["session"]> = {}, inst
     agent,
     agents: [agent],
     defaultAgent: "claude-code",
-    session: { started: false, conversations: 0, updatedAt: null, startsFromCopy: false, inTerminal: false, ...patch },
+    session: { started: false, conversations: 0, updatedAt: null, startsFromCopy: false, ...patch },
     runs,
   };
 };
@@ -112,7 +112,6 @@ describe("the session row", () => {
   });
 
   it("says when the agent can't be reached", () => {
-    expect(sessionLine(state([], { started: true, inTerminal: true }), NOW)).toBe("Open in Terminal");
     expect(sessionLine(state([], { started: true }, false), NOW)).toBe("Not installed");
   });
 

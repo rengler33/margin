@@ -528,9 +528,6 @@ pub struct SessionInfo {
     /// The next run will start from a copy of one of the agent's own
     /// sessions.
     pub starts_from_copy: bool,
-    /// Handed to the agent's own tool in a terminal; Margin doesn't send
-    /// to it until the user comes back.
-    pub in_terminal: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -970,7 +967,6 @@ mod tests {
                 conversations: 3,
                 updated_at: Some(5),
                 starts_from_copy: false,
-                in_terminal: false,
             },
             runs: vec![RunInfo {
                 id: 4,
@@ -994,7 +990,7 @@ mod tests {
                 "agent": agent_json, "agents": [agent_json], "defaultAgent": "claude-code",
                 "session": {
                     "started": true, "conversations": 3, "updatedAt": 5,
-                    "startsFromCopy": false, "inTerminal": false,
+                    "startsFromCopy": false,
                 },
                 "runs": [{
                     "id": 4, "agent": "claude-code", "threadIds": [1, 2], "status": "running",

@@ -107,10 +107,6 @@ export interface Backend {
   startFromSession(sessionId: string): Promise<void>;
   setProjectAgent(agent: string): Promise<void>;
   setDefaultAgent(agent: string): Promise<void>;
-  /** Carry on the session in the agent's own tool. */
-  openInTerminal(): Promise<void>;
-  /** Back from the terminal: Margin may send again. */
-  continueHere(): Promise<void>;
 
   getSettings(): Promise<Record<string, string>>;
   setSetting(key: string, value: string): Promise<void>;
@@ -204,8 +200,6 @@ async function tauriBackend(): Promise<Backend> {
     startFromSession: (sessionId) => invoke("start_from_session", { sessionId }),
     setProjectAgent: (agent) => invoke("set_project_agent", { agent }),
     setDefaultAgent: (agent) => invoke("set_default_agent", { agent }),
-    openInTerminal: () => invoke("open_in_terminal"),
-    continueHere: () => invoke("continue_here"),
 
     getSettings: () => invoke("get_settings"),
     setSetting: (key, value) => invoke("set_setting", { key, value }),

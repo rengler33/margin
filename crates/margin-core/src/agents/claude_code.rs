@@ -125,14 +125,6 @@ impl AgentAdapter for ClaudeCode {
         }
     }
 
-    fn resume_command(&self, program: &Path, session: &str) -> Vec<String> {
-        vec![
-            program.display().to_string(),
-            "--resume".into(),
-            session.into(),
-        ]
-    }
-
     fn parse_output(&self, line: &str) -> Vec<RunEvent> {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return Vec::new();

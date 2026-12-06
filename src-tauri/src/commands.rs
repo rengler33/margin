@@ -497,29 +497,6 @@ pub fn set_default_agent(
     Ok(())
 }
 
-/// Carry on the session in the agent's own tool. Margin stops sending to it
-/// until the tool exits or the user chooses Continue Here.
-#[tauri::command(async)]
-pub fn open_in_terminal(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    let project = project(&state)?;
-    let runner = state.runner(&app);
-    let handoff = runner.open_in_terminal(&project).map_err(err)?;
-    let opened = crate::terminal::open(&handoff, state.engine.data_dir(), project.id());
-    if opened.is_err() {
-        // Nothing has the session: don't leave Margin locked out of it.
-        let _ = runner.continue_here(&project);
-    }
-    opened
-}
-
-#[tauri::command(async)]
-pub fn continue_here(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    state
-        .runner(&app)
-        .continue_here(&*project(&state)?)
-        .map_err(err)
-}
-
 // ── Threads ─────────────────────────────────────────────────────────────────
 
 #[tauri::command(async)]

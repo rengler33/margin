@@ -96,14 +96,6 @@ impl AgentAdapter for FakeAgent {
         }
     }
 
-    fn resume_command(&self, program: &Path, session: &str) -> Vec<String> {
-        vec![
-            program.display().to_string(),
-            "--session".into(),
-            session.into(),
-        ]
-    }
-
     fn parse_output(&self, line: &str) -> Vec<RunEvent> {
         let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
         let rest = rest.to_string();

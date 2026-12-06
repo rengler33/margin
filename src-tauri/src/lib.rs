@@ -8,7 +8,6 @@ mod lights;
 mod menu;
 pub mod process;
 mod session;
-mod terminal;
 mod trace;
 mod trash;
 mod windows;
@@ -72,8 +71,6 @@ pub fn run() {
             commands::start_from_session,
             commands::set_project_agent,
             commands::set_default_agent,
-            commands::open_in_terminal,
-            commands::continue_here,
             commands::get_settings,
             commands::set_setting,
             commands::report_error,

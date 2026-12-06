@@ -789,9 +789,6 @@ impl AgentAdapter for Stray {
         ];
         spec
     }
-    fn resume_command(&self, program: &Path, session: &str) -> Vec<String> {
-        self.0.resume_command(program, session)
-    }
     fn parse_output(&self, line: &str) -> Vec<RunEvent> {
         self.0.parse_output(line)
     }
@@ -1016,48 +1013,6 @@ fn an_agent_that_cant_fork_offers_no_sessions() {
         .unwrap()
         .is_empty());
     assert!(rig.runner.start_from(&rig.project, "old").is_err());
-}
-
-#[test]
-fn a_session_opened_in_terminal_is_left_alone_until_it_comes_back() {
-    let agents = fake();
-    let rig = rig(&agents, |_| {
-        Ok(lines(&["session s1", "reply Yes.", "done"]))
-    });
-    let thread = rig.thread("Tokens", ThreadKind::Question, "Which?");
-    let state = || rig.runner.state(&rig.project).unwrap();
-
-    // Nothing to open before the first run.
-    assert!(rig.runner.open_in_terminal(&rig.project).is_err());
-    assert_eq!(rig.run(&thread).status, RunStatus::Done);
-
-    let handoff = rig.runner.open_in_terminal(&rig.project).unwrap();
-    assert_eq!(handoff.cwd, rig.fx.root);
-    assert_eq!(handoff.command, ["fake-agent", "--session", "s1"]);
-    assert_eq!(
-        handoff.release[1..],
-        ["session", "release", rig.project.id(), "fake"]
-    );
-    assert!(state().session.in_terminal);
-    assert_eq!(
-        rig.runner
-            .send(&rig.project, &[thread.id])
-            .unwrap_err()
-            .to_string(),
-        "Fake's session is open in Terminal. Choose Continue Here first."
-    );
-
-    // The terminal's script gives it back when the tool exits…
-    let release: Vec<&str> = handoff.release[1..].iter().map(String::as_str).collect();
-    assert_eq!(rig.margin(&release), Ok(String::new()));
-    assert!(!state().session.in_terminal);
-    // …or the user says so.
-    rig.runner.open_in_terminal(&rig.project).unwrap();
-    rig.runner.continue_here(&rig.project).unwrap();
-    assert!(!state().session.in_terminal);
-
-    assert_eq!(rig.run(&thread).status, RunStatus::Done);
-    assert_eq!(rig.processes.launches().len(), 2);
 }
 
 #[test]

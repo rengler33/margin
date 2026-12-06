@@ -129,7 +129,7 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // 3 — sending threads to an agent (docs/specs/002-sending-threads.md).
     // Beyond the spec's columns: `in_terminal` (the session was handed to the
-    // agent's own tool), `queued_at`, the agent's name and the revision an
+    // agent's own tool; dropped in 6), `queued_at`, the agent's name and the revision an
     // edit report became on `agent_edits`, and the run on comments and turns.
     r#"
     ALTER TABLE comments ADD COLUMN author_name TEXT;
@@ -188,6 +188,11 @@ const MIGRATIONS: &[&str] = &[
     // it is edited, or opened on its own, after that.
     r#"
     ALTER TABLE files ADD COLUMN removed_from_recents_at INTEGER;
+    "#,
+    // 6 — "Open in Terminal" is gone, and with it `in_terminal`: a session
+    // is never handed over.
+    r#"
+    ALTER TABLE agent_sessions DROP COLUMN in_terminal;
     "#,
 ];
 

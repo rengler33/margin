@@ -154,10 +154,6 @@ pub trait AgentAdapter: Send + Sync {
     /// How to start one run.
     fn command(&self, run: &RunRequest<'_>) -> CommandSpec;
 
-    /// The command a person would run to carry on a session in the agent's
-    /// own tool ("Open in Terminal").
-    fn resume_command(&self, program: &Path, session: &str) -> Vec<String>;
-
     /// One line of the tool's machine-readable output.
     fn parse_output(&self, line: &str) -> Vec<RunEvent>;
 

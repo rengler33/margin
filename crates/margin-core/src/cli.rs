@@ -128,11 +128,6 @@ pub fn run(
     match args.as_slice() {
         ["help", ..] => say(USAGE.into()),
         ["hook", ..] => hook(engine, agents, invocation, stdin)?,
-        ["session", "release", project, agent] => {
-            engine
-                .lock()
-                .set_session_in_terminal(project, agent, false)?;
-        }
         ["threads", options @ ..] => {
             let caller = caller(engine, agents, invocation)?;
             say(list(&caller, invocation, options)?);

@@ -34,11 +34,9 @@ The mockup shows Claude; with another agent, its name takes Claude's place every
   - **Send all open threads** — one run handles every open Question and Change request in this file.
   - **Start from an existing session…** — see below. Shown only if the adapter can fork.
   - **New session** — forget the current one; the next Send starts fresh.
-  - **Open in Terminal** — resume Margin's session in the agent's own tool, for when you want to carry on there. Margin stops sending to it until you come back, so the two never overlap.
   - **Agent** — choose which installed agent this project uses. Each agent keeps its own session, so switching back continues where it left off.
 - Sends are queued per project and run one at a time. Queued threads show **Waiting…**, with **Cancel**.
 - The default agent for new projects is chosen in the same menu (**Use … for New Projects**). Agents that aren't installed are listed but disabled, with how to install them. With one adapter shipped, the Agent section is hidden.
-- While the session is open in Terminal the row says so and the menu offers **Continue Here**. The session also comes back on its own when the agent's tool exits in the terminal.
 
 ### Start from an existing session
 
@@ -187,7 +185,7 @@ Roughly: you are answering review threads in Margin; read each thread with `marg
 
 ## Data model
 
-- `agent_sessions` — `project_id, agent, session_id, forked_from, in_terminal, updated_at`; one row per project and agent.
+- `agent_sessions` — `project_id, agent, session_id, forked_from, updated_at`; one row per project and agent.
 - `projects.agent` — the agent this project uses (falls back to the default in settings).
 - `agent_runs` — `id, project_id, agent, session_id, token, thread_ids, status (queued | running | done | failed | stopped), error, queued_at, started_at, ended_at`.
 - `agent_edits` — `run_id, agent, agent_name, session_id, file_id, blob_hash, reported_at, revision_id`, consumed by `reconcile`; `revision_id` is the revision a report was matched to, which is how a reply knows its changes.
