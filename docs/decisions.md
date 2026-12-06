@@ -2,6 +2,12 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — scrollbars
+
+- **macOS gets its own scrollbars.** The thin, coloured scrollbar given to every element is now for Linux and Windows only. In WebKit, a scrollbar colour replaces the system's overlay scrollbar with one drawn into the layout, so on a Mac the sidebar's rows narrowed whenever the list grew long enough to scroll.
+- **Lists and the document keep the room a scrollbar takes** (`scrollbar-gutter: stable`): the sidebar, Welcome's lists, the panel's tabs and the document. With scroll bars shown always (System Settings › Appearance), or on Linux and Windows, nothing moves when one appears; the room is there, empty, until it is needed. An overlay scrollbar takes no room, so with scroll bars shown only while scrolling nothing changes.
+- Headless WebKit only draws overlay scrollbars, so this hasn't been seen with scroll bars shown always; it needs a look in the real window.
+
 ## 2026-12-05 — Remove from Recents
 
 - **Removing a project from Recents hides it; it doesn't forget it** (spec 004). Its history stays, and opening it again lists it again. The engine's `forget_project`, which deletes the history, stays without a button: losing history should not be one click on a list.

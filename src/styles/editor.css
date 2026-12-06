@@ -25,6 +25,9 @@
 
 .md-editor .cm-editor .cm-scroller {
   scroll-padding-block: 80px;
+  /* A short document keeps its column where a long one has it: the room a
+     scrollbar takes is kept whether or not one is shown. */
+  scrollbar-gutter: stable;
 }
 
 .md-editor .cm-editor .cm-content {
