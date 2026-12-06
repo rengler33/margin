@@ -215,9 +215,10 @@
 
   /** How far each level of the tree steps in. */
   const INDENT = 10;
-  /** Where a file's name starts within its folder's level: a little way in
-   * from the folder's icon, so it reads as inside the folder. */
-  const FILE_INSET = 34;
+  /** Where a file's name starts within its folder's level: a little past
+   * the folder's name, so the file and its git mark, in the 17px before
+   * the name, both sit clearly inside the folder. */
+  const FILE_INSET = 51;
   /* Files have no icon of their own: only folders do. A flat list of files
    * still leaves room on the left for a git mark. */
   const GUTTER = 20;
