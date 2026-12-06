@@ -2,6 +2,10 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-06 — a larger project window
+
+- **The project window opens at 1664 × 1066**, 30% larger than 1280 × 820, so a document, the sidebar and the panel fit side by side. On a screen too small for that it takes 92% of the usable area of the main screen instead, never less than its minimum of 760 × 480. Welcome keeps its size.
+
 ## 2026-12-06 — no Open in Terminal
 
 - **Margin's session stays Margin's.** "Open in Terminal" handed the session to the agent's own tool in a terminal and stopped Margin sending until it came back; it is gone, with Continue Here, `margin session release`, the adapters' resume command, `src-tauri/src/terminal.rs` and the `in_terminal` column (dropped in migration 6). A session handed over before this is Margin's again.

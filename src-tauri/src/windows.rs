@@ -80,14 +80,36 @@ pub fn show_welcome(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()
 }
 
+/// The project window's size when it opens, and the least it can be made.
+const MAIN_SIZE: (f64, f64) = (1664.0, 1066.0);
+const MAIN_MIN: (f64, f64) = (760.0, 480.0);
+
+/// [`MAIN_SIZE`], made to fit the screen's usable area (logical pixels) with
+/// a margin around it, but never below [`MAIN_MIN`].
+fn main_size(area: Option<(f64, f64)>) -> (f64, f64) {
+    let Some((width, height)) = area else {
+        return MAIN_SIZE;
+    };
+    let fit = |want: f64, room: f64, least: f64| want.min((room * 0.92).floor()).max(least);
+    (
+        fit(MAIN_SIZE.0, width, MAIN_MIN.0),
+        fit(MAIN_SIZE.1, height, MAIN_MIN.1),
+    )
+}
+
 fn show_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window(MAIN) {
         window.set_focus()?;
         return Ok(window);
     }
+    let area = app.primary_monitor().ok().flatten().map(|monitor| {
+        let size = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+        (size.width, size.height)
+    });
+    let (width, height) = main_size(area);
     let mut builder = builder(app, MAIN)
-        .inner_size(1280.0, 820.0)
-        .min_inner_size(760.0, 480.0)
+        .inner_size(width, height)
+        .min_inner_size(MAIN_MIN.0, MAIN_MIN.1)
         .center();
     // macOS has one menu bar for the app (installed at startup). Elsewhere
     // the menu belongs to the window, and only the main window wants one.
@@ -145,4 +167,20 @@ pub fn close_project(app: &AppHandle) -> tauri::Result<()> {
         None => app.state::<AppState>().close(),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_project_window_opens_large_but_fits_the_screen() {
+        // A 30% larger window than the 1280 × 820 it was.
+        assert_eq!(main_size(None), (1664.0, 1066.0));
+        assert_eq!(main_size(Some((2560.0, 1415.0))), (1664.0, 1066.0));
+        // A 13-inch laptop: the window takes most of the screen instead.
+        assert_eq!(main_size(Some((1470.0, 919.0))), (1352.0, 845.0));
+        // Never smaller than it can be made.
+        assert_eq!(main_size(Some((700.0, 400.0))), (760.0, 480.0));
+    }
 }
