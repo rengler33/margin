@@ -17,6 +17,7 @@ import type {
   Platform,
   Point,
   ProjectState,
+  RecentFile,
   RecentProject,
   RunInfo,
   SaveOutcome,
@@ -37,6 +38,8 @@ export interface Backend {
   readonly mock: boolean;
 
   recentProjects(): Promise<RecentProject[]>;
+  /** Files you edited in any project, or opened on their own; most recent first. */
+  recentFiles(): Promise<RecentFile[]>;
   openProject(path: string): Promise<ProjectState>;
   pickProjectFolder(): Promise<ProjectState | null>;
   pickSingleFile(): Promise<ProjectState | null>;
@@ -146,6 +149,7 @@ async function tauriBackend(): Promise<Backend> {
     mock: false,
 
     recentProjects: () => invoke("recent_projects"),
+    recentFiles: () => invoke("recent_files"),
     openProject: (path) => invoke("open_project", { path }),
     pickProjectFolder: () => invoke("pick_project_folder"),
     pickSingleFile: () => invoke("pick_single_file"),

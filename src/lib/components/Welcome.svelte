@@ -2,12 +2,16 @@
   import { onMount } from "svelte";
   import { backend } from "../ipc";
   import { dayLabel, shortcut } from "../format";
-  import type { RecentProject } from "../types";
+  import { rememberFile } from "../lastfile";
+  import type { RecentFile, RecentProject } from "../types";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
   import TrafficLights from "./TrafficLights.svelte";
 
   let recents = $state<RecentProject[]>([]);
+  let files = $state<RecentFile[]>([]);
+  /** Every project, not only the newest few. */
+  let allProjects = $state(false);
   let loaded = $state(false);
   let dropping = $state(false);
   let busy = $state(false);
@@ -17,7 +21,11 @@
 
   async function refresh() {
     try {
-      recents = await backend.recentProjects();
+      // A file opened on its own is listed with the files.
+      [recents, files] = await Promise.all([
+        backend.recentProjects().then((list) => list.filter((p) => p.kind === "folder")),
+        backend.recentFiles(),
+      ]);
     } catch (e) {
       error = String(e);
     } finally {
@@ -41,6 +49,22 @@
 
   const openFolder = () => run(() => backend.pickProjectFolder());
   const openFile = () => run(() => backend.pickSingleFile());
+
+  /** Projects listed before Show More. */
+  const FEW = 4;
+  const projects = $derived(allProjects ? recents : recents.slice(0, FEW));
+
+  /** Open the file's project, at the file. */
+  function openRecentFile(file: RecentFile) {
+    if (file.missing) {
+      void run(async () => {
+        if (await backend.relinkProject(file.projectId)) await refresh();
+      });
+      return;
+    }
+    rememberFile(file.projectId, file.relPath);
+    void run(() => backend.openProject(file.projectPath));
+  }
 
   function openRecent(project: RecentProject) {
     if (project.missing) {
@@ -107,32 +131,66 @@
     </div>
   </section>
 
-  <section class="recents" aria-label="Recent projects">
-    {#if recents.length}
-      <h2>Recent projects</h2>
-      <ul>
-        {#each recents as project (project.id)}
-          <li>
-            <button class="recent" onclick={() => openRecent(project)} disabled={busy}>
-              <span class="meta">
-                <span class="name">{project.name}</span>
-                {#if project.missing}
-                  <span class="path moved">
-                    {project.kind === "file" ? "File" : "Folder"} moved · Relink…
+  <section class="recents" aria-label="Recent projects and files">
+    {#if recents.length || files.length}
+      <div class="lists">
+        {#if recents.length}
+          <h2>Recent projects</h2>
+          <ul>
+            {#each projects as project (project.id)}
+              <li>
+                <button class="recent" onclick={() => openRecent(project)} disabled={busy}>
+                  <span class="meta">
+                    <span class="name">{project.name}</span>
+                    {#if project.missing}
+                      <span class="path moved">Folder moved · Relink…</span>
+                    {:else}
+                      <span class="path">{project.displayPath}</span>
+                    {/if}
                   </span>
-                {:else}
-                  <span class="path">{project.displayPath}</span>
-                {/if}
-              </span>
-              {#if project.unread > 0 && !project.missing}
-                <span class="unread"><span class="dot"></span>{project.unread} unread</span>
-              {:else}
-                <span class="when">{dayLabel(project.lastOpenedAt)}</span>
-              {/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
+                  {#if project.unread > 0 && !project.missing}
+                    <span class="unread"><span class="dot"></span>{project.unread} unread</span>
+                  {:else}
+                    <span class="when">{dayLabel(project.lastOpenedAt)}</span>
+                  {/if}
+                </button>
+              </li>
+            {/each}
+            {#if recents.length > FEW}
+              <li>
+                <button class="more" onclick={() => (allProjects = !allProjects)}>
+                  {allProjects ? "Show Fewer" : `Show ${recents.length - FEW} More`}
+                </button>
+              </li>
+            {/if}
+          </ul>
+        {/if}
+
+        {#if files.length}
+          <h2 class:after={recents.length > 0}>Recent files</h2>
+          <ul>
+            {#each files as file (file.path)}
+              <li>
+                <button class="recent" title={file.path} onclick={() => openRecentFile(file)} disabled={busy}>
+                  <span class="meta">
+                    <span class="name">{file.name}</span>
+                    {#if file.missing}
+                      <span class="path moved">File moved · Relink…</span>
+                    {:else}
+                      <span class="path">{file.displayFolder}</span>
+                    {/if}
+                  </span>
+                  {#if file.unread && !file.missing}
+                    <span class="unread"><span class="dot"></span>Unread</span>
+                  {:else}
+                    <span class="when">{dayLabel(file.at)}</span>
+                  {/if}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     {:else if loaded}
       <div class="empty">
         <p class="empty-title">No projects yet</p>
@@ -141,6 +199,7 @@
     {/if}
 
     <div class="spacer"></div>
+
     <div class="dropzone" class:active={dropping}>
       <Icon name="folder" />
       {dropping ? "Drop to open" : "Or drop a folder here"}
@@ -293,6 +352,18 @@
     font-weight: 600;
     color: var(--text-3);
   }
+  /* Both lists scroll together, above the drop target. */
+  .lists {
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -12px;
+    padding: 0 12px 16px;
+    /* What scrolls under the drop target fades out, not cut off. */
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+  }
+  h2.after {
+    padding-top: 20px;
+  }
   ul {
     list-style: none;
     margin: 0;
@@ -300,8 +371,6 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    overflow-y: auto;
-    min-height: 0;
   }
   .recent {
     width: 100%;
@@ -316,6 +385,18 @@
   .recent:hover,
   .recent:focus-visible {
     background: var(--fill-selected);
+  }
+  .more {
+    padding: 6px 12px;
+    border-radius: var(--radius-row);
+    font-size: 12px;
+    color: var(--text-2);
+    transition: background-color 120ms;
+  }
+  .more:hover,
+  .more:focus-visible {
+    background: var(--fill-selected);
+    color: var(--text);
   }
   .meta {
     flex: 1;

@@ -70,6 +70,21 @@ export interface RecentProject {
   missing: boolean;
 }
 
+/** A file you edited, in any project, or opened on its own. */
+export interface RecentFile {
+  name: string;
+  path: string;
+  displayFolder: string;
+  projectId: string;
+  projectPath: string;
+  projectKind: ProjectKind;
+  relPath: string;
+  at: number;
+  unread: boolean;
+  /** Opened on its own and no longer where it was: offer Relink. */
+  missing: boolean;
+}
+
 export interface RevisionInfo {
   id: number;
   fileId: number;

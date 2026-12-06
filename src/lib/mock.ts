@@ -30,6 +30,7 @@ import type {
   Point,
   PointInfo,
   ProjectState,
+  RecentFile,
   RecentProject,
   RevisionInfo,
   RunInfo,
@@ -600,7 +601,41 @@ export function mockBackend(): Backend {
     { id: "mock", name: "example-api", path: "/Users/you/code/example-api", displayPath: "~/code/example-api", kind: "folder", markdownFiles: 14, unread: 2, lastOpenedAt: Date.now(), missing: false },
     { id: "b", name: "billing-service", path: "/Users/you/code/billing-service", displayPath: "~/code/billing-service", kind: "folder", markdownFiles: 6, unread: 0, lastOpenedAt: Date.now() - 86_400_000, missing: false },
     { id: "d", name: "docs-site", path: "/Users/you/code/docs-site", displayPath: "~/code/docs-site", kind: "folder", markdownFiles: 38, unread: 0, lastOpenedAt: Date.now() - 5 * 86_400_000, missing: false },
+    { id: "n", name: "design-notes", path: "/Users/you/notes/design-notes", displayPath: "~/notes/design-notes", kind: "folder", markdownFiles: 21, unread: 0, lastOpenedAt: Date.now() - 12 * 86_400_000, missing: false },
     { id: "o", name: "old-prototype", path: "/Users/you/code/old-prototype", displayPath: "~/code/old-prototype", kind: "folder", markdownFiles: 3, unread: 0, lastOpenedAt: Date.now() - 52 * 86_400_000, missing: true },
+  ];
+
+  const day = 86_400_000;
+  const inMock = (relPath: string, at: number, unread = false): RecentFile => ({
+    name: relPath.split("/").pop() ?? relPath,
+    path: `/Users/you/code/example-api/${relPath}`,
+    displayFolder: `~/code/example-api${relPath.includes("/") ? `/${relPath.slice(0, relPath.lastIndexOf("/"))}` : ""}`,
+    projectId: "mock",
+    projectPath: "/Users/you/code/example-api",
+    projectKind: "folder",
+    relPath,
+    at,
+    unread,
+    missing: false,
+  });
+  const alone = (path: string, at: number, missing = false): RecentFile => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    displayFolder: path.slice(0, path.lastIndexOf("/")).replace("/Users/you", "~"),
+    projectId: `file:${path}`,
+    projectPath: path,
+    projectKind: "file",
+    relPath: path.split("/").pop() ?? path,
+    at,
+    unread: false,
+    missing,
+  });
+  const recentFiles: RecentFile[] = [
+    inMock("specs/auth-redesign.md", Date.now() - 600_000, true),
+    alone("/Users/you/Desktop/standup-notes.md", Date.now() - 3_600_000),
+    inMock("plans/rollout-plan.md", Date.now() - day),
+    { ...inMock("pricing.md", Date.now() - 2 * day), path: "/Users/you/code/billing-service/pricing.md", displayFolder: "~/code/billing-service", projectId: "b", projectPath: "/Users/you/code/billing-service" },
+    alone("/Users/you/Documents/old-ideas.md", Date.now() - 30 * day, true),
   ];
 
   const goto = (view: string) => {
@@ -771,6 +806,7 @@ export function mockBackend(): Backend {
     mock: true,
 
     recentProjects: async () => (params.has("empty") ? [] : recents),
+    recentFiles: async () => (params.has("empty") ? [] : recentFiles),
     openProject: async () => {
       goto("main");
       return state();

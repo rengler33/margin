@@ -2,6 +2,14 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — recent files on Welcome
+
+- **Welcome lists recent projects and recent files apart** (spec 004). Recent projects are folders only; a file opened on its own moves to the files.
+- **A file is recent when you edited it, in any project, or opened it on its own.** Edits by agents, git or other apps don't count: they are things to review, and the unread count already covers them. The engine takes "edited" from revisions by You that aren't a baseline, so opening a project for the first time makes nothing recent.
+- **Opening a recent file opens its project at the file**, by recording it as that project's last file before opening it, the same record the main window reopens at. It lives in the web view's storage, shared by every window; nothing new crosses the bridge.
+- **Four projects, then Show More**, so the files are in view in the fixed-size Welcome window. The lists scroll together and fade out above the drop target.
+- **Seen in WebKit against the mock only.** That the Welcome window and the main window share storage in the real app (it is one origin and one data store in Tauri's WebKit) has not been tried; the e2e check covers the list over the bridge, and is Linux only and not run here.
+
 ## 2026-12-05 — new files and folders, moving them, and every folder
 
 - **Margin makes markdown files and folders, nothing else** (spec 003). A name without `.md` or `.markdown` gets `.md`; a name with any other extension gets `.md` after it. This widens "only the markdown file being edited" to "only what you named": a folder can be made, because a file has to go somewhere.

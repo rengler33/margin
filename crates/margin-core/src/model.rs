@@ -136,6 +136,29 @@ pub struct RecentProject {
     pub missing: bool,
 }
 
+/// A file you edited, in any project, or opened on its own: the Welcome
+/// window's Recent files.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentFile {
+    pub name: String,
+    /// Absolute.
+    pub path: String,
+    /// The folder it is in, with `~` for home.
+    pub display_folder: String,
+    /// The project to open to show it, and where the file is in it.
+    pub project_id: String,
+    pub project_path: String,
+    pub project_kind: ProjectKind,
+    pub rel_path: String,
+    /// Your last edit of it, or when it was last opened on its own.
+    pub at: i64,
+    pub unread: bool,
+    /// Opened on its own and no longer where it was: offer Relink. (A file
+    /// gone from a folder project isn't listed.)
+    pub missing: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisionInfo {

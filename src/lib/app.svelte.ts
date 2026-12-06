@@ -1,6 +1,7 @@
 /** Window-level state for the main window. */
 
 import { backend } from "./ipc";
+import { rememberedFile, rememberFile } from "./lastfile";
 import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
 import { folderOf, movedPath, withParents } from "./tree";
@@ -322,7 +323,7 @@ class App {
     if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
     // Nothing selected (or the selected file is gone): pick somewhere sensible.
     const files = project.files;
-    const remembered = restoreSelection ? this.lastFile(project.id) : null;
+    const remembered = restoreSelection ? rememberedFile(project.id) : null;
     const pick =
       files.find((f) => f.relPath === remembered) ??
       files.find((f) => f.unread) ??
@@ -362,21 +363,7 @@ class App {
     }
     this.selectedId = id;
     const file = this.project?.files.find((f) => f.id === id);
-    if (this.project && file) {
-      try {
-        localStorage.setItem(`margin:last-file:${this.project.id}`, file.relPath);
-      } catch {
-        // Remembering the last file is a nicety, not a requirement.
-      }
-    }
-  }
-
-  private lastFile(projectId: string): string | null {
-    try {
-      return localStorage.getItem(`margin:last-file:${projectId}`);
-    } catch {
-      return null;
-    }
+    if (this.project && file) rememberFile(this.project.id, file.relPath);
   }
 
   /** Whether a folder's contents are put away. One with markdown in it is

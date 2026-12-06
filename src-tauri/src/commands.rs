@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use margin_core::{
     AgentState, CommitInfo, ExternalSession, FileChange, FileChangeKind, FileDiff, FileDoc,
-    HunkRef, NewThread, Point, Project, ProjectState, RecentProject, RevisionInfo, RunInfo,
+    HunkRef, NewThread, Point, Project, ProjectState, RecentFile, RecentProject, RevisionInfo, RunInfo,
     SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
 use serde::Deserialize;
@@ -36,6 +36,15 @@ fn project(state: &AppState) -> CmdResult<Arc<Project>> {
 pub fn recent_projects(state: State<'_, AppState>) -> CmdResult<Vec<RecentProject>> {
     state.engine.recent_projects().map_err(err)
 }
+
+/// The Welcome window's Recent files.
+#[tauri::command(async)]
+pub fn recent_files(state: State<'_, AppState>) -> CmdResult<Vec<RecentFile>> {
+    state.engine.recent_files(RECENT_FILES).map_err(err)
+}
+
+/// How many recent files Welcome lists.
+const RECENT_FILES: usize = 10;
 
 /// Open a folder or a single markdown file and switch to the main window.
 #[tauri::command(async)]
