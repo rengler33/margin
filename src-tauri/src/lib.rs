@@ -10,6 +10,7 @@ pub mod process;
 mod session;
 mod terminal;
 mod trace;
+mod trash;
 mod windows;
 
 use margin_core::agents::Agents;
@@ -44,6 +45,7 @@ pub fn run() {
             commands::create_folder,
             commands::move_file,
             commands::move_folder,
+            commands::trash_file,
             commands::save_file,
             commands::mark_read,
             commands::file_timeline,

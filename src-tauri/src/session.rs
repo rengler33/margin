@@ -41,6 +41,8 @@ pub struct MenuTarget {
     /// The folder a new file or folder would go in, as a path from the
     /// project's root. `None` where nothing can be added.
     pub folder: Option<String>,
+    /// The file Move to Trash would take; `None` for anything else.
+    pub file: Option<i64>,
 }
 
 pub struct AppState {

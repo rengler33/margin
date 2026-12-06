@@ -185,6 +185,18 @@
     }
   }
 
+  /** Move to Trash, from the sidebar's menu. What was typed in the file is
+   * saved first, so the copy in the Trash has it. */
+  async function trashFile(fileId: number) {
+    try {
+      if (app.doc?.fileId === fileId) await editor?.flush();
+      await backend.trashFile(fileId);
+      app.setProject(await backend.currentProject());
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
   function fileCreated(id: number) {
     if (app.mode === "read") app.setMode("live");
     writeIn = id;
@@ -336,6 +348,7 @@
       ),
       backend.on<string>("menu", onMenu),
       backend.on<NewEntry>("tree:new", (entry) => app.startNew(entry.kind, entry.folder)),
+      backend.on<number>("tree:trash", (fileId) => void trashFile(fileId)),
       backend.on<string>("app:error", (message) => app.fail(message)),
       backend.onCloseRequested(() => editor?.flush() ?? Promise.resolve()),
     ];

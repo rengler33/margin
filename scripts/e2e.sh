@@ -36,6 +36,8 @@ export PATH="$work/bin:$PATH"
 port=9223
 export WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:$port"
 export MARGIN_DATA_DIR="$work/data"
+# Move to Trash goes here, on the same disk as the project, not in yours.
+export XDG_DATA_HOME="$work/share"
 export E2E_REPORT="$out/report.json"
 export STEPS="node scripts/e2e/smoke.mjs $port '$work/atlas' > '$out/smoke.log' 2>&1 || true"
 
