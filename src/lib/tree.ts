@@ -1,5 +1,6 @@
 /** Turning a flat list of project files into the sidebar's folder tree. */
 
+import { fuzzyMatch } from "./fuzzy";
 import type { FileEntry, Moving } from "./types";
 
 export interface FolderNode {
@@ -97,23 +98,61 @@ export function buildTree(files: readonly FileEntry[], folders: readonly string[
   return root;
 }
 
+/** A file found by the sidebar's filter, and where in its path the letters typed are. */
+export interface FileMatch {
+  file: FileEntry;
+  positions: number[];
+}
+
 /**
- * Files matching a filter typed in the sidebar. Every term must appear in the
- * path; matches in the file name rank above matches in a folder name.
+ * Files matching a filter typed in the sidebar, best first. The filter is
+ * fuzzy, as Quick Open's is: each word typed has to be found in the path
+ * with its letters in order, though not side by side ("athrd" finds
+ * auth-redesign.md), and the words in any order ("rollout auth" finds
+ * auth/rollout.md). A word found in the file's name counts for more than
+ * one found only across its folders.
  */
-export function filterFiles(files: readonly FileEntry[], query: string): FileEntry[] {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return [...files];
-  const scored: Array<{ file: FileEntry; score: number }> = [];
+export function filterFiles(files: readonly FileEntry[], query: string): FileMatch[] {
+  const terms = query.split(/\s+/).filter(Boolean);
+  if (!terms.length) return files.map((file) => ({ file, positions: [] }));
+  const found: Array<FileMatch & { score: number }> = [];
   for (const file of files) {
-    const path = file.relPath.toLowerCase();
-    const name = path.slice(path.lastIndexOf("/") + 1);
-    if (!terms.every((t) => path.includes(t))) continue;
-    const inName = terms.filter((t) => name.includes(t)).length;
-    const prefix = name.startsWith(terms[0]) ? 1 : 0;
-    scored.push({ file, score: inName * 2 + prefix });
+    const path = file.relPath;
+    const nameAt = path.lastIndexOf("/") + 1;
+    const name = path.slice(nameAt);
+    let score = 0;
+    const positions = new Set<number>();
+    for (const term of terms) {
+      const inName = fuzzyMatch(term, name);
+      const inPath = fuzzyMatch(term, path);
+      if (inName && (!inPath || inName.score * 2 >= inPath.score)) {
+        score += inName.score * 2;
+        for (const p of inName.positions) positions.add(nameAt + p);
+      } else if (inPath) {
+        score += inPath.score;
+        for (const p of inPath.positions) positions.add(p);
+      } else {
+        score = -Infinity;
+        break;
+      }
+    }
+    if (score === -Infinity) continue;
+    found.push({ file, score, positions: [...positions].sort((a, b) => a - b) });
   }
-  return scored
+  return found
     .sort((a, b) => b.score - a.score || byName.compare(a.file.relPath, b.file.relPath))
-    .map((s) => s.file);
+    .map(({ file, positions }) => ({ file, positions }));
+}
+
+/** `text` cut into the runs that are and aren't at `positions`, for showing what matched. */
+export function highlighted(text: string, positions: readonly number[]): Array<{ text: string; hit: boolean }> {
+  const hits = new Set(positions);
+  const parts: Array<{ text: string; hit: boolean }> = [];
+  for (let i = 0; i < text.length; i++) {
+    const hit = hits.has(i);
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit) last.text += text[i];
+    else parts.push({ text: text[i], hit });
+  }
+  return parts;
 }

@@ -2,7 +2,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { fileName, plural, shortcut } from "../format";
-  import { buildTree, canMove, extraFolders, filterFiles, foldersIn, type FolderNode } from "../tree";
+  import { buildTree, canMove, extraFolders, filterFiles, foldersIn, highlighted, type FolderNode } from "../tree";
   import type { FileEntry, Moving, NewEntry, TreeItem } from "../types";
   import Icon from "./Icon.svelte";
   import NameField from "./NameField.svelte";
@@ -44,7 +44,7 @@
       app.filter = "";
       filterInput?.blur();
     } else if (event.key === "Enter" && filtered?.length) {
-      onSelect(filtered[0].id);
+      onSelect(filtered[0].file.id);
       app.filter = "";
       filterInput?.blur();
     }
@@ -251,7 +251,14 @@
 
 <!-- `into`: the folder a drop on the row goes into, for a row in the tree;
      `null` elsewhere. -->
-{#snippet fileRow(file: FileEntry, indent: number, label: string, git: boolean, into: string | null = null)}
+{#snippet fileRow(
+  file: FileEntry,
+  indent: number,
+  label: string,
+  git: boolean,
+  into: string | null = null,
+  hits: number[] = [],
+)}
   <button
     class="row file"
     class:selected={file.id === app.selectedId}
@@ -274,7 +281,11 @@
         {file.gitStatus === "untracked" ? "U" : "M"}
       </span>
     {/if}
-    <span class="label">{label}</span>
+    <!-- What the filter matched, in bold. -->
+    <span class="label"
+      >{#if hits.length}{#each highlighted(label, hits) as part, i (i)}{#if part.hit}<b>{part.text}</b
+          >{:else}{part.text}{/if}{/each}{:else}{label}{/if}</span
+    >
     {@render signals(file)}
   </button>
 {/snippet}
@@ -399,8 +410,8 @@
       oncontextmenu={(event) => menu(event, { type: "project" })}
     >
       {#if filtered}
-        {#each filtered as file (file.id)}
-          {@render fileRow(file, GUTTER, file.relPath, true)}
+        {#each filtered as match (match.file.id)}
+          {@render fileRow(match.file, GUTTER, match.file.relPath, true, null, match.positions)}
         {:else}
           <p class="none">No files match “{app.filter.trim()}”</p>
         {/each}
@@ -833,6 +844,10 @@
   }
   .row.file {
     position: relative;
+  }
+  /* The letters the filter matched, as Spotlight marks them. */
+  .label b {
+    font-weight: 650;
   }
   .row.file .label {
     flex: 0 1 auto;
