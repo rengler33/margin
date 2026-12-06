@@ -233,6 +233,9 @@ export interface Timeline {
   readRev: number | null;
   currentRev: number;
   revisionCount: number;
+  /** The commit listed just before the file as first seen, when the file was
+   * exactly as committed there: the History tab lists it in First seen's place. */
+  baselineCommit: string | null;
 }
 
 export type DiffStyle = "redline" | "split" | "source";

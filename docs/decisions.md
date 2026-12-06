@@ -15,6 +15,7 @@ A running log of product and architecture decisions. Newest first.
 - **Dragging uses pointer events, not HTML drag and drop.** The window takes over drag and drop for files dropped on it from Finder, and its handling differs by platform. The image that follows the pointer is a small label beside it, not the row, so the folder it would go into stays visible.
 - **Links are not rewritten when a file moves.** Doing that would change files the user didn't touch.
 - **Collapse Folders is a one-way button, not a toggle.** It closes every folder, nested ones included, as an editor's Collapse All does, and is dimmed when none is open. There is no Expand All: opening everything in a large project is rarely wanted, and Show All Folders already widens the view.
+- **History lists "First seen" only when it is a version of its own.** When the file Margin first saw is exactly as the commit just before it left it, the two are one version, and the tab lists the commit, marked Current if nothing has changed since. The engine compares the contents (`Timeline.baselineCommit`); a file first seen with uncommitted edits still shows First seen. A commit made after it was first seen is unaffected.
 - **Seen in WebKit against the mock backend only.** The native menus, the + button's menu, Collapse Folders, ⌘N / ⇧⌘N and dragging have not been tried in the real window; Linux and Windows have not been run.
 
 ## 2026-12-04 — traffic lights

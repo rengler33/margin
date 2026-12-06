@@ -371,6 +371,10 @@ pub struct Timeline {
     pub read_rev: Option<i64>,
     pub current_rev: i64,
     pub revision_count: usize,
+    /// The commit listed just before the file as Margin first saw it, when
+    /// the file was exactly as committed there. They are one version, so the
+    /// History tab lists the commit and not "First seen".
+    pub baseline_commit: Option<String>,
 }
 
 // ── Threads ─────────────────────────────────────────────────────────────────
@@ -846,10 +850,11 @@ mod tests {
                 read_rev: None,
                 current_rev: 7,
                 revision_count: 1,
+                baseline_commit: Some("abc".into()),
             })
             .unwrap(),
             json!({
-                "readRev": null, "currentRev": 7, "revisionCount": 1,
+                "readRev": null, "currentRev": 7, "revisionCount": 1, "baselineCommit": "abc",
                 "entries": [{
                     "type": "turn", "id": 2, "fileId": 3, "relPath": "a.md",
                     "authorKind": "external", "authorName": null,

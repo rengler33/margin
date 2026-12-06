@@ -348,8 +348,9 @@ export function mockBackend(): Backend {
   const info = ({ content: _content, ...revision }: MockRevision): RevisionInfo => revision;
 
   /** A file's commits, newest first, each with the file before and after.
-   * The newest was made just after the file was first seen, as in the
-   * mockups; any others are older than that. */
+   * For a file with earlier commits, all were made before it was first seen,
+   * the newest just before, as it was then. Otherwise the one commit was
+   * made just after it was first seen, as in the mockups. */
   const commitsOf = (file: MockFile): Array<CommitInfo & { content: string; before: string }> => {
     const first = file.revisions[0];
     const history = [
@@ -362,7 +363,7 @@ export function mockBackend(): Backend {
         summary: file.earlier.length ? "Explain how to run it" : "Draft auth redesign spec",
         content: first.content,
         id: "a3f91c2d0b6e4f5a8c7d9e1f2a3b4c5d6e7f8091",
-        at: first.createdAt + 60_000,
+        at: first.createdAt + (file.earlier.length ? -60_000 : 60_000),
       },
     ];
     return history
@@ -879,17 +880,31 @@ export function mockBackend(): Backend {
     fileTimeline: async (fileId): Promise<Timeline> => {
       const file = get(fileId);
       const entries: TimelineEntry[] = turnsOf(file).map((turn) => ({ type: "turn", ...turn }));
-      // The commits go just after the baseline, and before it.
-      const [newest, ...older] = commitsOf(file).map(
+      // The commits go below the baseline, but for one made after it.
+      const commits = commitsOf(file);
+      const [newest, ...older] = commits.map(
         ({ content: _content, before: _before, ...commit }): TimelineEntry => ({ type: "commit", ...commit }),
       );
-      entries.splice(Math.max(0, entries.length - 1), 0, newest);
+      if (newest.type === "commit" && newest.at > file.revisions[0].createdAt) {
+        entries.splice(Math.max(0, entries.length - 1), 0, newest);
+      } else {
+        entries.push(newest);
+      }
       entries.push(...older);
+      // As the engine: the commit listed just before the file as first seen,
+      // if the file was exactly as committed there.
+      const seen = entries.findIndex((e) => e.type === "turn" && e.baseline);
+      const below = entries[seen + 1];
+      const same =
+        seen !== -1 &&
+        below?.type === "commit" &&
+        commits.find((c) => c.id === below.id)?.content === file.revisions[0].content;
       return {
         entries,
         readRev: file.readRev,
         currentRev: file.revisions[file.revisions.length - 1].id,
         revisionCount: file.revisions.length,
+        baselineCommit: same ? below.id : null,
       };
     },
     projectTimeline: async (limit, query) => {
