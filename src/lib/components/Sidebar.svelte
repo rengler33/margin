@@ -89,13 +89,18 @@
   let list = $state<HTMLElement>();
   /** A row held down that may become a drag. */
   let press: { item: Moving; row: HTMLElement; x: number; y: number } | null = null;
-  /** What is being dragged, its name, and where the pointer is. */
-  let drag = $state<{ item: Moving; label: string; x: number; y: number } | null>(null);
+  /** What is being dragged, and its name. */
+  let drag = $state<{ item: Moving; label: string } | null>(null);
+  /** The image that follows the pointer. Moved by writing its transform
+   * straight to it, once a frame: a layer of its own, so moving it paints
+   * nothing, neither it nor the glass and the document beneath it. */
+  let image = $state<HTMLElement>();
+  /** Where the pointer is; not reactive, as it changes on every move. */
+  let pointer = { x: 0, y: 0 };
   /** The folder it would go into if let go now; `""` is the top. */
   let dropInto = $state<string | null>(null);
   let spring: { path: string; timer: ReturnType<typeof setTimeout> } | null = null;
-  let scrolling = 0;
-  let scrollFrame = 0;
+  let frame = 0;
 
   const dragKey = $derived(
     drag ? (drag.item.type === "file" ? `file:${drag.item.id}` : `folder:${drag.item.path}`) : null,
@@ -116,23 +121,32 @@
     if (!press) return;
     if (!drag) {
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_START) return;
-      drag = {
-        item: press.item,
-        label: press.row.querySelector(".label")?.textContent ?? "",
-        x: event.clientX,
-        y: event.clientY,
-      };
+      drag = { item: press.item, label: press.row.querySelector(".label")?.textContent ?? "" };
+      // Nothing but the list reacts to the pointer while it drags.
+      document.documentElement.classList.add("moving");
     }
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    pointer = { x: event.clientX, y: event.clientY };
+    // A trackpad can report many moves a frame; the work is done once.
+    if (!frame) frame = requestAnimationFrame(onFrame);
+  }
+
+  /** Once a frame while dragging: follow the pointer, scroll near an
+   * edge, and find where it would go. */
+  function onFrame() {
+    frame = 0;
+    if (!drag) return;
+    image?.style.setProperty("transform", `translate3d(${pointer.x + 6}px, ${pointer.y + 14}px, 0)`);
+    const step = edgeStep();
+    if (step && list) list.scrollTop += step;
     aim();
-    edgeScroll();
+    // Near an edge the list goes on scrolling while the pointer is still.
+    if (step) frame = requestAnimationFrame(onFrame);
   }
 
   /** Find the folder under the pointer, and open a closed one held over. */
   function aim() {
     if (!drag) return;
-    const hit = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>("[data-into]");
+    const hit = document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>("[data-into]");
     const into = hit?.dataset.into;
     dropInto = into !== undefined && canMove(drag.item, into) ? into : null;
 
@@ -146,25 +160,23 @@
     }
   }
 
-  /** Near the list's top or bottom edge, scroll it, the nearer the faster. */
-  function edgeScroll() {
-    if (!drag || !list) return;
+  /** Near the list's top or bottom edge, how far to scroll it this frame:
+   * the nearer the edge, the faster. */
+  function edgeStep(): number {
+    if (!list) return 0;
     const { top, bottom } = list.getBoundingClientRect();
-    const y = drag.y;
-    scrolling =
-      y < top + EDGE ? -Math.ceil((top + EDGE - y) / 3) : y > bottom - EDGE ? Math.ceil((y - bottom + EDGE) / 3) : 0;
-    if (scrolling && !scrollFrame) scrollFrame = requestAnimationFrame(scrollStep);
+    const y = pointer.y;
+    if (y < top + EDGE) return -Math.ceil((top + EDGE - y) / 3);
+    if (y > bottom - EDGE) return Math.ceil((y - bottom + EDGE) / 3);
+    return 0;
   }
 
-  function scrollStep() {
-    scrollFrame = 0;
-    if (!drag || !list || !scrolling) return;
-    list.scrollTop += scrolling;
-    aim();
-    scrollFrame = requestAnimationFrame(scrollStep);
-  }
-
-  function onDragEnd() {
+  function onDragEnd(event: PointerEvent) {
+    // Let go before the frame after the last move: aim where it was let go.
+    if (drag) {
+      pointer = { x: event.clientX, y: event.clientY };
+      aim();
+    }
     const dropped = drag && dropInto !== null ? { item: drag.item, into: dropInto } : null;
     const dragged = drag !== null;
     cancelDrag();
@@ -194,9 +206,9 @@
     dropInto = null;
     if (spring) clearTimeout(spring.timer);
     spring = null;
-    scrolling = 0;
-    cancelAnimationFrame(scrollFrame);
-    scrollFrame = 0;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    document.documentElement.classList.remove("moving");
     window.removeEventListener("pointermove", onDragMove);
     window.removeEventListener("pointerup", onDragEnd);
     window.removeEventListener("pointercancel", cancelDrag);
@@ -466,7 +478,7 @@
   {#if drag}
     <!-- What is being dragged, by the pointer and below the row it is
          over, so the folder it would go into stays in sight. -->
-    <div class="drag-image" style:left="{drag.x + 6}px" style:top="{drag.y + 14}px" aria-hidden="true">
+    <div class="drag-image" bind:this={image} aria-hidden="true">
       <span class="glyph">
         <Icon name={drag.item.type === "folder" ? "folder" : "file"} size={14} stroke={1.4} />
       </span>
@@ -827,8 +839,22 @@
     line-height: 1.45;
   }
 
+  /* While dragging, only the list reacts to the pointer: no hover, cursor
+     or handler anywhere else has work to do on every move. */
+  :global(html.moving body) {
+    pointer-events: none;
+  }
+  :global(html.moving) nav {
+    pointer-events: auto;
+  }
+
   .drag-image {
     position: fixed;
+    left: 0;
+    top: 0;
+    /* Off screen until the first frame places it by the pointer. */
+    transform: translate3d(-1000px, 0, 0);
+    will-change: transform;
     z-index: 100;
     max-width: 240px;
     height: 24px;

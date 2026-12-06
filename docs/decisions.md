@@ -2,6 +2,13 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — dragging in the sidebar, smoothly
+
+- **What follows the pointer while dragging moves without repainting.** It was placed with `left`/`top`, which repainted it, its blurred shadow, and whatever was beneath it (the sidebar's glass, or the document) on every move. It is now a composited layer moved by `transform`, written to the element directly rather than through Svelte state.
+- **The work of a drag is done once a frame**, not once per pointer event: placing the image, scrolling near an edge, and finding the folder under the pointer. Letting go aims again at the point of release, so a quick drop isn't lost between frames.
+- **While dragging, only the list takes pointer events** (`html.moving`): the editor's hover handlers, cursors and hover styles have nothing to do, and the cursor stays an arrow over the document.
+- Measured in WebKit, a move costs about 0.1ms of script, style and layout either way; the lag was in painting, which only the real window (transparent, over vibrancy) shows. Not yet felt in the real window.
+
 ## 2026-12-05 — recent files on Welcome
 
 - **Welcome lists recent projects and recent files apart** (spec 004). Recent projects are folders only; a file opened on its own moves to the files.

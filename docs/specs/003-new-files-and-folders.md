@@ -72,6 +72,7 @@ A project that is a single file has nowhere to move to.
 - `Project::move_file` and `Project::move_folder` move on disk and then give every file that went its new path in the store, under that same lock, so the watcher sees no deletion and no new file. A file's id doesn't change, and everything about it (revisions, threads, read marker, agents' edits) is kept by id. If a scan afterwards doesn't find all that moved, it is moved back.
 - The shell builds the right-click menus and remembers what each was for. Choosing New File or New Folder tells the window which folder; the window asks for the name and calls the engine.
 - Dragging is done with pointer events in the web view, not HTML drag and drop, which the window takes over for files dropped on it from Finder.
+- What follows the pointer is a layer of its own, moved by a transform once a frame, so moving it repaints nothing beneath it: not the sidebar's glass, not the document. Finding the folder under the pointer and scrolling near an edge happen in that same frame, not on every move a trackpad reports, and while dragging nothing outside the list reacts to the pointer.
 
 ## Not in this
 
