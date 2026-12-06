@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, canMove, extraFolders, filterFiles, folderOf, foldersIn, movedPath, withParents } from "./tree";
+import { buildTree, canMove, extraFolders, filterFiles, folderOf, foldersIn, highlighted, movedPath, withParents } from "./tree";
 import type { FileEntry } from "./types";
 
 const file = (relPath: string, id = 0): FileEntry => ({
@@ -97,15 +97,47 @@ describe("moving", () => {
 
 describe("filterFiles", () => {
   const files = ["specs/auth-redesign.md", "plans/auth/rollout.md", "README.md"].map((p) => file(p));
+  const paths = (query: string) => filterFiles(files, query).map((m) => m.file.relPath);
 
-  it("requires every term and ranks file-name matches first", () => {
-    expect(filterFiles(files, "auth").map((f) => f.relPath)).toEqual([
-      "specs/auth-redesign.md",
-      "plans/auth/rollout.md",
+  it("requires every word and ranks file-name matches first", () => {
+    expect(paths("auth")).toEqual(["specs/auth-redesign.md", "plans/auth/rollout.md"]);
+    expect(paths("auth roll")).toEqual(["plans/auth/rollout.md"]);
+    expect(paths("READ")).toHaveLength(1);
+    expect(paths("  ")).toHaveLength(3);
+    expect(paths("nope")).toHaveLength(0);
+  });
+
+  it("finds letters in order without their being side by side", () => {
+    expect(paths("athrds")).toEqual(["specs/auth-redesign.md"]);
+    expect(paths("rlt")).toEqual(["plans/auth/rollout.md"]);
+    // Across folders too.
+    expect(paths("plnsroll")).toEqual(["plans/auth/rollout.md"]);
+    // But in order.
+    expect(paths("tlr")).toEqual([]);
+  });
+
+  it("takes the words in any order", () => {
+    expect(paths("rollout auth")).toEqual(paths("auth rollout"));
+    expect(paths("rollout auth")).toEqual(["plans/auth/rollout.md"]);
+  });
+
+  it("ranks letters that run together and start words above scattered ones", () => {
+    const more = ["notes/random-design-log.md", "specs/redesign.md", "drafts/r-e-d-e-s-i-g-n.md"].map((p) => file(p));
+    expect(filterFiles(more, "redesign").map((m) => m.file.relPath)[0]).toBe("specs/redesign.md");
+    // The starts of words over letters picked mid-word: "ar" is Auth-Redesign.
+    const words = ["specs/carthorse.md", "specs/auth-redesign.md"].map((p) => file(p));
+    expect(filterFiles(words, "ar").map((m) => m.file.relPath)[0]).toBe("specs/auth-redesign.md");
+  });
+
+  it("says where in the path each letter was found", () => {
+    const [match] = filterFiles(files, "athrd");
+    expect(match.positions.map((p) => match.file.relPath[p]).join("")).toBe("athrd");
+    expect(match.positions).toEqual([6, 8, 9, 11, 13]);
+    expect(highlighted("auth-redesign", [0, 1, 5])).toEqual([
+      { text: "au", hit: true },
+      { text: "th-", hit: false },
+      { text: "r", hit: true },
+      { text: "edesign", hit: false },
     ]);
-    expect(filterFiles(files, "auth roll").map((f) => f.relPath)).toEqual(["plans/auth/rollout.md"]);
-    expect(filterFiles(files, "READ")).toHaveLength(1);
-    expect(filterFiles(files, "  ")).toHaveLength(3);
-    expect(filterFiles(files, "nope")).toHaveLength(0);
   });
 });

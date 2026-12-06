@@ -2,6 +2,12 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-06 — a fuzzy file filter
+
+- **The sidebar's filter matches as Quick Open does.** Each word typed has to be found in the file's path with its letters in order but not side by side, so "athrd" finds `auth-redesign.md`; the words can come in any order, as before. It had needed each word as typed, letter for letter.
+- **Best first.** Of the ways a word's letters can be found, the best is taken, scored after fzy: a letter following the last one scores most, then one starting a word (after `/`, `-`, `_`, `.` or a space, or a capital), and letters skipped cost a little. A word found in the file's name counts double. Ties are in name order.
+- **The letters matched are in bold**, as Spotlight marks them.
+
 ## 2026-12-06 — colours
 
 - **OpenBoard's theme editor, ported** (spec 005). Its controls, presets and colour maths are taken from OpenBoard (MIT; the notice is in `src/lib/theme.ts`): a field of hue and saturation with a handle per colour, swatches, a wave for strength and a dial for grain. It is Svelte here, not SwiftUI, and the maths is pure functions with tests.
