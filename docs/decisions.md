@@ -2,6 +2,14 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — Read, Edit and Raw keep your place
+
+- **Switching mode keeps the document where it was in the window** (spec 001). The three modes were already one buffer, so the cursor carried over, but the window kept its scroll offset in pixels while every line changed height under it: a line near the cursor could move 200px. The cursor's line now stays at the same height when it is in view, since that is where you were looking; when it isn't, the line at the top stays at the top (CodeMirror's `scrollSnapshot`).
+- **Edit and Raw take the keyboard when switched to**, so the cursor shows where you left it, unless you are typing somewhere else, such as a reply. Clicking the switch had left nothing focused.
+- **A click in Read already moves the cursor**: CodeMirror follows it although Read isn't editable, so nothing was needed there.
+- **A past version switches between Read and Raw in place too**, instead of being built again at the top.
+- Seen in WebKit against the mock; the e2e check is Linux only and not run here.
+
 ## 2026-12-05 — scrollbars
 
 - **macOS gets its own scrollbars.** The thin, coloured scrollbar given to every element is now for Linux and Windows only. In WebKit, a scrollbar colour replaces the system's overlay scrollbar with one drawn into the layout, so on a Mac the sidebar's rows narrowed whenever the list grew long enough to scroll.

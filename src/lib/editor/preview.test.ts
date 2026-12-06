@@ -40,6 +40,11 @@ function open(mode: Mode, text = DOC): EditorView {
   return view;
 }
 
+// jsdom lays nothing out, and has no boxes for text; switching mode measures
+// where the cursor is on screen.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
 /** What a reader sees: the rendered text of every line. */
 const shown = (v: EditorView) =>
   [...v.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "");

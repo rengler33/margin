@@ -8,6 +8,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { fromRaw } from "../editor/rawdoc";
+  import { setMode } from "../editor/setup";
   import type { Checkpoint } from "../review/checkpoints";
   import { versionState } from "../review/views";
 
@@ -50,10 +51,14 @@
     untrack(() => void load(fileId, point));
   });
 
-  // Read and Raw are two ways of looking at the same version.
+  // Read and Raw are two ways of looking at the same version, kept at the
+  // same place.
   $effect(() => {
-    void mode;
-    untrack(show);
+    const next = mode;
+    untrack(() => {
+      if (view) setMode(view, next);
+      else show();
+    });
   });
 
   onDestroy(() => {

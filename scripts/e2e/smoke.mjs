@@ -319,6 +319,57 @@ try {
     existsSync(join(project, "notes.md")) && !existsSync(join(project, "drafts", "notes.md")) && (await title()) === "notes.md",
   );
 
+  // ── Read, Edit and Raw keep their place ─────────────────────────────────
+  // A long document, pasted into notes.md, with headings that are a
+  // different height in each mode. The cursor goes on a line partway down
+  // the window in Raw; the line stays there through Edit, Read and Raw.
+  await page.run(`
+    const lines = [];
+    for (let i = 1; i <= 150; i++) lines.push(i % 10 === 1 ? "## Part " + i : "Paragraph " + i + " of the long notes.", "");
+    const data = new DataTransfer();
+    data.setData("text/plain", lines.join("\\n"));
+    document.querySelector(".cm-content").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  `);
+  await click(".toolbar .segmented button", "Raw");
+  await page.waitFor(`!!document.querySelector(".md-mode-source")`, { what: "Raw" });
+  const placed = await page.run(`
+    const scroller = document.querySelector(".cm-scroller");
+    scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const top = scroller.getBoundingClientRect().top;
+    const line = [...document.querySelectorAll(".cm-line")].find(
+      (l) => l.textContent.startsWith("Paragraph") && l.getBoundingClientRect().top > top + 200,
+    );
+    const range = document.createRange();
+    range.setStart(line.firstChild, 4);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    await new Promise((r) => setTimeout(r, 100));
+    return [line.textContent, Math.round(line.getBoundingClientRect().top - top)];
+  `);
+  const placeOf = () =>
+    page.run(`
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise((r) => setTimeout(r, 100));
+      const scroller = document.querySelector(".cm-scroller");
+      const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === ${JSON.stringify(placed[0])});
+      return [
+        line ? Math.round(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top) : null,
+        document.activeElement?.matches(".cm-content") && !!line?.contains(getSelection().focusNode),
+      ];
+    `);
+  const places = [];
+  for (const mode of ["Edit", "Read", "Raw"]) {
+    await click(".toolbar .segmented button", mode);
+    places.push([mode, ...(await placeOf())]);
+  }
+  check(
+    "Edit, Read and Raw keep the cursor's line where it was in the window",
+    places.every(([, at]) => at !== null && Math.abs(at - placed[1]) <= 4),
+    JSON.stringify([placed, places]),
+  );
+  check("Edit and Raw keep the cursor, with the keyboard", places[0][2] && places[2][2], JSON.stringify(places));
+
   // ── Recent files ────────────────────────────────────────────────────────
   // What Welcome lists, over the bridge: the files typed in, newest first.
   const recent = await page.run(
