@@ -43,7 +43,14 @@
   cursor: text;
 }
 
+/* Lines are given their face and size themselves, not only through
+   .cm-content: when the mode changes, WebKit in the app's web view can pass a
+   new inherited size down to the lines a frame late, and CodeMirror would
+   measure the old layout. Heading and code lines override these below. */
 .md-editor .cm-editor .cm-line {
+  font-family: var(--reading-font);
+  font-size: var(--reading-size);
+  line-height: var(--reading-leading);
   padding-left: calc(var(--md-pad, 0) * var(--reading-size));
   text-indent: calc(var(--md-hang, 0) * var(--reading-size) * -1);
   position: relative;
@@ -192,6 +199,10 @@
 .md-editor .cm-editor .cm-md-bullet {
   padding-left: 0.2em;
   font-family: var(--font-ui);
+  /* At the line's own height, the system face sits lower than the reading
+     face and made the line a fraction of a pixel taller than one showing
+     `- `: putting the cursor on an item moved everything below it. */
+  line-height: 1;
 }
 .md-editor .cm-editor .cm-md-number {
   font-variant-numeric: tabular-nums lining-nums;
@@ -405,6 +416,11 @@
   line-height: 1.75;
   font-variant-numeric: normal;
 }
+.md-editor .md-mode-source .cm-line {
+  font-family: var(--source-font);
+  font-size: var(--source-size);
+  line-height: 1.75;
+}
 /* Gutter and text are centred together as one column. CodeMirror offsets the
    line numbers by the content's top padding itself. */
 .md-editor .md-mode-source .cm-gutters {
@@ -541,4 +557,14 @@
    bar while that is open. */
 main:has(.cm-panels-top) > .banner {
   top: 60px;
+}
+
+/* ── Switching mode ───────────────────────────────────────────────────────── */
+
+/* While the mode changes, a still copy of the old one covers the document
+   (setMode in src/lib/editor/setup.ts). macOS draws the caret over the web
+   view, over the copy too, so it would be seen jumping about while the new
+   mode settles. */
+html.md-switching .md-editor .cm-content {
+  caret-color: transparent;
 }

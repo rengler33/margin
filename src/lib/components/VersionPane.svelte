@@ -56,7 +56,7 @@
   $effect(() => {
     const next = mode;
     untrack(() => {
-      if (view) setMode(view, next);
+      if (view) void setMode(view, next);
       else show();
     });
   });
