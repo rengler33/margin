@@ -1,6 +1,6 @@
 /** Turning a flat list of project files into the sidebar's folder tree. */
 
-import type { FileEntry } from "./types";
+import type { FileEntry, Moving } from "./types";
 
 export interface FolderNode {
   name: string;
@@ -14,8 +14,56 @@ export interface FolderNode {
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** Build the tree. Folders sort before files; both sort naturally by name. */
-export function buildTree(files: readonly FileEntry[]): FolderNode {
+/** The folder a path from the project's root is in; `""` is the root. */
+export function folderOf(relPath: string): string {
+  const cut = relPath.lastIndexOf("/");
+  return cut === -1 ? "" : relPath.slice(0, cut);
+}
+
+/** A folder and each folder it is inside, outermost first. */
+export function withParents(path: string): string[] {
+  if (!path) return [];
+  const parts = path.split("/");
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+/** Where `path` ends up when what is at `from` moves to `to`: itself, or
+ * anything inside it. `null` for a path that doesn't move. */
+export function movedPath(path: string, from: string, to: string): string | null {
+  if (path === from) return to;
+  return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
+}
+
+/** Whether dropping `item` on the folder `into` would move it: not into
+ * the folder it is already in, and not a folder into itself. */
+export function canMove(item: Moving, into: string): boolean {
+  if (folderOf(item.path) === into) return false;
+  return item.type === "file" || movedPath(into, item.path, "") === null;
+}
+
+/** Every folder under `node`, outermost first; not `node` itself. */
+export function foldersIn(node: FolderNode): FolderNode[] {
+  return node.folders.flatMap((folder) => [folder, ...foldersIn(folder)]);
+}
+
+/**
+ * The folders to list besides those the files are in. All of the project's
+ * when every folder is being shown; otherwise only the ones made in this
+ * window, which would vanish as soon as they were made.
+ */
+export function extraFolders(
+  folders: readonly string[],
+  all: boolean,
+  made: ReadonlySet<string>,
+): string[] {
+  return all ? [...folders] : folders.filter((path) => made.has(path));
+}
+
+/**
+ * Build the tree. Folders sort before files; both sort naturally by name.
+ * `folders` are listed whether or not they hold a file.
+ */
+export function buildTree(files: readonly FileEntry[], folders: readonly string[] = []): FolderNode {
   const root: FolderNode = { name: "", path: "", folders: [], files: [], count: 0 };
   const index = new Map<string, FolderNode>([["", root]]);
 
@@ -36,10 +84,8 @@ export function buildTree(files: readonly FileEntry[]): FolderNode {
     return node;
   };
 
-  for (const file of files) {
-    const cut = file.relPath.lastIndexOf("/");
-    folder(cut === -1 ? "" : file.relPath.slice(0, cut)).files.push(file);
-  }
+  for (const file of files) folder(folderOf(file.relPath)).files.push(file);
+  for (const path of folders) folder(path);
 
   const finish = (node: FolderNode): number => {
     node.folders.sort((a, b) => byName.compare(a.name, b.name));

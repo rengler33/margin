@@ -32,8 +32,30 @@ export interface ProjectState {
   displayPath: string;
   kind: ProjectKind;
   files: FileEntry[];
+  /** Every folder in the project, as paths from its root: those with no
+   * markdown in them too. */
+  folders: string[];
   git: GitInfo | null;
   revisionCount: number;
+}
+
+/** Something in the sidebar that a menu can be for. `project` is the list
+ * itself, its empty part; `add` is the + button by its heading. */
+export type TreeItem =
+  | { type: "file"; id: number }
+  | { type: "folder"; path: string }
+  | { type: "project" }
+  | { type: "add" };
+
+/** A file or folder being dragged in the sidebar, to move it. A file is
+ * known by its path too, to tell where it is. */
+export type Moving = { type: "file"; id: number; path: string } | { type: "folder"; path: string };
+
+/** A file or folder being named in the sidebar, before it is made. `folder`
+ * is where it goes: a path from the project's root, `""` for the root. */
+export interface NewEntry {
+  kind: "file" | "folder";
+  folder: string;
 }
 
 export interface RecentProject {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, filterFiles } from "./tree";
+import { buildTree, canMove, extraFolders, filterFiles, folderOf, foldersIn, movedPath, withParents } from "./tree";
 import type { FileEntry } from "./types";
 
 const file = (relPath: string, id = 0): FileEntry => ({
@@ -33,6 +33,65 @@ describe("buildTree", () => {
     const tree = buildTree([file("a/b/c/deep.md")]);
     expect(tree.folders[0].folders[0].folders[0].files[0].relPath).toBe("a/b/c/deep.md");
     expect(tree.folders[0].count).toBe(1);
+  });
+});
+
+describe("folders without markdown", () => {
+  it("are listed when asked for, with nothing counted in them", () => {
+    const tree = buildTree([file("docs/a.md")], ["docs", "src", "src/api", "docs/img"]);
+    expect(tree.folders.map((f) => [f.path, f.count])).toEqual([
+      ["docs", 1],
+      ["src", 0],
+    ]);
+    expect(tree.folders[0].folders.map((f) => f.path)).toEqual(["docs/img"]);
+    expect(tree.folders[1].folders.map((f) => f.path)).toEqual(["src/api"]);
+    expect(tree.count).toBe(1);
+  });
+
+  it("are all shown, or only the ones just made", () => {
+    const folders = ["docs", "src", "src/api"];
+    expect(extraFolders(folders, true, new Set())).toEqual(folders);
+    expect(extraFolders(folders, false, new Set())).toEqual([]);
+    // One made here and since removed on disk is not kept.
+    expect(extraFolders(folders, false, new Set(["src/api", "gone"]))).toEqual(["src/api"]);
+  });
+
+  it("know where they are", () => {
+    expect(folderOf("README.md")).toBe("");
+    expect(folderOf("docs/specs/auth.md")).toBe("docs/specs");
+    expect(withParents("")).toEqual([]);
+    expect(withParents("docs/specs/v1")).toEqual(["docs", "docs/specs", "docs/specs/v1"]);
+  });
+});
+
+describe("foldersIn", () => {
+  it("lists every folder beneath, outermost first, and not the root", () => {
+    const tree = buildTree([file("a/b/one.md", 1), file("c/two.md", 2), file("top.md", 3)], ["a/empty"]);
+    expect(foldersIn(tree).map((f) => f.path)).toEqual(["a", "a/b", "a/empty", "c"]);
+  });
+});
+
+describe("moving", () => {
+  it("takes what is inside a folder along with it", () => {
+    expect(movedPath("specs", "specs", "docs/specs")).toBe("docs/specs");
+    expect(movedPath("specs/old/a.md", "specs", "docs/specs")).toBe("docs/specs/old/a.md");
+    expect(movedPath("specs-2/a.md", "specs", "docs/specs")).toBeNull();
+    expect(movedPath("docs/specs", "specs", "x")).toBeNull();
+  });
+
+  it("goes somewhere new, and never into itself", () => {
+    const file = { type: "file", id: 1, path: "docs/a.md" } as const;
+    expect(canMove(file, "")).toBe(true);
+    expect(canMove(file, "specs")).toBe(true);
+    expect(canMove(file, "docs")).toBe(false);
+
+    const folder = { type: "folder", path: "docs/specs" } as const;
+    expect(canMove(folder, "")).toBe(true);
+    expect(canMove(folder, "plans")).toBe(true);
+    expect(canMove(folder, "docs/specs-old")).toBe(true);
+    expect(canMove(folder, "docs")).toBe(false);
+    expect(canMove(folder, "docs/specs")).toBe(false);
+    expect(canMove(folder, "docs/specs/old")).toBe(false);
   });
 });
 

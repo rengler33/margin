@@ -3,6 +3,7 @@
 import { backend } from "./ipc";
 import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
+import { folderOf, movedPath, withParents } from "./tree";
 import type {
   AgentState,
   DiffStyle,
@@ -10,6 +11,8 @@ import type {
   FileDoc,
   FileEntry,
   Mode,
+  Moving,
+  NewEntry,
   ProjectState,
   ReadingSettings,
   Review,
@@ -105,6 +108,15 @@ class App {
   error = $state<string | null>(null);
   /** Folder paths the user has collapsed in the sidebar. */
   collapsed = $state<Set<string>>(new Set());
+  /** Folders with no markdown in them start closed; these have been opened. */
+  opened = $state<Set<string>>(new Set());
+  /** The sidebar lists the folders with no markdown in them too. */
+  allFolders = $state(false);
+  /** Folders made in this window. They are listed although they hold no
+   * markdown yet: otherwise they would vanish as they were made. */
+  made = $state<Set<string>>(new Set());
+  /** The file or folder being named in the sidebar. */
+  naming = $state<NewEntry | null>(null);
 
   sidebarWidth = $state<number>(PANELS.sidebar.standard);
   inspectorWidth = $state<number>(PANELS.inspector.standard);
@@ -144,6 +156,7 @@ class App {
     this.applySetting("diffStyle", stored.diffStyle);
     this.applySetting("sidebarWidth", stored.sidebarWidth);
     this.applySetting("inspectorWidth", stored.inspectorWidth);
+    this.applySetting("allFolders", stored.allFolders);
   }
 
   /** Apply one stored setting; unknown or malformed values are ignored. */
@@ -171,6 +184,9 @@ class App {
           break;
         case "inspectorWidth":
           this.inspectorWidth = within(PANELS.inspector, Number(value));
+          break;
+        case "allFolders":
+          this.allFolders = value === "true";
           break;
       }
     } catch {
@@ -292,11 +308,17 @@ class App {
       this.timeline = null;
       this.filter = "";
       this.collapsed = new Set();
+      this.opened = new Set();
+      this.made = new Set();
+      this.naming = null;
       this.selectedId = null;
       this.trail = emptyTrail();
       this.agent = null;
       this.choosingSession = false;
     }
+    // The folder something was being named in has gone.
+    const into = this.naming?.folder;
+    if (into && !project.folders.includes(into)) this.naming = null;
     if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
     // Nothing selected (or the selected file is gone): pick somewhere sensible.
     const files = project.files;
@@ -357,10 +379,93 @@ class App {
     }
   }
 
-  toggleFolder(path: string) {
-    const next = new Set(this.collapsed);
+  /** Whether a folder's contents are put away. One with markdown in it is
+   * open until closed; one without is closed until opened. */
+  folderClosed(path: string, bare: boolean): boolean {
+    return bare ? !this.opened.has(path) : this.collapsed.has(path);
+  }
+
+  toggleFolder(path: string, bare = false) {
+    const next = new Set(bare ? this.opened : this.collapsed);
     if (!next.delete(path)) next.add(path);
-    this.collapsed = next;
+    if (bare) this.opened = next;
+    else this.collapsed = next;
+  }
+
+  /** Open a folder and every folder it is inside, whatever is in them. */
+  openFolder(path: string) {
+    const collapsed = new Set(this.collapsed);
+    const opened = new Set(this.opened);
+    for (const folder of withParents(path)) {
+      collapsed.delete(folder);
+      opened.add(folder);
+    }
+    this.collapsed = collapsed;
+    this.opened = opened;
+  }
+
+  /** Close every folder listed, and every folder inside them. */
+  collapseFolders(paths: readonly string[]) {
+    this.collapsed = new Set(paths);
+    this.opened = new Set();
+  }
+
+  toggleAllFolders() {
+    this.allFolders = !this.allFolders;
+    this.persist("allFolders", String(this.allFolders));
+  }
+
+  /** Start naming a new file or folder in the sidebar. With no folder
+   * given it goes beside the open document. */
+  startNew(kind: NewEntry["kind"], folder?: string) {
+    if (this.project?.kind !== "folder") return;
+    const into = folder ?? folderOf(this.selected?.relPath ?? "");
+    this.filter = "";
+    // Twice, when it is on but crowded out by the panel on the right.
+    if (!this.sidebar) this.toggleSidebar();
+    if (!this.sidebarShown) this.toggleSidebar();
+    this.openFolder(into);
+    this.naming = { kind, folder: into };
+  }
+
+  /** Make what is being named. Resolves to the new file's id (`null` for a
+   * folder); rejects with the reason if it couldn't be made, and the naming
+   * goes on. */
+  async create(name: string): Promise<number | null> {
+    const entry = this.naming;
+    if (!entry) return null;
+    if (entry.kind === "folder") {
+      const path = await backend.createFolder(entry.folder, name);
+      this.made = new Set(this.made).add(path);
+      this.naming = null;
+      this.setProject(await backend.currentProject());
+      return null;
+    }
+    const id = await backend.createFile(entry.folder, name);
+    this.naming = null;
+    this.setProject(await backend.currentProject());
+    this.select(id);
+    return id;
+  }
+
+  /** Move a file or folder into another folder (`""`: the top of the
+   * project), which opens to show it there. Rejects with the reason if it
+   * couldn't be moved. */
+  async move(item: Moving, into: string) {
+    const to =
+      item.type === "file"
+        ? await backend.moveFile(item.id, into)
+        : await backend.moveFolder(item.path, into);
+    if (item.type === "folder") {
+      // Its folders stay open or closed, and listed, where they are now.
+      const carry = (paths: Set<string>) =>
+        new Set([...paths].map((path) => movedPath(path, item.path, to) ?? path));
+      this.collapsed = carry(this.collapsed);
+      this.opened = carry(this.opened);
+      this.made = carry(this.made);
+    }
+    this.openFolder(into);
+    this.setProject(await backend.currentProject());
   }
 
   /** Show an error briefly. */

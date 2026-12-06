@@ -462,6 +462,315 @@ fn a_file_knows_where_it_is_on_disk() {
 }
 
 #[test]
+fn the_project_lists_every_folder_it_looks_in() {
+    let fx = Fixture::new();
+    fx.write("README.md", "# Example\n");
+    fx.write("docs/specs/auth.md", "# Auth\n");
+    fx.write("src/api/main.rs", "fn main() {}\n");
+    fx.write("build/out/report.md", "built\n");
+    fx.write("node_modules/pkg/README.md", "pkg\n");
+    fx.write(".gitignore", "build/\n");
+    let project = fx.open();
+
+    assert_eq!(
+        project.state().unwrap().folders,
+        ["docs", "docs/specs", "src", "src/api"],
+        "with or without markdown, but not what .gitignore hides"
+    );
+
+    // One that appears later is there after the next look at the disk.
+    fs::create_dir_all(fx.root.join("scripts/ci")).unwrap();
+    project.reconcile(&[]).unwrap();
+    assert_eq!(
+        project.state().unwrap().folders,
+        [
+            "docs",
+            "docs/specs",
+            "scripts",
+            "scripts/ci",
+            "src",
+            "src/api"
+        ]
+    );
+}
+
+#[test]
+fn a_new_file_is_yours_read_and_markdown() {
+    let fx = Fixture::new();
+    fx.write("docs/auth.md", "# Auth\n");
+    let project = fx.open();
+    let before = tree(&fx.root);
+
+    let doc = project.create_file("docs", " rollout plan ").unwrap();
+
+    assert_eq!(doc.rel_path, "docs/rollout plan.md", "given .md");
+    assert_eq!(doc.content, "");
+    assert_eq!(doc.revision.author_kind, AuthorKind::User);
+    assert!(doc.unread.is_none(), "you made it, so you've read it");
+    assert_eq!(fx.read("docs/rollout plan.md"), "");
+
+    let mut after = tree(&fx.root);
+    after.retain(|path| !before.contains(path));
+    assert_eq!(
+        after,
+        ["docs/rollout plan.md"],
+        "the one file, and nothing else"
+    );
+
+    // The watcher's look at the disk finds nothing left to say about it.
+    let changes = project
+        .reconcile(&[fx.root.join("docs/rollout plan.md")])
+        .unwrap();
+    assert!(changes.is_empty());
+    let state = project.state().unwrap();
+    let entry = state
+        .files
+        .iter()
+        .find(|f| f.rel_path == "docs/rollout plan.md")
+        .unwrap();
+    assert!(!entry.unread);
+    assert_eq!(entry.last_author_kind, AuthorKind::User);
+    assert_eq!(project.revisions(entry.id).unwrap().len(), 1);
+
+    // A markdown extension typed is kept as typed; at the root, too.
+    assert_eq!(
+        project.create_file("", "NOTES.markdown").unwrap().rel_path,
+        "NOTES.markdown"
+    );
+    assert_eq!(
+        project.create_file("", "data.json").unwrap().rel_path,
+        "data.json.md",
+        "only ever markdown"
+    );
+}
+
+#[test]
+fn a_new_file_never_replaces_or_strays() {
+    let fx = Fixture::new();
+    fx.write("docs/auth.md", "# Auth\n");
+    fx.write("build/keep.txt", "x\n");
+    fx.write(".gitignore", "build/\ndrafts/\n*.wip.md\n");
+    let outside = fx.root.parent().unwrap().join("elsewhere");
+    fs::create_dir(&outside).unwrap();
+    let project = fx.open();
+    let before = tree(&fx.root);
+
+    let taken = project.create_file("docs", "auth").unwrap_err().to_string();
+    assert!(taken.contains("already"), "{taken}");
+    assert_eq!(fx.read("docs/auth.md"), "# Auth\n", "left as it was");
+
+    for name in ["", "  ", "a/b", "..", "a\\b"] {
+        assert!(project.create_file("docs", name).is_err(), "{name:?}");
+        assert!(project.create_folder("docs", name).is_err(), "{name:?}");
+    }
+    for folder in [
+        "..",
+        "../elsewhere",
+        "docs/../..",
+        "nowhere",
+        "docs/auth.md",
+    ] {
+        assert!(project.create_file(folder, "x").is_err(), "{folder:?}");
+        assert!(project.create_folder(folder, "x").is_err(), "{folder:?}");
+    }
+    assert!(project.create_file(outside.to_str().unwrap(), "x").is_err());
+
+    // Where the project wouldn't list it, it isn't left behind.
+    let hidden = project.create_file("", "plan.wip").unwrap_err().to_string();
+    assert!(hidden.contains("hidden"), "{hidden}");
+    assert!(project.create_folder("", "drafts").is_err());
+    assert!(project.create_folder("", "node_modules").is_err());
+    assert!(
+        project.create_file("build", "x").is_err(),
+        "not a folder it lists"
+    );
+
+    assert_eq!(tree(&fx.root), before, "none of that wrote anything");
+    assert!(!outside.join("x.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_made_through_a_link_out_of_the_project() {
+    let fx = Fixture::new();
+    fx.write("README.md", "# Example\n");
+    let outside = fx.root.parent().unwrap().join("elsewhere");
+    fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.root.join("link")).unwrap();
+    let project = fx.open();
+
+    assert!(project.create_file("link", "x").is_err());
+    assert!(project.create_folder("link", "x").is_err());
+    let readme = file_id(&project, "README.md");
+    assert!(project.move_file(readme, "link").is_err());
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+}
+
+#[test]
+fn a_new_folder_is_listed_and_can_be_filled() {
+    let fx = Fixture::new();
+    fx.write("README.md", "# Example\n");
+    let project = fx.open();
+
+    assert_eq!(project.create_folder("", "docs").unwrap(), "docs");
+    assert_eq!(
+        project.create_folder("docs", "specs").unwrap(),
+        "docs/specs"
+    );
+    assert!(fx.root.join("docs/specs").is_dir());
+    assert_eq!(project.state().unwrap().folders, ["docs", "docs/specs"]);
+
+    let taken = project.create_folder("", "docs").unwrap_err().to_string();
+    assert!(taken.contains("already"), "{taken}");
+
+    let doc = project.create_file("docs/specs", "auth.md").unwrap();
+    assert_eq!(doc.rel_path, "docs/specs/auth.md");
+}
+
+#[test]
+fn a_file_made_where_one_was_deleted_carries_its_history_on() {
+    let fx = Fixture::new();
+    fx.write("notes.md", "old notes\n");
+    let project = fx.open();
+    let id = file_id(&project, "notes.md");
+    fs::remove_file(fx.root.join("notes.md")).unwrap();
+    project.reconcile(&[]).unwrap();
+
+    let doc = project.create_file("", "notes").unwrap();
+
+    assert_eq!(doc.file_id, id);
+    assert_eq!(doc.content, "");
+    assert_eq!(doc.revision.author_kind, AuthorKind::User);
+    assert!(doc.unread.is_none());
+    assert_eq!(project.revisions(id).unwrap().len(), 2);
+}
+
+#[test]
+fn a_moved_file_keeps_its_history_and_is_not_a_change() {
+    let fx = Fixture::new();
+    fx.write("notes.md", "# Notes\n");
+    fx.write("docs/auth.md", "# Auth\n");
+    let project = fx.open();
+    let id = file_id(&project, "notes.md");
+    fx.write("notes.md", "# Notes\n\nMore.\n");
+    project.reconcile(&[]).unwrap();
+    project.mark_read(id).unwrap();
+
+    assert_eq!(project.move_file(id, "docs").unwrap(), "docs/notes.md");
+
+    assert!(!fx.root.join("notes.md").exists());
+    assert_eq!(fx.read("docs/notes.md"), "# Notes\n\nMore.\n");
+    let doc = project.read_file(id).unwrap();
+    assert_eq!(doc.rel_path, "docs/notes.md");
+    assert!(doc.unread.is_none(), "still read");
+    assert_eq!(project.revisions(id).unwrap().len(), 2, "history came too");
+    assert!(
+        project.reconcile(&[]).unwrap().is_empty(),
+        "the watcher finds nothing to record"
+    );
+    let state = project.state().unwrap();
+    let paths: Vec<_> = state.files.iter().map(|f| f.rel_path.as_str()).collect();
+    assert_eq!(paths, ["docs/auth.md", "docs/notes.md"]);
+
+    // And back to the top, where it was.
+    assert_eq!(project.move_file(id, "").unwrap(), "notes.md");
+    assert_eq!(project.read_file(id).unwrap().rel_path, "notes.md");
+    // Into the folder it is already in: nothing happens.
+    assert_eq!(project.move_file(id, "").unwrap(), "notes.md");
+    assert_eq!(project.revisions(id).unwrap().len(), 2);
+}
+
+#[test]
+fn a_moved_folder_takes_everything_in_it() {
+    let fx = Fixture::new();
+    fx.write("specs/auth.md", "# Auth\n");
+    fx.write("specs/old/billing.md", "# Billing\n");
+    fx.write("specs/diagram.png", "png");
+    fx.write("docs/README.md", "# Docs\n");
+    let project = fx.open();
+    let auth = file_id(&project, "specs/auth.md");
+    let billing = file_id(&project, "specs/old/billing.md");
+
+    assert_eq!(project.move_folder("specs", "docs").unwrap(), "docs/specs");
+
+    assert!(!fx.root.join("specs").exists());
+    assert_eq!(
+        fx.read("docs/specs/diagram.png"),
+        "png",
+        "not only markdown"
+    );
+    assert_eq!(
+        project.read_file(auth).unwrap().rel_path,
+        "docs/specs/auth.md"
+    );
+    assert_eq!(
+        project.read_file(billing).unwrap().rel_path,
+        "docs/specs/old/billing.md"
+    );
+    assert!(project.reconcile(&[]).unwrap().is_empty());
+    assert_eq!(
+        project.state().unwrap().folders,
+        ["docs", "docs/specs", "docs/specs/old"]
+    );
+
+    // A folder can't go inside itself, or anything in it.
+    for into in ["docs/specs", "docs/specs/old"] {
+        let wrong = project.move_folder("docs/specs", into).unwrap_err();
+        assert!(wrong.to_string().contains("itself"), "{wrong}");
+    }
+    assert!(project.move_folder("", "docs").is_err());
+    assert!(fx.root.join("docs/specs/old/billing.md").exists());
+}
+
+#[test]
+fn a_move_never_replaces_or_strays() {
+    let fx = Fixture::new();
+    fx.write("notes.md", "top\n");
+    fx.write("docs/notes.md", "inside\n");
+    fx.write("specs/auth.md", "# Auth\n");
+    fx.write("docs/specs/keep.txt", "x\n");
+    fx.write("build/keep.txt", "x\n");
+    fx.write("plans/a.wip.md", "hidden\n");
+    fx.write("plans/b.md", "# B\n");
+    fx.write(".gitignore", "build/\ndrafts/\n*.wip.md\n");
+    fs::create_dir(fx.root.join("drafts")).unwrap();
+    let outside = fx.root.parent().unwrap().join("elsewhere");
+    fs::create_dir(&outside).unwrap();
+    let project = fx.open();
+    let notes = file_id(&project, "notes.md");
+    let before = tree(&fx.root);
+
+    let taken = project.move_file(notes, "docs").unwrap_err().to_string();
+    assert!(taken.contains("already a “notes.md” in “docs”"), "{taken}");
+    let taken = project
+        .move_folder("specs", "docs")
+        .unwrap_err()
+        .to_string();
+    assert!(taken.contains("already"), "{taken}");
+
+    for into in ["..", "../elsewhere", "nowhere", "docs/notes.md"] {
+        assert!(project.move_file(notes, into).is_err(), "{into:?}");
+        assert!(project.move_folder("specs", into).is_err(), "{into:?}");
+    }
+    assert!(project.move_folder("..", "docs").is_err());
+    assert!(project.move_folder("nowhere", "docs").is_err());
+
+    // Where the project wouldn't list it, it isn't left.
+    let hidden = project.move_file(notes, "drafts").unwrap_err().to_string();
+    assert!(hidden.contains("hidden"), "{hidden}");
+    assert!(project.move_folder("specs", "drafts").is_err());
+    assert!(project.move_folder("specs", "build").is_err());
+
+    assert_eq!(tree(&fx.root), before, "none of that moved anything");
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    assert_eq!(project.read_file(notes).unwrap().rel_path, "notes.md");
+
+    // A folder that holds a file the project doesn't list moves with it.
+    assert_eq!(project.move_folder("plans", "docs").unwrap(), "docs/plans");
+    assert!(fx.root.join("docs/plans/a.wip.md").exists());
+}
+
+#[test]
 fn single_file_projects() {
     let fx = Fixture::new();
     fx.write("notes.md", "notes\n");
@@ -472,6 +781,13 @@ fn single_file_projects() {
     assert_eq!(state.kind, ProjectKind::File);
     assert_eq!(state.name, "notes.md");
     assert_eq!(state.files.len(), 1);
+    assert!(
+        state.folders.is_empty(),
+        "the folder it is in isn't the project"
+    );
+    assert!(project.create_file("", "more").is_err());
+    assert!(project.create_folder("", "more").is_err());
+    assert!(project.move_file(state.files[0].id, "").is_err());
     assert_eq!(state.files[0].rel_path, "notes.md");
 
     fx.write("other.md", "changed\n");

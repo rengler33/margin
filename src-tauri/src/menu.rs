@@ -5,20 +5,37 @@
 //! what they do. Opening a project is handled here when there is no project
 //! window to ask, so it works from Welcome and with no windows at all.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::open_picked;
-use crate::session::AppState;
+use crate::session::{AppState, MenuTarget};
 use crate::windows;
 
 const OPEN_FOLDER: &str = "open-folder";
 const OPEN_FILE: &str = "open-file";
 const CLOSE_PROJECT: &str = "close-project";
-const REVEAL_FILE: &str = "reveal-file";
+/// In the sidebar's right-click menu: they act on what it was shown for.
+const REVEAL: &str = "tree-reveal";
+const NEW_FILE_HERE: &str = "tree-new-file";
+const NEW_FOLDER_HERE: &str = "tree-new-folder";
+/// View › Toggle All Folders; the frontend owns the setting.
+const TOGGLE_ALL_FOLDERS: &str = "toggle-all-folders";
+
+/// Emitted to the main window when New File or New Folder is chosen from
+/// the sidebar's menu: it asks for the name.
+const TREE_NEW: &str = "tree:new";
+
+#[derive(Clone, Serialize)]
+struct NewInTree<'a> {
+    kind: &'a str,
+    /// The folder it goes in, as a path from the project's root.
+    folder: String,
+}
 
 /// What each platform calls showing a file in its file manager.
 const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
@@ -31,6 +48,9 @@ const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
 
 /// Ids forwarded to the frontend untouched.
 const FORWARDED: &[&str] = &[
+    "new-file",
+    "new-folder",
+    TOGGLE_ALL_FOLDERS,
     "save",
     "mode-read",
     "mode-live",
@@ -69,6 +89,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         "File",
         true,
         &[
+            &item("new-file", "New File…", Some("CmdOrCtrl+N"))?,
+            &item("new-folder", "New Folder…", Some("CmdOrCtrl+Shift+N"))?,
+            &separator()?,
             &item(OPEN_FOLDER, "Open Project Folder…", Some("CmdOrCtrl+O"))?,
             &item(OPEN_FILE, "Open a Single File…", Some("CmdOrCtrl+Shift+O"))?,
             &separator()?,
@@ -116,6 +139,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 Some(if mac { "Cmd+Alt+0" } else { "Ctrl+Alt+0" }),
             )?,
             &item("filter-files", "Filter Files…", Some("CmdOrCtrl+P"))?,
+            &item(TOGGLE_ALL_FOLDERS, "Toggle All Folders", None)?,
             &separator()?,
             &item("reading-settings", "Reading Settings…", Some("CmdOrCtrl+,"))?,
             &separator()?,
@@ -196,12 +220,28 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 }
 
-/// Show the menu for a right-click on a file's name, at the pointer.
-pub fn popup_for_file(window: &WebviewWindow, path: PathBuf) -> tauri::Result<()> {
+/// Show the menu for a right-click in the sidebar, at the pointer, or for
+/// its + button. `reveal`: with Reveal in Finder (or its equivalent), which
+/// the + button's menu, being only for adding, leaves out.
+pub fn popup_for_tree(
+    window: &WebviewWindow,
+    target: MenuTarget,
+    reveal: bool,
+) -> tauri::Result<()> {
     let app = window.app_handle();
-    let reveal = MenuItem::with_id(app, REVEAL_FILE, REVEAL_LABEL, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&reveal])?;
-    app.state::<AppState>().show_file_menu(menu.clone(), path);
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::new(app)?;
+    if target.folder.is_some() {
+        menu.append(&item(NEW_FILE_HERE, "New File…")?)?;
+        menu.append(&item(NEW_FOLDER_HERE, "New Folder…")?)?;
+    }
+    if reveal {
+        if target.folder.is_some() {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        menu.append(&item(REVEAL, REVEAL_LABEL)?)?;
+    }
+    app.state::<AppState>().show_tree_menu(menu.clone(), target);
     window.popup_menu(&menu)
 }
 
@@ -213,9 +253,19 @@ fn reveal(path: &Path) -> Result<(), String> {
 
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
-    if id == REVEAL_FILE {
-        if let Some(path) = app.state::<AppState>().file_menu_path() {
-            report(app, reveal(&path));
+    if matches!(id, REVEAL | NEW_FILE_HERE | NEW_FOLDER_HERE) {
+        let Some(target) = app.state::<AppState>().tree_menu_target() else {
+            return;
+        };
+        if id == REVEAL {
+            report(app, reveal(&target.path));
+        } else if let Some(folder) = target.folder {
+            let kind = if id == NEW_FILE_HERE {
+                "file"
+            } else {
+                "folder"
+            };
+            let _ = app.emit_to(windows::MAIN, TREE_NEW, NewInTree { kind, folder });
         }
         return;
     }

@@ -42,8 +42,9 @@ export STEPS="node scripts/e2e/smoke.mjs $port '$work/example' > '$out/smoke.log
 scripts/headless-shot.sh "$out/app.png" "$work/example" >/dev/null
 cat "$out/smoke.log"
 
-# The repository must hold nothing but what a user would expect.
-if [[ -n "$(git -C "$work/example" status --short | grep -v '^ M README.md$' || true)" ]]; then
+# The repository must hold nothing but what a user would expect: the edited
+# README, and the file the test made and moved to the top (notes.md).
+if [[ -n "$(git -C "$work/example" status --short --untracked-files=all | grep -v -e '^ M README.md$' -e '^?? notes.md$' || true)" ]]; then
   echo "FAIL the project folder contains files Margin should not have written"
   git -C "$work/example" status --short
   exit 1

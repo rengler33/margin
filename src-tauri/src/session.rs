@@ -33,12 +33,22 @@ pub struct Session {
     watcher: ProjectWatcher,
 }
 
+/// What a right-click menu in the sidebar was shown for.
+#[derive(Debug, Clone)]
+pub struct MenuTarget {
+    /// What Reveal shows in the file manager.
+    pub path: PathBuf,
+    /// The folder a new file or folder would go in, as a path from the
+    /// project's root. `None` where nothing can be added.
+    pub folder: Option<String>,
+}
+
 pub struct AppState {
     pub engine: Engine,
     session: Mutex<Option<Session>>,
     runner: OnceLock<Runner>,
-    /// The right-click menu last shown for a file, and the file it was for.
-    file_menu: Mutex<Option<(Menu<Wry>, PathBuf)>>,
+    /// The right-click menu last shown in the sidebar, and what it was for.
+    tree_menu: Mutex<Option<(Menu<Wry>, MenuTarget)>>,
 }
 
 impl AppState {
@@ -47,21 +57,21 @@ impl AppState {
             engine,
             session: Mutex::new(None),
             runner: OnceLock::new(),
-            file_menu: Mutex::new(None),
+            tree_menu: Mutex::new(None),
         }
     }
 
-    /// Remember the menu being shown for a file. It is kept until the next
-    /// one: where showing a menu doesn't wait for it to close, it has to
-    /// outlive the call that showed it.
-    pub fn show_file_menu(&self, menu: Menu<Wry>, path: PathBuf) {
-        *self.file_menu.lock().unwrap_or_else(|e| e.into_inner()) = Some((menu, path));
+    /// Remember the menu being shown in the sidebar. It is kept until the
+    /// next one: where showing a menu doesn't wait for it to close, it has
+    /// to outlive the call that showed it.
+    pub fn show_tree_menu(&self, menu: Menu<Wry>, target: MenuTarget) {
+        *self.tree_menu.lock().unwrap_or_else(|e| e.into_inner()) = Some((menu, target));
     }
 
-    /// The file the last right-click menu was for.
-    pub fn file_menu_path(&self) -> Option<PathBuf> {
-        let shown = self.file_menu.lock().unwrap_or_else(|e| e.into_inner());
-        shown.as_ref().map(|(_, path)| path.clone())
+    /// What the last right-click menu in the sidebar was for.
+    pub fn tree_menu_target(&self) -> Option<MenuTarget> {
+        let shown = self.tree_menu.lock().unwrap_or_else(|e| e.into_inner());
+        shown.as_ref().map(|(_, target)| target.clone())
     }
 
     /// The queue that sends threads to agents. Made on first use, off the
@@ -137,7 +147,9 @@ impl AppState {
         Ok(state)
     }
 
-    fn sync_watched_dirs(&self, project: &Project) {
+    /// Watch the folders the project has now: after a scan found folders
+    /// come or go, or after one was made or moved here.
+    pub fn sync_watched_dirs(&self, project: &Project) {
         let mut session = self.session();
         if let Some(session) = session.as_mut() {
             if session.project.id() == project.id() {

@@ -1,7 +1,7 @@
 // End-to-end smoke test of the real app: the editing loop and the review
 // loop, over real IPC, against a real folder. Run by scripts/e2e.sh.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, sleep } from "./driver.mjs";
 
@@ -257,6 +257,68 @@ try {
     "Done returns to the live document and its threads",
     (await page.evaluate(`document.querySelector('.tabs button[aria-selected="true"]').textContent.trim()`)).startsWith("Threads"),
   );
+
+  // ── New folder and file ─────────────────────────────────────────────────
+  // New File and New Folder are in a native menu, which can't be clicked from
+  // here; ask as the menu does, with the event the shell sends.
+  const ask = (kind, folder) =>
+    page.run(
+      `await window.__TAURI_INTERNALS__.invoke("plugin:event|emit", ` +
+        `{ event: "tree:new", payload: { kind: ${JSON.stringify(kind)}, folder: ${JSON.stringify(folder)} } });`,
+    );
+  const name = async (value) => {
+    await page.waitFor(`document.activeElement?.matches("nav .row.naming input")`, { what: "the name field" });
+    await page.run(`
+      const input = document.activeElement;
+      document.execCommand("insertText", false, ${JSON.stringify(value)});
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    `);
+  };
+  await ask("folder", "");
+  await name("drafts");
+  await page.waitFor(
+    `[...document.querySelectorAll("nav .row.folder")].some((r) => r.textContent.trim() === "drafts")`,
+    { what: "the new folder" },
+  );
+  check("a new folder is listed, though it holds no markdown yet", existsSync(join(project, "drafts")));
+  await ask("file", "drafts");
+  await name("notes");
+  await showing("notes.md");
+  check("a new file is given .md and opened", readFileSync(join(project, "drafts", "notes.md"), "utf8") === "");
+  await page.waitFor(`!!document.querySelector(".md-mode-live") && document.activeElement?.matches(".cm-content")`, {
+    what: "the new file in Edit",
+  });
+  check("a new file opens in Edit, ready to type in", true);
+  check("a file you make raises no unread banner", (await text(".banner")) === null);
+  await ask("file", "drafts");
+  await name("notes.md");
+  await page.waitFor(`!!document.querySelector("nav .row.naming .reason")`, { what: "the reason" });
+  check("a name that is taken is refused, and says why", (await text("nav .row.naming .reason"))?.includes("already"));
+  await page.run(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));`);
+  await page.waitFor(`!document.querySelector("nav .row.naming")`, { what: "the name field to close" });
+
+  // ── Moving ──────────────────────────────────────────────────────────────
+  // Drag the new file out of its folder onto the Project heading: the top.
+  await page.run(`
+    const row = [...document.querySelectorAll("nav .tree .row.file")].find((r) => r.textContent.trim() === "notes.md");
+    const heading = document.querySelector("nav .tree .heading h2");
+    const at = (el) => {
+      const box = el.getBoundingClientRect();
+      return { clientX: box.left + 20, clientY: box.top + box.height / 2, button: 0, buttons: 1, bubbles: true, isPrimary: true };
+    };
+    row.dispatchEvent(new PointerEvent("pointerdown", at(row)));
+    window.dispatchEvent(new PointerEvent("pointermove", at(heading)));
+    await new Promise((r) => requestAnimationFrame(r));
+    window.dispatchEvent(new PointerEvent("pointerup", at(heading)));
+  `);
+  // In drafts/ the toolbar names the folder under the file's name; at the top
+  // there is none.
+  await page.waitFor(`!document.querySelector(".toolbar .subtitle")`, { what: "the open file to follow the move" });
+  check(
+    "a file dragged to the top of the project moves there, and stays open",
+    existsSync(join(project, "notes.md")) && !existsSync(join(project, "drafts", "notes.md")) && (await title()) === "notes.md",
+  );
+
 } catch (error) {
   check("completed without error", false, error.message);
 }

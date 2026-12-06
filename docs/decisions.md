@@ -2,6 +2,21 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-05 — new files and folders, moving them, and every folder
+
+- **Margin makes markdown files and folders, nothing else** (spec 003). A name without `.md` or `.markdown` gets `.md`; a name with any other extension gets `.md` after it. This widens "only the markdown file being edited" to "only what you named": a folder can be made, because a file has to go somewhere.
+- **A file you make is yours, and read.** Its first version is recorded as You under the store lock, before the watcher can see it and call it External.
+- **Nothing is made where the sidebar wouldn't list it.** The engine makes the file or folder, scans, and removes it again if the scan didn't find it (`.gitignore`, `node_modules`). A file is opened with `create_new`, so it never replaces one, and a folder that leads out of the project through a link is refused.
+- **The name is typed where the thing will sit, in the list**, as in Finder and editors, not in a dialog. The menu that offers it is the native one from the right-click, and the shell keeps the path; the web view gets only the folder relative to the project.
+- **Folders without markdown are a view setting, Show All Folders, remembered for every project.** They are dimmed and start closed, and never list their files. A folder made in this window stays listed, without the setting, until the window closes, so you can fill it.
+- **Show All Folders is a button of its own by the Project heading**, not an item in the + button's menu: it changes what is shown, and + adds to the project. The + menu holds only New File… and New Folder…; the right-click menu on the list keeps Reveal in Finder too.
+- **Files and folders move by dragging them in the list.** A move keeps the file's id, so its history, threads and read state go with it, and it is not a change to read. The engine moves it on disk and renames the store's rows under the store lock, as for a new file, so the watcher finds nothing to record. A whole folder moves, files that aren't markdown included: that is what the user dragged.
+- **A move never replaces anything and never hides anything.** A taken name stops it, with the reason. If a scan after the move doesn't find everything that moved (`.gitignore` hides it there), it is moved back.
+- **Dragging uses pointer events, not HTML drag and drop.** The window takes over drag and drop for files dropped on it from Finder, and its handling differs by platform. The image that follows the pointer is a small label beside it, not the row, so the folder it would go into stays visible.
+- **Links are not rewritten when a file moves.** Doing that would change files the user didn't touch.
+- **Collapse Folders is a one-way button, not a toggle.** It closes every folder, nested ones included, as an editor's Collapse All does, and is dimmed when none is open. There is no Expand All: opening everything in a large project is rarely wanted, and Show All Folders already widens the view.
+- **Seen in WebKit against the mock backend only.** The native menus, the + button's menu, Collapse Folders, ⌘N / ⇧⌘N and dragging have not been tried in the real window; Linux and Windows have not been run.
+
 ## 2026-12-04 — traffic lights
 
 - **The lights are centred on the 56pt toolbar and sit 21pt in from the window's left edge**, which puts them as far from the floating sidebar's side as from its top. At (22, 22) they were 8pt too high on macOS 27.
