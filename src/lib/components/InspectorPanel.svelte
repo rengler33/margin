@@ -35,7 +35,7 @@
   const tab = $derived(app.review ? "changes" : app.inspectorTab);
 </script>
 
-<aside class="inspector" aria-label="Threads and history">
+<aside class="inspector themed" aria-label="Threads and history">
   <div class="tabs">
     <!-- On the panel's inner edge, as the sidebar's is. -->
     <button class="icon-button" aria-label="Hide the panel" onclick={() => app.togglePanel()}>
@@ -102,7 +102,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--bg-inspector);
+    background-color: var(--bg-inspector);
     border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
   }

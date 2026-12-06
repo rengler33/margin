@@ -75,6 +75,29 @@ input:focus-visible,
   white-space: nowrap;
 }
 
+/* The side panels in the theme's colours (src/lib/theme.ts): its gradient,
+   over a base that makes the panel more solid the stronger the colours are,
+   and its grain over that, under everything in the panel. A panel sets only
+   its background colour, which shows through when there is no theme. */
+.themed {
+  position: relative;
+  isolation: isolate;
+  background-image: var(--theme-sidebar, none);
+}
+.themed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-image: var(--theme-grain, none);
+  /* A tile pixel to a screen pixel on a Retina display. */
+  background-size: 64px 64px;
+  opacity: var(--theme-grain-opacity, 0);
+  mix-blend-mode: var(--theme-grain-blend, normal);
+  pointer-events: none;
+}
+
 /* Shared control shapes ---------------------------------------------------- */
 
 .icon-button {

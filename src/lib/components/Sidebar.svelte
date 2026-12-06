@@ -361,7 +361,7 @@
   </button>
 {/snippet}
 
-<aside class="sidebar" class:lights>
+<aside class="sidebar themed" class:lights>
   <div class="chrome" data-tauri-drag-region>
     {#if lights}
       <TrafficLights />
@@ -509,9 +509,6 @@
     position: relative;
     isolation: isolate;
     background-color: var(--bg-sidebar);
-    /* The theme's colours, over a base that makes the glass more solid the
-       stronger they are (src/lib/theme.ts). */
-    background-image: var(--theme-sidebar, none);
     border-radius: var(--radius-panel);
     box-shadow:
       inset 0 0 0 1px var(--panel-edge),
@@ -530,20 +527,6 @@
     clip-path: inset(
       calc(var(--panel-gap) * -1) 0 calc(var(--panel-gap) * -1) calc(var(--panel-gap) * -1)
     );
-    pointer-events: none;
-  }
-  /* The theme's grain, over the colours and under everything else. */
-  .sidebar::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background-image: var(--theme-grain, none);
-    /* A tile pixel to a screen pixel on a Retina display. */
-    background-size: 64px 64px;
-    opacity: var(--theme-grain-opacity, 0);
-    mix-blend-mode: var(--theme-grain-blend, normal);
     pointer-events: none;
   }
   .chrome {
