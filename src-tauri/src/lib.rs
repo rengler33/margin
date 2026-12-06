@@ -3,6 +3,8 @@
 
 mod commands;
 mod environment;
+#[cfg(target_os = "macos")]
+mod lights;
 mod menu;
 pub mod process;
 mod session;
@@ -71,6 +73,11 @@ pub fn run() {
         .on_menu_event(menu::handle_event)
         .setup(|app| {
             trace::point("toolkit ready");
+            #[cfg(target_os = "macos")]
+            {
+                lights::measure();
+                trace::point("title bar measured");
+            }
             let engine = Engine::open(&Engine::default_data_dir())?;
             app.manage(AppState::new(engine));
             trace::point("history database open");

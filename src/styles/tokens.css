@@ -128,8 +128,6 @@
   --toolbar-height: 56px;
   --sidebar-width: 264px;
   --inspector-width: 320px;
-  /* Room for the macOS traffic lights when a bar starts at the window edge. */
-  --traffic-inset: 78px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
