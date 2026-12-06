@@ -451,6 +451,13 @@
   }
 
   /** The open file changed on disk. */
+  /** Open the open file afresh: it has moved, and what it links to is
+   * found from where it is now. */
+  export function reopen(): Promise<void> {
+    const id = session?.fileId;
+    return id === undefined ? Promise.resolve() : open(id);
+  }
+
   export function refresh(): Promise<void> {
     return session?.refresh() ?? Promise.resolve();
   }

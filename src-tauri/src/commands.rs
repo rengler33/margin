@@ -13,10 +13,11 @@ use margin_core::{
     HunkRef, NewThread, Point, Project, ProjectState, RecentProject, RevisionInfo, RunInfo,
     SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
+use serde::Deserialize;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::session::{emit_project, AppState, FILE_CHANGED};
+use crate::session::{emit_project, AppState, MenuTarget, FILE_CHANGED};
 use crate::{menu, windows};
 
 type CmdResult<T> = Result<T, String>;
@@ -118,12 +119,121 @@ pub fn read_file(state: State<'_, AppState>, file_id: i64) -> CmdResult<FileDoc>
     project(&state)?.read_file(file_id).map_err(err)
 }
 
-/// Show the right-click menu for a file's name. Returns once it has closed
-/// where the platform waits for that (macOS, Windows).
+/// What was right-clicked in the sidebar.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum TreeItem {
+    File {
+        id: i64,
+    },
+    /// By its path from the project's root.
+    Folder {
+        path: String,
+    },
+    /// The list itself: its empty part.
+    Project,
+    /// The + button by the list's heading: only what adds to the project.
+    Add,
+}
+
+/// Show the right-click menu for something in the sidebar. Returns once it
+/// has closed where the platform waits for that (macOS, Windows).
 #[tauri::command(async)]
-pub fn file_menu(window: WebviewWindow, state: State<'_, AppState>, file_id: i64) -> CmdResult<()> {
-    let path = project(&state)?.file_path(file_id).map_err(err)?;
-    menu::popup_for_file(&window, path).map_err(|e| e.to_string())
+pub fn tree_menu(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    item: TreeItem,
+) -> CmdResult<()> {
+    let project = project(&state)?;
+    // A project that is one file has no folder of its own to add to.
+    let addable = project.single_file().is_none();
+    let reveal = !matches!(item, TreeItem::Add);
+    let target = match item {
+        TreeItem::File { id } => {
+            let path = project.file_path(id).map_err(err)?;
+            let folder = project
+                .rel_path(&path)
+                .map(|rel| match rel.rsplit_once('/') {
+                    Some((folder, _)) => folder.to_string(),
+                    None => String::new(),
+                });
+            MenuTarget {
+                path,
+                folder: folder.filter(|_| addable),
+            }
+        }
+        TreeItem::Folder { path } => MenuTarget {
+            path: project.folder_path(&path).map_err(err)?,
+            folder: Some(path),
+        },
+        TreeItem::Project | TreeItem::Add => MenuTarget {
+            path: project.path().to_path_buf(),
+            folder: addable.then(String::new),
+        },
+    };
+    menu::popup_for_tree(&window, target, reveal).map_err(|e| e.to_string())
+}
+
+/// Make an empty markdown file in one of the project's folders, and return
+/// its id.
+#[tauri::command(async)]
+pub fn create_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder: String,
+    name: String,
+) -> CmdResult<i64> {
+    let project = project(&state)?;
+    let doc = project.create_file(&folder, &name).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(doc.file_id)
+}
+
+/// Make an empty folder in one of the project's folders, and return its
+/// path from the project's root.
+#[tauri::command(async)]
+pub fn create_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder: String,
+    name: String,
+) -> CmdResult<String> {
+    let project = project(&state)?;
+    let made = project.create_folder(&folder, &name).map_err(err)?;
+    state.sync_watched_dirs(&project);
+    emit_project(&app, &project);
+    Ok(made)
+}
+
+/// Move a markdown file into one of the project's folders (`""` is the
+/// top), and return its new path from the root.
+#[tauri::command(async)]
+pub fn move_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: i64,
+    into: String,
+) -> CmdResult<String> {
+    let project = project(&state)?;
+    let moved = project.move_file(file_id, &into).map_err(err)?;
+    emit_project(&app, &project);
+    Ok(moved)
+}
+
+/// Move a folder, and everything in it, into another of the project's
+/// folders, and return its new path from the root.
+#[tauri::command(async)]
+pub fn move_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    into: String,
+) -> CmdResult<String> {
+    let project = project(&state)?;
+    let moved = project.move_folder(&path, &into).map_err(err)?;
+    state.sync_watched_dirs(&project);
+    emit_project(&app, &project);
+    Ok(moved)
 }
 
 #[tauri::command(async)]

@@ -4,7 +4,7 @@
   import { backend } from "../ipc";
   import { finished } from "../agent";
   import type { Checkpoint } from "../review/checkpoints";
-  import type { AgentState, FileChange, ProjectState } from "../types";
+  import type { AgentState, FileChange, Moving, NewEntry, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
@@ -167,8 +167,45 @@
     }
   }
 
+  /** A file made in the sidebar is empty and open: it is there to be
+   * written in, so the document goes to Edit and takes the keyboard. */
+  let writeIn = $state<number | null>(null);
+  /** Something was dropped on a folder in the sidebar. What is typed in the
+   * open file is saved first, to where it is; if it moved, it is opened
+   * again from where it is now. */
+  async function moveEntry(item: Moving, into: string) {
+    try {
+      await editor?.flush();
+      await app.move(item, into);
+      const doc = app.doc;
+      const now = doc && app.project?.files.find((f) => f.id === doc.fileId);
+      if (doc && now && now.relPath !== doc.relPath) await editor?.reopen();
+    } catch (e) {
+      app.fail(e);
+    }
+  }
+
+  function fileCreated(id: number) {
+    if (app.mode === "read") app.setMode("live");
+    writeIn = id;
+  }
+  $effect(() => {
+    if (writeIn === null || app.doc?.fileId !== writeIn) return;
+    writeIn = null;
+    requestAnimationFrame(() => editor?.focus());
+  });
+
   function onMenu(id: string) {
     switch (id) {
+      case "new-file":
+        app.startNew("file");
+        break;
+      case "new-folder":
+        app.startNew("folder");
+        break;
+      case "toggle-all-folders":
+        app.toggleAllFolders();
+        break;
       case "save":
         void editor?.flush();
         break;
@@ -298,6 +335,7 @@
         app.applySetting(key, value),
       ),
       backend.on<string>("menu", onMenu),
+      backend.on<NewEntry>("tree:new", (entry) => app.startNew(entry.kind, entry.folder)),
       backend.on<string>("app:error", (message) => app.fail(message)),
       backend.onCloseRequested(() => editor?.flush() ?? Promise.resolve()),
     ];
@@ -335,7 +373,13 @@
   style:--inspector-width="{app.inspectorWidth}px"
 >
   <div class="slot left" class:closed={!app.sidebarShown} inert={!app.sidebarShown}>
-    <Sidebar bind:this={sidebar} onSelect={selectFile} onSwitchProject={() => (projectMenu = true)} />
+    <Sidebar
+      bind:this={sidebar}
+      onSelect={selectFile}
+      onSwitchProject={() => (projectMenu = true)}
+      onCreated={fileCreated}
+      onMove={moveEntry}
+    />
     <Resizer
       edge="right"
       label="Sidebar width"

@@ -23,6 +23,7 @@ import type {
   ThreadInfo,
   ThreadStatus,
   Timeline,
+  TreeItem,
   TurnInfo,
 } from "./types";
 
@@ -43,6 +44,19 @@ export interface Backend {
   closeProject(): Promise<void>;
   relinkProject(id: string): Promise<boolean>;
   forgetProject(id: string): Promise<void>;
+
+  /** Make an empty markdown file called `name` in one of the project's
+   * folders (`""` is its root); a name with no markdown extension gets
+   * `.md`. Resolves to the new file's id; rejects with the reason, in
+   * words, if it can't be made. */
+  createFile(folder: string, name: string): Promise<number>;
+  /** Make an empty folder likewise. Resolves to its path from the root. */
+  createFolder(folder: string, name: string): Promise<string>;
+  /** Move a markdown file into a folder (`""` is the top of the project),
+   * keeping its history. Resolves to its new path from the root. */
+  moveFile(fileId: number, into: string): Promise<string>;
+  /** Move a folder and everything in it likewise. */
+  moveFolder(path: string, into: string): Promise<string>;
 
   readFile(fileId: number): Promise<FileDoc>;
   saveFile(fileId: number, content: string, baseHash: string): Promise<SaveOutcome>;
@@ -94,10 +108,12 @@ export interface Backend {
   /** Runs before the window closes; the close waits for it. */
   onCloseRequested(handler: () => Promise<void>): Promise<Unlisten>;
   openExternal(url: string): Promise<void>;
-  /** Show the right-click menu for a file's name, at the pointer: Reveal in
-   * Finder, or what the platform calls it. Resolves when the menu has
-   * closed, where the platform waits for that. */
-  fileMenu(fileId: number): Promise<void>;
+  /** Show the right-click menu for something in the sidebar, at the
+   * pointer: New File, New Folder, Reveal in Finder (or what the platform
+   * calls it), and for the list itself, Show All Folders. Choosing New File
+   * or New Folder comes back as a `tree:new` event carrying a `NewEntry`.
+   * Resolves when the menu has closed, where the platform waits for that. */
+  treeMenu(item: TreeItem): Promise<void>;
   /** A URL the web view can load for a file on disk, or `null`. */
   assetUrl(absolutePath: string): string | null;
   /** Record an unexpected error where a bug report can find it. */
@@ -137,6 +153,11 @@ async function tauriBackend(): Promise<Backend> {
     closeProject: () => invoke("close_project"),
     relinkProject: (id) => invoke("relink_project", { id }),
     forgetProject: (id) => invoke("forget_project", { id }),
+
+    createFile: (folder, name) => invoke("create_file", { folder, name }),
+    createFolder: (folder, name) => invoke("create_folder", { folder, name }),
+    moveFile: (fileId, into) => invoke("move_file", { fileId, into }),
+    moveFolder: (path, into) => invoke("move_folder", { path, into }),
 
     readFile: (fileId) => invoke("read_file", { fileId }),
     saveFile: (fileId, content, baseHash) => invoke("save_file", { fileId, content, baseHash }),
@@ -186,7 +207,7 @@ async function tauriBackend(): Promise<Backend> {
         await Promise.race([handler().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       }),
     openExternal: (url) => opener.openUrl(url),
-    fileMenu: (fileId) => invoke("file_menu", { fileId }),
+    treeMenu: (item) => invoke("tree_menu", { item }),
     assetUrl: (path) => convertFileSrc(path),
     reportError: (message) => void invoke("report_error", { message }).catch(() => {}),
     reportStartup: window.__MARGIN__?.trace

@@ -112,6 +112,10 @@ pub struct ProjectState {
     pub display_path: String,
     pub kind: ProjectKind,
     pub files: Vec<FileEntry>,
+    /// Every folder in the project, as paths from its root with `/`
+    /// separators, sorted: those with no markdown in them too. Folders that
+    /// `.gitignore` hides are left out, as their files are.
+    pub folders: Vec<String>,
     pub git: Option<GitInfo>,
     /// Revisions stored locally for this project.
     pub revision_count: i64,
@@ -696,6 +700,7 @@ mod tests {
                 last_author_name: None,
                 last_changed_at: 5,
             }],
+            folders: vec!["docs".into(), "docs/old".into()],
             git: Some(GitInfo {
                 branch: Some("main".into()),
                 head: None,
@@ -714,6 +719,7 @@ mod tests {
                     "gitStatus": "untracked", "lastAuthorKind": "user",
                     "lastAuthorName": null, "lastChangedAt": 5,
                 }],
+                "folders": ["docs", "docs/old"],
             }),
         );
     }

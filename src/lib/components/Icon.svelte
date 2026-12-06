@@ -6,6 +6,11 @@
     file: '<path d="M5.5 2.5h6l3.5 3.5v11a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1v-13.5a1 1 0 0 1 1-1z"/><path d="M11.5 2.5v3.5h3.5"/>',
     folder:
       '<path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2h6.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    // A folder in front of another: every folder, not only some.
+    folders:
+      '<path d="M5.5 6V5.5A1.5 1.5 0 0 1 7 4h2.5l1.5 1.5h6a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-1.5"/><path d="M2.5 8.5A1.5 1.5 0 0 1 4 7h3l1.5 1.5h5.5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    // Two chevrons closing on a line: put everything away.
+    collapse: '<path d="M6.5 3.5l3.5 3.5 3.5-3.5M6.5 16.5l3.5-3.5 3.5 3.5M4 10h12"/>',
     search: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>',
     // The mark for an agent; filled, unlike the line icons.
     spark:

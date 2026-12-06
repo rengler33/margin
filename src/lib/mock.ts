@@ -12,6 +12,7 @@ import { sectionAt } from "./markdown/sections";
 import type { Backend, Unlisten } from "./ipc";
 import { diffItems, tokens } from "./review/linediff";
 import { splitLines } from "./review/redline";
+import { movedPath } from "./tree";
 import type {
   AgentInfo,
   AgentState,
@@ -135,7 +136,11 @@ const FILES: Array<{
   { path: "specs/rate-limits.md", content: "# Rate limits\n\nPer-key token buckets.\n" },
   { path: "plans/rollout-plan.md", content: ROLLOUT, unreadFrom: "# Rollout plan\n", git: "modified" },
   { path: "plans/migration-tasks.md", content: "# Migration tasks\n\n- [ ] Backfill token families\n" },
-  { path: "docs/architecture.md", content: "# Architecture\n" },
+  {
+    path: "docs/architecture.md",
+    content:
+      "# Architecture\n\nEvery request goes through the gateway, which checks the token before anything else runs.\n\n```ts\nexport async function handle(request: Request) {\n  const session = await verify(request);\n  return route(session, request);\n}\n```\n\nA request without a valid token never reaches a handler. Use `verify` on its own in tests.\n\n- Tokens are checked once per request.\n- Handlers trust the session they are given.\n\n---\n\n## Limits\n\n> Keep handlers small.\n\n1. First\n2. Second\n\n| Name | Limit |\n| --- | --- |\n| free | 10 |\n\n    indented code\n\nSetext heading\n---\n\n- [ ] A task\n\n***\n\nLast paragraph of the file, with **bold** and a [link](https://example.com).\n",
+  },
   { path: "docs/glossary.md", content: "# Glossary\n" },
   {
     // Nothing has changed since it was opened: its history is all commits.
@@ -497,6 +502,47 @@ export function mockBackend(): Backend {
     return turns;
   };
 
+  // Folders with no markdown in them, as a code project has.
+  const bareFolders = new Set(["scripts", "src", "src/api", "src/api/handlers", "src/auth", "src/db", "tests"]);
+  const folders = (): string[] => {
+    const all = new Set(bareFolders);
+    for (const file of files.values()) {
+      const parts = file.entry.relPath.split("/").slice(0, -1);
+      parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join("/")));
+    }
+    return [...all].sort();
+  };
+
+  /** As the engine checks the name of a new file or folder. */
+  const newPath = (folder: string, name: string): string => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("Give it a name.");
+    if (trimmed === "." || trimmed === ".." || /[/\\]/.test(trimmed)) {
+      throw new Error(`“${trimmed}” can't be a name: it has to be one name, with no slashes.`);
+    }
+    if (folder && !folders().includes(folder)) throw new Error(`${folder} doesn't exist`);
+    return folder ? `${folder}/${trimmed}` : trimmed;
+  };
+  const taken = (path: string) =>
+    folders().some((f) => f.toLowerCase() === path.toLowerCase()) ||
+    [...files.values()].some((f) => f.entry.relPath.toLowerCase() === path.toLowerCase());
+
+  /** As the engine moves a file or folder: `apply` moves what is at `from`
+   * to the path it is given. */
+  const move = (from: string, into: string, apply: (to: string) => void): string => {
+    if (into && !folders().includes(into)) throw new Error(`${into} doesn't exist`);
+    const name = from.slice(from.lastIndexOf("/") + 1);
+    const to = into ? `${into}/${name}` : name;
+    if (to === from) return to;
+    if (taken(to)) {
+      const place = into ? `in “${into}”` : "at the top of the project";
+      throw new Error(`There is already a “${name}” ${place}.`);
+    }
+    apply(to);
+    emit("project:updated", state());
+    return to;
+  };
+
   const state = (): ProjectState => ({
     id: "mock",
     name: "example-api",
@@ -506,6 +552,7 @@ export function mockBackend(): Backend {
     files: [...files.values()]
       .map((f) => ({ ...f.entry, unread: isUnread(f), openThreads: openThreads(f.entry.id) }))
       .sort((a, b) => a.relPath.localeCompare(b.relPath)),
+    folders: folders(),
     git: {
       branch: "main",
       head: "a3f91c2",
@@ -575,7 +622,10 @@ export function mockBackend(): Backend {
     });
     emit("project:updated", state());
   };
-  Object.assign(window, { __mock: { externalWrite, files, state } });
+  // `emit` stands in for the menu bar and the sidebar's right-click menu,
+  // which a browser doesn't have: `emit("menu", "new-file")`,
+  // `emit("tree:new", { kind: "folder", folder: "plans" })`.
+  Object.assign(window, { __mock: { externalWrite, files, state, emit } });
 
   // An agent, as the Threads tab sees one. A run plays out on timers: it
   // reads, edits the file if a change was asked for, and replies.
@@ -736,6 +786,68 @@ export function mockBackend(): Backend {
     closeProject: async () => goto("welcome"),
     relinkProject: async () => false,
     forgetProject: async () => {},
+
+    createFile: async (folder, name) => {
+      let path = newPath(folder, name);
+      if (!/\.(md|markdown)$/i.test(path)) path += ".md";
+      const called = path.slice(path.lastIndexOf("/") + 1);
+      if (taken(path)) throw new Error(`There is already a “${called}” here.`);
+      const id = Math.max(0, ...files.keys()) + 1;
+      const file: MockFile = {
+        entry: {
+          id,
+          relPath: path,
+          unread: false,
+          openThreads: 0,
+          gitStatus: "untracked",
+          lastAuthorKind: "user",
+          lastAuthorName: null,
+          lastChangedAt: 0,
+        },
+        content: "",
+        revisions: [],
+        readRev: null,
+        readContent: null,
+        earlier: [],
+      };
+      file.readRev = addRevision(file, "", "user", Date.now()).id;
+      files.set(id, file);
+      emit("project:updated", state());
+      return id;
+    },
+    createFolder: async (folder, name) => {
+      const path = newPath(folder, name);
+      if (taken(path)) throw new Error(`There is already a “${name.trim()}” here.`);
+      bareFolders.add(path);
+      emit("project:updated", state());
+      return path;
+    },
+    moveFile: async (fileId, into) => {
+      const file = get(fileId);
+      const from = file.entry.relPath;
+      return move(from, into, (to) => {
+        file.entry = { ...file.entry, relPath: to };
+      });
+    },
+    moveFolder: async (path, into) => {
+      if (into === path || into.startsWith(`${path}/`)) {
+        throw new Error(`“${path.slice(path.lastIndexOf("/") + 1)}” can't go inside itself.`);
+      }
+      if (!folders().includes(path)) throw new Error(`${path} doesn't exist`);
+      return move(path, into, (to) => {
+        for (const file of files.values()) {
+          const moved = movedPath(file.entry.relPath, path, to);
+          if (moved) file.entry = { ...file.entry, relPath: moved };
+        }
+        for (const folder of [...bareFolders]) {
+          const moved = movedPath(folder, path, to);
+          if (moved) {
+            bareFolders.delete(folder);
+            bareFolders.add(moved);
+          }
+        }
+      });
+    },
 
     readFile: async (fileId) => docOf(get(fileId)),
     saveFile: async (fileId, content, baseHash) => {
@@ -973,7 +1085,7 @@ export function mockBackend(): Backend {
       window.open(url, "_blank", "noopener");
     },
     // A native menu; a browser has none to show.
-    fileMenu: async () => {},
+    treeMenu: async () => {},
     reportError: (message) => console.error(message),
     assetUrl: () => null,
   };

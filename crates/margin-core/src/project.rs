@@ -42,6 +42,8 @@ pub struct Project {
     kind: ProjectKind,
     /// For single-file projects, the file's name inside `root`.
     single: Option<String>,
+    /// Every folder the last scan walked, as paths from `root`.
+    folders: Mutex<Vec<String>>,
 }
 
 /// Who a change found on disk is attributed to.
@@ -81,6 +83,14 @@ impl Attribution {
     fn baseline() -> Self {
         Attribution {
             baseline: true,
+            ..Self::external()
+        }
+    }
+
+    /// The user made it, in Margin.
+    fn user() -> Self {
+        Attribution {
+            kind: AuthorKind::User,
             ..Self::external()
         }
     }
@@ -126,6 +136,7 @@ impl Project {
             root,
             kind: row.kind,
             single,
+            folders: Mutex::new(Vec::new()),
         }
     }
 
@@ -209,6 +220,7 @@ impl Project {
         baseline: bool,
     ) -> Result<Vec<FileChange>> {
         let scan = self.scan()?;
+        self.remember_folders(&scan);
         let git = GitRepo::discover(&self.root);
         let head = git.as_ref().and_then(|g| g.head_hex());
         let pass = Pass {
@@ -594,6 +606,7 @@ impl Project {
             display_path: fsutil::display_path(&self.path),
             kind: self.kind,
             files,
+            folders: self.folders(),
             git: git.as_ref().map(|g| GitInfo {
                 branch: g.branch(),
                 head: g.head_hex().map(|h| h[..7.min(h.len())].to_string()),
@@ -601,6 +614,229 @@ impl Project {
             }),
             revision_count: store.revision_count(&self.id)?,
         })
+    }
+
+    // ── Folders, and making files and folders ───────────────────────────────
+
+    fn folders(&self) -> Vec<String> {
+        self.folders
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Keep the folders a scan walked, for [`Project::state`]. A single file
+    /// has none: the folder it is in isn't the project.
+    fn remember_folders(&self, scan: &Scan) {
+        let mut folders: Vec<String> = match self.single {
+            Some(_) => Vec::new(),
+            None => scan
+                .dirs
+                .iter()
+                .filter_map(|dir| self.rel_path(dir))
+                .filter(|rel| !rel.is_empty())
+                .collect(),
+        };
+        folders.sort();
+        *self.folders.lock().unwrap_or_else(|e| e.into_inner()) = folders;
+    }
+
+    /// Where one of the project's folders is on disk. `folder` is its path
+    /// from the root; the root itself is `""`.
+    pub fn folder_path(&self, folder: &str) -> Result<PathBuf> {
+        if self.single.is_some() {
+            return Err(Error::Other(
+                "This project is a single file, so there is no folder to add to.".into(),
+            ));
+        }
+        let rel = Path::new(folder);
+        let abs = self.root.join(rel);
+        // Nothing that climbs out of the project, by `..` or through a link.
+        let plain = rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        let inside = abs
+            .canonicalize()
+            .is_ok_and(|real| real.is_dir() && real.starts_with(&self.root));
+        if !plain || !inside {
+            return Err(Error::NotFound(abs));
+        }
+        Ok(abs)
+    }
+
+    /// Make an empty markdown file called `name` in `folder`, as the user:
+    /// its first revision is theirs and it is read. A name with no markdown
+    /// extension is given `.md`. Nothing already there is replaced, and a
+    /// file the project wouldn't list (`.gitignore` hides it) isn't made.
+    pub fn create_file(&self, folder: &str, name: &str) -> Result<FileDoc> {
+        let dir = self.folder_path(folder)?;
+        let name = entry_name(name)?;
+        let name = if scan::is_markdown(Path::new(name)) {
+            name.to_string()
+        } else {
+            format!("{name}.md")
+        };
+        let abs = dir.join(&name);
+        let rel = self
+            .rel_path(&abs)
+            .ok_or_else(|| Error::NotFound(abs.clone()))?;
+
+        // Held from before the file exists until it is recorded, so that the
+        // watcher's reconcile can't see it first and call it External.
+        let store = self.lock();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&abs)
+            .map_err(|e| taken_or_io(&abs, &name, e))?;
+        let scan = self.scan()?;
+        let Some(found) = scan.files.iter().find(|file| file.rel_path == rel) else {
+            let _ = std::fs::remove_file(&abs);
+            return Err(unlisted(&name));
+        };
+
+        let git = GitRepo::discover(&self.root);
+        let head = git.as_ref().and_then(|g| g.head_hex());
+        let pass = Pass {
+            store: &store,
+            git: git.as_ref(),
+            head: head.as_deref(),
+            now: now_ms(),
+        };
+        // A file that was once at this path carries its history on.
+        let file_id = match store.deleted_file_at(&self.id, &rel)? {
+            Some(row) => {
+                store.set_file_deleted(row.id, None)?;
+                row.id
+            }
+            None => store.insert_file(&self.id, &rel)?,
+        };
+        let revision = self.record(&pass, file_id, "", Attribution::user())?;
+        store.set_read_mark(file_id, revision.id, pass.now)?;
+        self.remember_stat(&pass, file_id, found, "")?;
+        self.read_file_locked(&store, file_id)
+    }
+
+    /// Make an empty folder called `name` in `folder`, and return its path
+    /// from the root. Nothing already there is replaced, and a folder the
+    /// project wouldn't list isn't made.
+    pub fn create_folder(&self, folder: &str, name: &str) -> Result<String> {
+        let dir = self.folder_path(folder)?;
+        let name = entry_name(name)?;
+        let abs = dir.join(name);
+        let rel = self
+            .rel_path(&abs)
+            .ok_or_else(|| Error::NotFound(abs.clone()))?;
+
+        std::fs::create_dir(&abs).map_err(|e| taken_or_io(&abs, name, e))?;
+        let scan = self.scan()?;
+        if !scan.dirs.contains(&abs) {
+            let _ = std::fs::remove_dir(&abs);
+            return Err(unlisted(name));
+        }
+        self.remember_folders(&scan);
+        Ok(rel)
+    }
+
+    // ── Moving ──────────────────────────────────────────────────────────────
+
+    /// Move one of the project's markdown files into `into`, a folder's path
+    /// from the root (`""` for the root). It keeps its name, and its history,
+    /// threads and read marker go with it. Returns its new path.
+    pub fn move_file(&self, file_id: i64, into: &str) -> Result<String> {
+        let from = {
+            let store = self.lock();
+            self.owned_file(&store, file_id)?.rel_path
+        };
+        self.move_entry(&from, into)
+    }
+
+    /// Move a folder, with everything in it, into `into`. The markdown files
+    /// in it keep their history. Returns its new path.
+    pub fn move_folder(&self, folder: &str, into: &str) -> Result<String> {
+        if folder.is_empty() {
+            return Err(Error::Other("The project itself can't be moved.".into()));
+        }
+        self.folder_path(folder)?;
+        if into == folder || into.starts_with(&format!("{folder}/")) {
+            let name = folder.rsplit('/').next().unwrap_or(folder);
+            return Err(Error::Other(format!("“{name}” can't go inside itself.")));
+        }
+        self.move_entry(folder, into)
+    }
+
+    /// Move the file or folder at `from` into the folder `into`, unless it
+    /// is there already. Nothing is replaced, and nothing is moved where the
+    /// project wouldn't list it.
+    fn move_entry(&self, from: &str, into: &str) -> Result<String> {
+        let dir = self.folder_path(into)?;
+        let src = self.abs_path(from);
+        let name = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| Error::NotFound(src.clone()))?;
+        let dest = dir.join(&name);
+        let to = self
+            .rel_path(&dest)
+            .ok_or_else(|| Error::NotFound(dest.clone()))?;
+        if to == from {
+            return Ok(to);
+        }
+
+        // Held from before the move until the store follows it, so that the
+        // watcher's reconcile can't see it first and take it for a deletion
+        // and a new file.
+        let store = self.lock();
+        if dest.symlink_metadata().is_ok() {
+            let place = if into.is_empty() {
+                "at the top of the project".to_string()
+            } else {
+                format!("in “{into}”")
+            };
+            return Err(Error::Other(format!(
+                "There is already a “{name}” {place}."
+            )));
+        }
+        let live = store.live_files(&self.id)?;
+        // The files that go, and whether each is on disk now: one that has
+        // already gone is not expected to be found after.
+        let going: Vec<(&FileRow, String, bool)> = live
+            .iter()
+            .filter_map(|row| {
+                let moved = moved_path(&row.rel_path, from, &to)?;
+                Some((row, moved, self.abs_path(&row.rel_path).exists()))
+            })
+            .collect();
+
+        std::fs::rename(&src, &dest).map_err(|e| Error::io(&src, e))?;
+        let scan = self.scan()?;
+        let listed: HashSet<&str> = scan.files.iter().map(|f| f.rel_path.as_str()).collect();
+        let lost = going
+            .iter()
+            .any(|(_, moved, there)| *there && !listed.contains(moved.as_str()));
+        if lost || (dest.is_dir() && !scan.dirs.contains(&dest)) {
+            std::fs::rename(&dest, &src).map_err(|e| Error::io(&dest, e))?;
+            return Err(Error::Other(format!(
+                "“{name}” would be hidden there (by .gitignore, or because Margin never looks in a folder of that name), so it wasn't moved."
+            )));
+        }
+
+        let now = now_ms();
+        store.transaction(|store| {
+            for (row, moved, _) in &going {
+                // A file once at the new path that has gone without the
+                // watcher noticing yet: it is gone.
+                if let Some(old) = live.iter().find(|other| &other.rel_path == moved) {
+                    if !going.iter().any(|(row, _, _)| row.id == old.id) {
+                        store.set_file_deleted(old.id, Some(now))?;
+                    }
+                }
+                store.rename_file(row.id, moved)?;
+            }
+            Ok(())
+        })?;
+        self.remember_folders(&scan);
+        Ok(to)
     }
 
     // ── Reading and saving ──────────────────────────────────────────────────
@@ -812,6 +1048,46 @@ impl Project {
         self.owned_file(&store, file_id)?;
         store.revisions(file_id, None)
     }
+}
+
+/// The name typed for a new file or folder, or why it won't do. It names one
+/// thing in one folder, so it can't hold a path.
+fn entry_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Other("Give it a name.".into()));
+    }
+    if name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+        return Err(Error::Other(format!(
+            "“{name}” can't be a name: it has to be one name, with no slashes."
+        )));
+    }
+    Ok(name)
+}
+
+fn taken_or_io(abs: &Path, name: &str, e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::AlreadyExists {
+        Error::Other(format!("There is already a “{name}” here."))
+    } else {
+        Error::io(abs, e)
+    }
+}
+
+/// Where `path` ends up when what is at `from` moves to `to`: itself, or
+/// anything inside it. `None` for a path that doesn't move.
+fn moved_path(path: &str, from: &str, to: &str) -> Option<String> {
+    if path == from {
+        return Some(to.to_string());
+    }
+    let rest = path.strip_prefix(from)?.strip_prefix('/')?;
+    Some(format!("{to}/{rest}"))
+}
+
+/// Made, not found by the scan, and so taken away again.
+fn unlisted(name: &str) -> Error {
+    Error::Other(format!(
+        "“{name}” would be hidden here (by .gitignore, or because Margin never looks in a folder of that name), so it wasn't made."
+    ))
 }
 
 /// A file that has come back to exactly what the reader last saw (a change
