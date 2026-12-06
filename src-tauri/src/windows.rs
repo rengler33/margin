@@ -46,12 +46,11 @@ fn mac_chrome<'a>(
     use tauri::window::{Effect, EffectState};
     use tauri::{LogicalPosition, TitleBarStyle};
 
+    let (x, y) = crate::lights::inset();
     builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        // Centres the lights in the 56pt toolbar, and sets them inside the
-        // floating sidebar, which starts 8pt in from the window's edge.
-        .traffic_light_position(LogicalPosition::new(22.0, 22.0))
+        .traffic_light_position(LogicalPosition::new(x, y))
         .transparent(true)
         .effects(WindowEffectsConfig {
             effects: vec![Effect::Sidebar],
@@ -124,7 +123,10 @@ pub fn open_project(app: &AppHandle, path: &Path) -> Result<ProjectState, margin
             app.emit_to(MAIN, PROJECT_OPENED, &state)?;
         }
         // Shown in the title bar off macOS, and in the window switcher on it.
-        show_main(app)?.set_title(&format!("{} — Margin", state.name))?;
+        let window = show_main(app)?;
+        window.set_title(&format!("{} — Margin", state.name))?;
+        #[cfg(target_os = "macos")]
+        crate::lights::keep(&window);
         if let Some(welcome) = app.get_webview_window(WELCOME) {
             welcome.close()?;
         }

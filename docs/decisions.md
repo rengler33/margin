@@ -2,6 +2,14 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-04 — traffic lights
+
+- **The lights are centred on the 56pt toolbar and sit 21pt in from the window's left edge**, which puts them as far from the floating sidebar's side as from its top. At (22, 22) they were 8pt too high on macOS 27.
+- **The inset is worked out at startup from the system's own title bar** (`src-tauri/src/lights.rs`), not fixed. The inset a window is asked for is not the lights' position: the title bar becomes as tall as a light plus the inset and the lights keep their place within it, so the same number lands them in different places on systems whose title bar and lights differ in size, as macOS 26 and later do from what came before.
+- **The web view leaves 60pt for them**: 14pt lights 23pt apart, as on macOS 26 and later. Before that they are 20pt apart and the room is 6pt generous.
+- **A change of title is followed by a redraw.** Setting a window's title, which opening a project does, sends the lights back to the system's own corner, over the sidebar's rounded one, until the window is next drawn. tao moves them back straight after setting the title, but on macOS 27 the system moves them later, when it lays the title bar out. Asking for the window to be drawn is what holds them (`lights::keep`). Theme changes, zooming, losing focus and a second window were checked and leave them alone.
+- **Seen on macOS 27 only.** There the lights land at x 21–81, centred 28pt down, in both windows. On macOS 12–15 the same code should give an inset of 26, which has not been run.
+
 ## 2026-12-04 — selection over a code block
 
 - **A line showing its markdown source lays out as `flow-root`, not `block`.** In Edit mode, selecting over a code fence or a rule and then deselecting left those lines painted as selected in the app's web view (WebKit), because everything on the line is replaced in the same update that takes the selection off it. Changing the line's `display` makes WebKit build it afresh; the two values lay a line out identically. Chrome never showed it.
@@ -74,7 +82,7 @@ The first look (warm off-white panels, Newsreader, a clay orange for unread and 
 - **"Keep" and "Review" are accent-filled**, not black. Black is left to the error toast and the git marks.
 - **The Welcome window is centred and plain**: icon, name in the system face, two capsule buttons, recents in the same floating panel.
 - **The app icon is light**: a white page with a highlighter-yellow note in its margin. Bundle icons regenerated with `tauri icon`.
-- **Not yet seen on a Mac.** The glass is CSS blur inside the web view plus the existing sidebar vibrancy; the traffic lights moved to (22, 22) to sit inside the floating sidebar. `AccentColor`, `ui-serif` and the light position all need checking there.
+- **Not yet seen on a Mac.** The glass is CSS blur inside the web view plus the existing sidebar vibrancy; the traffic lights moved to (22, 22) to sit inside the floating sidebar. `AccentColor` and `ui-serif` need checking there. (The light position was wrong; see "traffic lights", 2026-12-04.)
 
 ## 2026-12-03 — history, review and threads
 

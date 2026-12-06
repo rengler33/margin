@@ -21,18 +21,20 @@
   .lights {
     /* How far in from the edge they sit depends on what they sit in: the
        floating sidebar starts a gap in from the window's edge. Must agree
-       with traffic_light_position in src-tauri/src/windows.rs. */
-    width: calc(var(--lights-inset, 22px) + 52px);
+       with LEFT in src-tauri/src/lights.rs. The lights are 14pt across and
+       23pt apart on macOS 26 and later, which is what the room is for;
+       before that they are 20pt apart, and the room is 6pt generous. */
+    width: calc(var(--lights-inset, 21px) + 60px);
     height: 100%;
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding-left: var(--lights-inset, 22px);
+    gap: 9px;
+    padding-left: var(--lights-inset, 21px);
   }
   span {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
   }
