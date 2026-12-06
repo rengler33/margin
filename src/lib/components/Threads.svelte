@@ -234,12 +234,7 @@
           <div class="row">
             <button
               class="send-to"
-              disabled={app.agent?.session.inTerminal}
-              title={app.agent?.session.inTerminal
-                ? `${agent.name}’s session is open in Terminal`
-                : agent.installed
-                  ? undefined
-                  : agent.installHint}
+              title={agent.installed ? undefined : agent.installHint}
               onclick={(e) => (e.stopPropagation(), send(thread))}
             >
               <Icon name="spark" size={12} />Send to {agent.name}

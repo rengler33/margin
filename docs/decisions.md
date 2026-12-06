@@ -2,6 +2,11 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-06 — no Open in Terminal
+
+- **Margin's session stays Margin's.** "Open in Terminal" handed the session to the agent's own tool in a terminal and stopped Margin sending until it came back; it is gone, with Continue Here, `margin session release`, the adapters' resume command, `src-tauri/src/terminal.rs` and the `in_terminal` column (dropped in migration 6). A session handed over before this is Margin's again.
+- **The session menu says less.** Its note that Margin keeps its own session and leaves terminal sessions alone is gone too; the menu's only note is how to install an agent that isn't.
+
 ## 2026-12-05 — mode switches without a jump
 
 - **Two WebKit bugs were most of the jumping**, both in WKWebView on macOS and neither in the WebKit Playwright runs headless, which is why switches looked exact there. When the mode's class changes on the editor, the lines can keep the old mode's font and size for a frame or more; and when CodeMirror resizes a spacer standing in for undrawn text, the spacer can keep its old height indefinitely, with its inline style already correct. CodeMirror measures, scrolls, and the text lands hundreds of pixels off; each correction then overshoots the other way. Only rebuilding the box (`display: none` and back, in the same task, so it is never painted) fixes either: setting the style again, changing an attribute or a class don't. The editor's scroller is rebuilt once on each switch (`restyle` in `setup.ts`), and any spacer whose laid-out height disagrees with its style is rebuilt after CodeMirror updates (`gaps.ts`, for every document view; where layout is right it only reads).

@@ -340,8 +340,6 @@ export interface SessionInfo {
   updatedAt: number | null;
   /** The next run starts from a copy of one of the agent's own sessions. */
   startsFromCopy: boolean;
-  /** Handed to the agent's own tool; Margin doesn't send until it is back. */
-  inTerminal: boolean;
 }
 
 export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped";

@@ -14,7 +14,6 @@
   const toSend = $derived(unsent(info, app.threads));
   // The session can't be changed under a run.
   const busy = $derived(info?.runs.some(isActive) ?? false);
-  const away = $derived(info?.session.inTerminal ?? false);
 
   /** Run a menu item; what changed comes back as an event. */
   async function act(action: () => Promise<unknown>) {
@@ -45,13 +44,9 @@
 
     {#if open}
       <div class="menu" role="menu" aria-label="{name} session" use:dismissable={() => (open = false)}>
-        {#if away}
-          <button role="menuitem" onclick={() => act(() => backend.continueHere())}>Continue Here</button>
-          <hr />
-        {/if}
         <button
           role="menuitem"
-          disabled={!toSend.length || away}
+          disabled={!toSend.length}
           onclick={() => act(() => backend.sendThreads(toSend))}
         >
           Send All Open Threads
@@ -59,23 +54,16 @@
         </button>
         <hr />
         {#if info.agent.canFork}
-          <button role="menuitem" disabled={busy || away} onclick={() => ((open = false), (app.choosingSession = true))}>
+          <button role="menuitem" disabled={busy} onclick={() => ((open = false), (app.choosingSession = true))}>
             Start from an Existing Session…
           </button>
         {/if}
         <button
           role="menuitem"
-          disabled={busy || away || !(info.session.started || info.session.startsFromCopy)}
+          disabled={busy || !(info.session.started || info.session.startsFromCopy)}
           onclick={() => act(() => backend.newAgentSession())}
         >
           New Session
-        </button>
-        <button
-          role="menuitem"
-          disabled={busy || away || !info.session.started}
-          onclick={() => act(() => backend.openInTerminal())}
-        >
-          Open in Terminal
         </button>
         {#if info.agents.length > 1}
           <hr />
@@ -99,17 +87,10 @@
             </button>
           {/if}
         {/if}
-        <hr />
-        <p class="note">
-          {#if !info.agent.installed}
-            {name} isn’t installed. {info.agent.installHint}
-          {:else if away}
-            {name} has this session in Terminal. Margin sends to it again when you leave {name} there, or choose
-            Continue Here.
-          {:else}
-            Margin keeps its own session for this project. Your terminal sessions are never changed.
-          {/if}
-        </p>
+        {#if !info.agent.installed}
+          <hr />
+          <p class="note">{name} isn’t installed. {info.agent.installHint}</p>
+        {/if}
       </div>
     {/if}
   </div>

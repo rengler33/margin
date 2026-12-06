@@ -44,7 +44,6 @@ export const progressLine = (run: RunInfo) => `${run.progress ?? "Starting"}…`
 export function sessionLine(state: AgentState, now = Date.now()): string {
   const { agent, session } = state;
   if (!agent.installed) return "Not installed";
-  if (session.inTerminal) return "Open in Terminal";
   if (session.startsFromCopy) return "Starts from a copy";
   if (!session.started) return "No session yet";
   const when = session.updatedAt === null ? null : sessionWhen(session.updatedAt, now);
