@@ -23,15 +23,6 @@
   --bg-sidebar: #eeeff3;
   --bg-inspector-plain: #f7f7f9;
   --bg-bar-plain: #f4f4f7;
-  /* A theme (src/lib/theme.ts) washes these with its colours; with none
-     they are the plain ones. Only the amount differs from light to dark. */
-  --bg: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-plain));
-  --bg-inspector: color-mix(
-    in srgb,
-    var(--theme-wash, #000) var(--theme-wash-amount, 0%),
-    var(--bg-inspector-plain)
-  );
-  --bg-bar: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-bar-plain));
   --bg-raised: #ffffff;
   --bg-code: #f2f2f5;
 
@@ -139,6 +130,20 @@
   --inspector-width: 320px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A theme (src/lib/theme.ts) washes these with its colours; with none they
+   are the plain ones. Only the amount differs from light to dark. They are
+   worked out on #app, where the theme is put, rather than on the root: a
+   change to the root restyles the whole page, its own style included. */
+#app {
+  --bg: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-plain));
+  --bg-inspector: color-mix(
+    in srgb,
+    var(--theme-wash, #000) var(--theme-wash-amount, 0%),
+    var(--bg-inspector-plain)
+  );
+  --bg-bar: color-mix(in srgb, var(--theme-wash, #000) var(--theme-wash-amount, 0%), var(--bg-bar-plain));
 }
 
 @media (prefers-color-scheme: dark) {

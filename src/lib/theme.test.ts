@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addHandle,
+  applyTheme,
+  applyThemeSoon,
+  canKeep,
+  keepLook,
+  MAX_LOOKS,
+  parseLooks,
+  sameLook,
   colorAt,
   DEFAULT_THEME,
   handleAt,
@@ -132,5 +139,98 @@ describe("theme on the window", () => {
     expect(dark["--theme-sidebar"]).toContain("rgba(33, 33, 36, 0.552)");
     expect(dark["--theme-grain-blend"]).toBe("plus-lighter");
     expect(parseFloat(dark["--theme-wash-amount"]!)).toBeLessThan(parseFloat(light["--theme-wash-amount"]!));
+  });
+});
+
+describe("putting a theme on the window", () => {
+  /** A page with only what applyTheme touches: the #app element's style and frames. */
+  function page() {
+    const writes: string[] = [];
+    const frames: Array<() => void> = [];
+    const app = {
+      style: {
+        setProperty: (name: string, value: string) => writes.push(`${name}=${value}`),
+        removeProperty: (name: string) => writes.push(`-${name}`),
+      },
+    };
+    vi.stubGlobal("document", { getElementById: () => app, documentElement: app, createElement: () => ({}) });
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
+    vi.stubGlobal("cancelAnimationFrame", () => frames.splice(0));
+    const frame = () => frames.splice(0).forEach((f) => f());
+    return { writes, frame };
+  }
+  const red = { ...DEFAULT_THEME, colors: ["#E5484D"], intensity: 0.5 };
+  const blue = { ...red, colors: ["#0090FF"] };
+  const green = { ...red, colors: ["#46A758"] };
+
+  afterEach(() => {
+    applyTheme(DEFAULT_THEME);
+    vi.unstubAllGlobals();
+  });
+
+  it("restyles the window once a frame however many moves come in it", () => {
+    const { writes, frame } = page();
+    applyThemeSoon(red);
+    applyThemeSoon(blue);
+    applyThemeSoon(green);
+    expect(writes).toEqual([]);
+    frame();
+    expect(writes.find((w) => w.startsWith("--theme-wash="))).toBe("--theme-wash=rgb(70, 167, 88)");
+    expect(writes.filter((w) => w.startsWith("--theme-sidebar="))).toHaveLength(1);
+  });
+
+  it("writes only what changed", () => {
+    const { writes } = page();
+    applyTheme(red);
+    writes.splice(0);
+    applyTheme({ ...red, intensity: 0.5 });
+    expect(writes).toEqual([]);
+    applyTheme(blue);
+    // The blend and grain stay as they were.
+    expect(writes.map((w) => w.split("=")[0])).toEqual(["--theme-sidebar", "--theme-wash"]);
+  });
+
+  it("puts a kept theme on at once, over one waiting for a frame", () => {
+    const { writes, frame } = page();
+    applyThemeSoon(red);
+    applyTheme(blue);
+    frame();
+    expect(writes.filter((w) => w.startsWith("--theme-wash="))).toEqual(["--theme-wash=rgb(0, 144, 255)"]);
+  });
+});
+
+describe("saved colours", () => {
+  const teal = { colors: ["#12A594", "#00A514"], intensity: 0.5, grain: 0 };
+  const sunset = { colors: ["#F76B15", "#F7005F", "#F7AC00"], intensity: 0.7, grain: 0.3 };
+
+  it("are the same colours, in order, at the same strength and grain", () => {
+    expect(sameLook(teal, { ...teal, colors: ["#12a594", "#00a514"] })).toBe(true);
+    expect(sameLook(teal, { ...teal, intensity: 0.501 })).toBe(true);
+    expect(sameLook(teal, { ...teal, intensity: 0.52 })).toBe(false);
+    expect(sameLook(teal, { ...teal, colors: ["#00A514", "#12A594"] })).toBe(false);
+    expect(sameLook(teal, { ...teal, grain: 0.4 })).toBe(false);
+  });
+
+  it("keep a theme once, without its light or dark, and only one with colour", () => {
+    const kept = keepLook([], { ...teal, appearance: "dark" } as never);
+    expect(kept).toEqual([teal]);
+    expect(keepLook(kept, teal)).toBe(kept);
+    expect(canKeep([], { ...teal, intensity: 0 })).toBe(false);
+  });
+
+  it("hold as many as fit in a row", () => {
+    let looks = [] as ReturnType<typeof keepLook>;
+    for (let i = 0; i < MAX_LOOKS + 2; i++) looks = keepLook(looks, { ...teal, intensity: 0.1 + i / 10 });
+    expect(looks).toHaveLength(MAX_LOOKS);
+  });
+
+  it("read back what was stored, and nothing malformed", () => {
+    expect(parseLooks(JSON.stringify([teal, sunset]))).toEqual([teal, sunset]);
+    expect(parseLooks("not json")).toEqual([]);
+    expect(parseLooks(JSON.stringify({ colors: [] }))).toEqual([]);
+    expect(
+      parseLooks(JSON.stringify([{ colors: ["nope"], intensity: 1 }, { ...teal, intensity: 0 }, { colors: ["#12a594"], intensity: 2 }])),
+    ).toEqual([{ colors: ["#12A594"], intensity: 1, grain: 0 }]);
   });
 });

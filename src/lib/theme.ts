@@ -205,6 +205,60 @@ export function parseTheme(value: string | undefined): Theme {
   };
 }
 
+/** A theme kept to come back to: its colours, strength and grain. Light or
+ * dark is left as it is when one is chosen. */
+export type Look = Pick<Theme, "colors" | "intensity" | "grain">;
+
+/** As many saved looks as fit in a row of the editor. */
+export const MAX_LOOKS = 5;
+
+export function lookOf({ colors, intensity, grain }: Look): Look {
+  return { colors: [...colors], intensity, grain };
+}
+
+/** The same colours, in the same order, at the same strength and grain (to the percent). */
+export function sameLook(a: Look, b: Look): boolean {
+  const percent = (v: number) => Math.round(v * 100);
+  return (
+    a.colors.length === b.colors.length &&
+    a.colors.every((c, i) => c.toUpperCase() === b.colors[i].toUpperCase()) &&
+    percent(a.intensity) === percent(b.intensity) &&
+    percent(a.grain) === percent(b.grain)
+  );
+}
+
+/** Whether `theme` can be saved to `looks`: it has colour, isn't there already, and there is room. */
+export function canKeep(looks: Look[], theme: Look): boolean {
+  return theme.intensity > 0 && looks.length < MAX_LOOKS && !looks.some((look) => sameLook(look, theme));
+}
+
+/** `looks` with `theme` added at the end, if it can be. */
+export function keepLook(looks: Look[], theme: Look): Look[] {
+  return canKeep(looks, theme) ? [...looks, lookOf(theme)] : looks;
+}
+
+/** Stored looks, leaving out any that are malformed or have no colour. */
+export function parseLooks(value: string | undefined): Look[] {
+  let raw: unknown;
+  try {
+    raw = value ? JSON.parse(value) : [];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is Look =>
+        typeof item === "object" &&
+        item !== null &&
+        Array.isArray((item as Look).colors) &&
+        (item as Look).colors.some((c) => typeof c === "string" && hsbOf(c) !== null),
+    )
+    .map((item) => lookOf(parseTheme(JSON.stringify(item))))
+    .filter((look) => look.intensity > 0)
+    .slice(0, MAX_LOOKS);
+}
+
 // ── On the window ───────────────────────────────────────────────────────────
 
 /** Custom properties that put a theme on the window (see tokens.css and the sidebar). */
@@ -262,21 +316,49 @@ function grainTile(): string | null {
 const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 let current: Theme = DEFAULT_THEME;
 let watching = false;
+/** Where the theme goes: everything it colours is inside (see tokens.css). */
+const holder = () => document.getElementById("app") ?? document.documentElement;
+/** What is on the holder now, so only what changed is written: every write
+ * to a custom property there restyles all that is inside. */
+const written = new Map<string, string>();
+let pending: Theme | null = null;
+let frame = 0;
+
+function write(name: string, value: string | null) {
+  if ((written.get(name) ?? null) === value) return;
+  const element = holder();
+  if (value === null) {
+    written.delete(name);
+    element.style.removeProperty(name);
+  } else {
+    written.set(name, value);
+    element.style.setProperty(name, value);
+  }
+}
 
 /** Put `theme` on this window, and keep it right when the system's appearance changes. */
 export function applyTheme(theme: Theme) {
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  pending = null;
   current = theme;
-  const root = document.documentElement;
   const dark = theme.appearance === "auto" ? systemDark() : theme.appearance === "dark";
-  for (const [name, value] of Object.entries(themeProperties(theme, dark))) {
-    if (value === null) root.style.removeProperty(name);
-    else root.style.setProperty(name, value);
-  }
-  const grain = theme.intensity && theme.grain ? grainTile() : null;
-  if (grain) root.style.setProperty("--theme-grain", grain);
-  else root.style.removeProperty("--theme-grain");
+  for (const [name, value] of Object.entries(themeProperties(theme, dark))) write(name, value);
+  write("--theme-grain", theme.intensity && theme.grain ? grainTile() : null);
   if (!watching && window.matchMedia) {
     watching = true;
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(current));
   }
+}
+
+/**
+ * [applyTheme] in time for the next frame, for a drag: pointer events can
+ * come faster than frames, and restyling the window for each is wasted.
+ */
+export function applyThemeSoon(theme: Theme) {
+  pending = theme;
+  frame ||= requestAnimationFrame(() => {
+    frame = 0;
+    if (pending) applyTheme(pending);
+  });
 }

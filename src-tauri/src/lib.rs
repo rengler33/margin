@@ -4,6 +4,8 @@
 mod commands;
 mod environment;
 #[cfg(target_os = "macos")]
+mod frame_rate;
+#[cfg(target_os = "macos")]
 mod lights;
 mod menu;
 pub mod process;

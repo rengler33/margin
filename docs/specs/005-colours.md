@@ -19,6 +19,7 @@ The round button beside **Aa**, at the foot of the panel, shows the colours and 
 - **Appearance**: follow the system, light or dark. This sets the whole window's appearance, as System Settings would for Margin alone.
 - **The colour field**: dots in every hue, round a centre; the angle is the hue and the distance from the centre the saturation. Each colour is a handle on it. The big handle is the first colour and turns them all, keeping their spacing; the small ones move alone. Arrow keys move the focused handle: left and right round the field, up and down away from and towards the centre.
 - **− and +**: up to three colours. − takes out the selected colour, or the last when the big one is selected; one always stays.
+- **Saved colours**: a row above the swatches. **Default** puts Margin's own look back: no colour, no grain, following the system. **Save** keeps the colours as they are now, with their strength and grain, and shows them in the row as a round swatch; up to five fit. Choosing one puts it back and leaves light or dark as it is. A saved set is removed with the × that shows over it on hover or focus, or with Delete. Save is off while there is no colour, when these colours are saved already, or when the row is full.
 - **Swatches**: three pages, Vivid, Pastel and Neutral. A swatch moves the big handle to it and turns the others with it; a grey makes every colour that grey. The Neutral page starts with **No colour**, a dashed ring, which takes the colours off the window and keeps them for next time.
 - **The wave**: how strongly the colours show, from none at the left to a solid sidebar at the right. The wave grows taller as it goes.
 - **The dial**: grain over the side panels, from none to a fine noise.
@@ -36,6 +37,8 @@ As OpenBoard paints its sidebar (`site/theme.js`):
 ## Stored
 
 One setting, `theme`, as JSON: `colors` (one to three `#RRGGBB`), `appearance` (`auto`, `light` or `dark`), `intensity` and `grain` (0 to 1). Anything missing or malformed reads as the default: no colour, following the system.
+
+The saved sets are another, `looks`: a JSON list of `colors`, `intensity` and `grain`, oldest first. A set that is malformed or has no colour is left out when it is read.
 
 ## Not now
 

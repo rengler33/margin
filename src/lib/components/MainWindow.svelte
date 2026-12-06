@@ -33,6 +33,12 @@
 
   /** Drag a panel, leaving the other one and the document their room. */
   function resize(panel: "sidebar" | "inspector", width: number, done = false) {
+    resizing = !done;
+    app.resizePanel(panel, width, room(panel));
+    if (done) app.keepPanelWidths();
+  }
+  /** The most a panel can have, leaving the other one and the document their room. */
+  function room(panel: "sidebar" | "inspector") {
     const other =
       panel === "sidebar"
         ? showTimeline
@@ -41,9 +47,7 @@
         : app.sidebarShown
           ? app.sidebarWidth
           : 0;
-    resizing = !done;
-    app.resizePanel(panel, width, windowWidth - other - PANELS.document);
-    if (done) app.keepPanelWidths();
+    return windowWidth - other - PANELS.document;
   }
   function settle() {
     resizing = false;
@@ -397,6 +401,8 @@
       edge="right"
       label="Sidebar width"
       width={app.sidebarWidth}
+      min={PANELS.sidebar.min}
+      max={Math.max(PANELS.sidebar.min, Math.min(PANELS.sidebar.max, room("sidebar")))}
       onResize={(width) => resize("sidebar", width)}
       onCommit={settle}
       onReset={() => resize("sidebar", PANELS.sidebar.standard, true)}
@@ -453,6 +459,8 @@
       edge="left"
       label="Panel width"
       width={app.inspectorWidth}
+      min={PANELS.inspector.min}
+      max={Math.max(PANELS.inspector.min, Math.min(PANELS.inspector.max, room("inspector")))}
       onResize={(width) => resize("inspector", width)}
       onCommit={settle}
       onReset={() => resize("inspector", PANELS.inspector.standard, true)}
@@ -482,13 +490,16 @@
     display: flex;
     overflow: hidden;
   }
-  /* While a panel is being dragged, everything follows the pointer at once
-     and the pointer keeps its shape wherever it strays. */
-  .window.resizing {
-    cursor: col-resize;
-  }
+  /* While a panel is being dragged, everything follows the pointer at once.
+     (Its edge keeps the pointer's shape: see Resizer.) */
   .window.resizing :global(*) {
     transition: none !important;
+  }
+
+  /* A popover or menu open in a panel lies over the panel's edge, which
+     otherwise sits above the panel and could be grabbed through it. */
+  .slot:has(:global([role="dialog"]), :global([role="menu"])) > :global(.themed) {
+    z-index: 16;
   }
 
   /* Panels slide rather than pop. The slot keeps the panel's width so its
