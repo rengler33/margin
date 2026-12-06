@@ -123,10 +123,30 @@ function modeExtension(mode: Mode): Extension {
   ];
 }
 
-/** Switch view mode. The document, selection and undo history are untouched. */
-export function setMode(view: EditorView, mode: Mode) {
-  if (view.state.facet(modeFacet) === mode) return;
-  view.dispatch({ effects: modeCompartment.reconfigure(modeExtension(mode)) });
+/**
+ * Where the document is on screen, as an effect that puts it back after the
+ * lines change height. The cursor's line stays at the same height if it is in
+ * view; otherwise the line at the top of the window stays at the top.
+ */
+function keepPlace(view: EditorView): StateEffect<unknown> {
+  const head = view.state.selection.main.head;
+  const frame = view.scrollDOM.getBoundingClientRect();
+  const caret = view.coordsAtPos(head);
+  if (caret && caret.top >= frame.top && caret.bottom <= frame.bottom) {
+    return EditorView.scrollIntoView(head, { y: "start", yMargin: caret.top - frame.top });
+  }
+  return view.scrollSnapshot();
+}
+
+/**
+ * Switch view mode. The document, selection and undo history are untouched,
+ * and the text that was in view stays where it was. Returns whether the mode
+ * changed.
+ */
+export function setMode(view: EditorView, mode: Mode): boolean {
+  if (view.state.facet(modeFacet) === mode) return false;
+  view.dispatch({ effects: [keepPlace(view), modeCompartment.reconfigure(modeExtension(mode))] });
+  return true;
 }
 
 export interface EditorOptions {

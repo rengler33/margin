@@ -536,9 +536,21 @@
     if (ready) untrack(() => void open(id));
   });
 
+  /** Someone is typing in a field outside the document, such as a reply. */
+  function typingElsewhere(): boolean {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || view?.dom.contains(active)) return false;
+    return active.isContentEditable || active.matches("input, textarea, select");
+  }
+
+  // Switching to Edit or Raw shows the cursor where it was, unless that would
+  // take the keyboard from a field.
   $effect(() => {
     const mode = app.mode;
-    if (ready && view) setMode(view, mode);
+    if (!ready || !view) return;
+    untrack(() => {
+      if (setMode(view!, mode) && mode !== "read" && !typingElsewhere()) view!.focus();
+    });
   });
 
   const fonts = {
