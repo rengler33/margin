@@ -428,12 +428,14 @@ impl Project {
         entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
 
         // The file as first seen, and the commit listed just before it.
-        let pair = entries.windows(2).find_map(|pair| match (&pair[0].1, &pair[1].1) {
-            (TimelineEntry::Turn(turn), TimelineEntry::Commit(commit)) if turn.baseline => {
-                Some((turn.last_rev, commit.id.as_str()))
-            }
-            _ => None,
-        });
+        let pair = entries
+            .windows(2)
+            .find_map(|pair| match (&pair[0].1, &pair[1].1) {
+                (TimelineEntry::Turn(turn), TimelineEntry::Commit(commit)) if turn.baseline => {
+                    Some((turn.last_rev, commit.id.as_str()))
+                }
+                _ => None,
+            });
         let mut baseline_commit = None;
         if let (Some((rev, commit)), Some(git)) = (pair, &git) {
             let seen = store.blob_text(&store.revision(rev)?.blob_hash)?;
