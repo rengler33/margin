@@ -13,7 +13,7 @@ export interface FolderNode {
   count: number;
 }
 
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+export const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** The folder a path from the project's root is in; `""` is the root. */
 export function folderOf(relPath: string): string {
@@ -98,21 +98,26 @@ export function buildTree(files: readonly FileEntry[], folders: readonly string[
   return root;
 }
 
-/** A file found by the sidebar's filter, and where in its path the letters typed are. */
+/** A file found by what was typed in Go to File, and where in its path the letters typed are. */
 export interface FileMatch {
   file: FileEntry;
   positions: number[];
 }
 
 /**
- * Files matching a filter typed in the sidebar, best first. The filter is
+ * Files matching what was typed in Go to File, best first. Matching is
  * fuzzy, as Quick Open's is: each word typed has to be found in the path
  * with its letters in order, though not side by side ("athrd" finds
  * auth-redesign.md), and the words in any order ("rollout auth" finds
  * auth/rollout.md). A word found in the file's name counts for more than
- * one found only across its folders.
+ * one found only across its folders. Files that match equally well are in
+ * `prefer`'s order where it has one, and otherwise by name.
  */
-export function filterFiles(files: readonly FileEntry[], query: string): FileMatch[] {
+export function filterFiles(
+  files: readonly FileEntry[],
+  query: string,
+  prefer: (a: FileEntry, b: FileEntry) => number = () => 0,
+): FileMatch[] {
   const terms = query.split(/\s+/).filter(Boolean);
   if (!terms.length) return files.map((file) => ({ file, positions: [] }));
   const found: Array<FileMatch & { score: number }> = [];
@@ -140,14 +145,23 @@ export function filterFiles(files: readonly FileEntry[], query: string): FileMat
     found.push({ file, score, positions: [...positions].sort((a, b) => a - b) });
   }
   return found
-    .sort((a, b) => b.score - a.score || byName.compare(a.file.relPath, b.file.relPath))
+    .sort(
+      (a, b) =>
+        b.score - a.score || prefer(a.file, b.file) || byName.compare(a.file.relPath, b.file.relPath),
+    )
     .map(({ file, positions }) => ({ file, positions }));
 }
 
+/** A run of text that was, or wasn't, matched by what was typed. */
+export interface Part {
+  text: string;
+  hit: boolean;
+}
+
 /** `text` cut into the runs that are and aren't at `positions`, for showing what matched. */
-export function highlighted(text: string, positions: readonly number[]): Array<{ text: string; hit: boolean }> {
+export function highlighted(text: string, positions: readonly number[]): Part[] {
   const hits = new Set(positions);
-  const parts: Array<{ text: string; hit: boolean }> = [];
+  const parts: Part[] = [];
   for (let i = 0; i < text.length; i++) {
     const hit = hits.has(i);
     const last = parts[parts.length - 1];

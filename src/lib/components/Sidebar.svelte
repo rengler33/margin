@@ -1,8 +1,8 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
-  import { fileName, plural, shortcut } from "../format";
-  import { buildTree, canMove, extraFolders, filterFiles, foldersIn, highlighted, type FolderNode } from "../tree";
+  import { fileName, plural } from "../format";
+  import { buildTree, canMove, extraFolders, foldersIn, type FolderNode } from "../tree";
   import type { FileEntry, Moving, NewEntry, TreeItem } from "../types";
   import Icon from "./Icon.svelte";
   import NameField from "./NameField.svelte";
@@ -22,33 +22,14 @@
     onMove: (item: Moving, into: string) => void;
   } = $props();
 
-  let filterInput = $state<HTMLInputElement>();
-
   const project = $derived(app.project);
   const files = $derived(project?.files ?? []);
   const tree = $derived(
     buildTree(files, extraFolders(project?.folders ?? [], app.allFolders, app.made)),
   );
-  const filtered = $derived(app.filter.trim() ? filterFiles(files, app.filter) : null);
   const folders = $derived(foldersIn(tree));
   /** Whether any folder in the list is open, for Collapse Folders. */
   const anyOpen = $derived(folders.some((f) => !app.folderClosed(f.path, f.count === 0)));
-
-  export function focusFilter() {
-    filterInput?.focus();
-    filterInput?.select();
-  }
-
-  function onFilterKey(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      app.filter = "";
-      filterInput?.blur();
-    } else if (event.key === "Enter" && filtered?.length) {
-      onSelect(filtered[0].file.id);
-      app.filter = "";
-      filterInput?.blur();
-    }
-  }
 
   // Where there are no traffic lights, the panel's top row is free for the
   // project switcher; on macOS it sits under them.
@@ -108,8 +89,7 @@
 
   function onRowDown(event: PointerEvent, item: Moving) {
     // Control-click is a right-click on a Mac.
-    // While filtering there are no folders to drop on.
-    if (event.button !== 0 || event.ctrlKey || project?.kind !== "folder" || filtered) return;
+    if (event.button !== 0 || event.ctrlKey || project?.kind !== "folder") return;
     press = { item, row: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
     window.addEventListener("pointermove", onDragMove);
     window.addEventListener("pointerup", onDragEnd);
@@ -231,9 +211,6 @@
    * the folder's name, so the file and its git mark, in the 17px before
    * the name, both sit clearly inside the folder. */
   const FILE_INSET = 51;
-  /* Files have no icon of their own: only folders do. A flat list of files
-   * still leaves room on the left for a git mark. */
-  const GUTTER = 20;
   /* Files at the top of the project start where the folders' icons do. */
   const ROOT_INSET = 26;
 </script>
@@ -257,7 +234,6 @@
   label: string,
   git: boolean,
   into: string | null = null,
-  hits: number[] = [],
 )}
   <button
     class="row file"
@@ -281,11 +257,7 @@
         {file.gitStatus === "untracked" ? "U" : "M"}
       </span>
     {/if}
-    <!-- What the filter matched, in bold. -->
-    <span class="label"
-      >{#if hits.length}{#each highlighted(label, hits) as part, i (i)}{#if part.hit}<b>{part.text}</b
-          >{:else}{part.text}{/if}{/each}{:else}{label}{/if}</span
-    >
+    <span class="label">{label}</span>
     {@render signals(file)}
   </button>
 {/snippet}
@@ -382,22 +354,6 @@
           {@render hideButton()}
         </div>
       {/if}
-
-      {#if project.kind === "folder"}
-        <label class="filter">
-          <Icon name="search" size={14} stroke={1.6} />
-          <input
-            bind:this={filterInput}
-            bind:value={app.filter}
-            onkeydown={onFilterKey}
-            placeholder="Filter markdown files"
-            aria-label="Filter markdown files"
-            spellcheck="false"
-            autocomplete="off"
-          />
-          {#if !app.filter}<kbd>{shortcut(backend.platform, "⌘P")}</kbd>{/if}
-        </label>
-      {/if}
     </div>
 
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the list's
@@ -409,71 +365,63 @@
       class:dragging={drag !== null}
       oncontextmenu={(event) => menu(event, { type: "project" })}
     >
-      {#if filtered}
-        {#each filtered as match (match.file.id)}
-          {@render fileRow(match.file, GUTTER, match.file.relPath, true, null, match.positions)}
-        {:else}
-          <p class="none">No files match “{app.filter.trim()}”</p>
+      {#if app.unread.length}
+        <h2>Needs your attention</h2>
+        {#each app.unread as file (file.id)}
+          {@render fileRow(file, 8, fileName(file.relPath), false)}
         {/each}
-      {:else}
-        {#if app.unread.length}
-          <h2>Needs your attention</h2>
-          {#each app.unread as file (file.id)}
-            {@render fileRow(file, 8, fileName(file.relPath), false)}
-          {/each}
-        {/if}
+      {/if}
 
-        <!-- The project's tree; a drop anywhere on it that isn't on a folder
-             or in one goes to the top. -->
-        <div class="tree" class:drop={dropInto === ""} data-into={project.kind === "folder" ? "" : null}>
-          <div class="heading" class:spaced={app.unread.length > 0}>
-            <h2>{project.kind === "file" ? "File" : "Project"}</h2>
-            {#if project.kind === "folder"}
-              <button
-                class="tool"
-                aria-label="Collapse folders"
-                title="Collapse Folders"
-                disabled={!anyOpen}
-                onclick={() => app.collapseFolders(folders.map((f) => f.path))}
-              >
-                <Icon name="collapse" size={14} stroke={1.6} />
-              </button>
-              <button
-                class="tool"
-                class:on={app.allFolders}
-                aria-pressed={app.allFolders}
-                aria-label="Show all folders"
-                title={app.allFolders ? "Hide Folders Without Markdown" : "Show All Folders"}
-                onclick={() => app.toggleAllFolders()}
-              >
-                <Icon name="folders" size={15} stroke={1.5} />
-              </button>
-              <button
-                class="tool"
-                aria-label="New file or folder"
-                title="New File or Folder"
-                aria-expanded={menuFor === "add"}
-                onclick={(event) => menu(event, { type: "add" })}
-              >
-                <Icon name="plus" size={14} stroke={1.8} />
-              </button>
-            {/if}
-          </div>
-          {#if app.naming}
-            {@render naming(app.naming, "", "folder", 8)}
-          {/if}
-          {@render folderRows(tree, 0)}
-          {#if app.naming}
-            {@render naming(app.naming, "", "file", ROOT_INSET - 7)}
-          {/if}
-          {#each tree.files as file (file.id)}
-            {@render fileRow(file, ROOT_INSET, fileName(file.relPath), true, "")}
-          {/each}
-          {#if !files.length && !app.naming}
-            <p class="none">No markdown files in this folder yet.</p>
+      <!-- The project's tree; a drop anywhere on it that isn't on a folder
+           or in one goes to the top. -->
+      <div class="tree" class:drop={dropInto === ""} data-into={project.kind === "folder" ? "" : null}>
+        <div class="heading" class:spaced={app.unread.length > 0}>
+          <h2>{project.kind === "file" ? "File" : "Project"}</h2>
+          {#if project.kind === "folder"}
+            <button
+              class="tool"
+              aria-label="Collapse folders"
+              title="Collapse Folders"
+              disabled={!anyOpen}
+              onclick={() => app.collapseFolders(folders.map((f) => f.path))}
+            >
+              <Icon name="collapse" size={14} stroke={1.6} />
+            </button>
+            <button
+              class="tool"
+              class:on={app.allFolders}
+              aria-pressed={app.allFolders}
+              aria-label="Show all folders"
+              title={app.allFolders ? "Hide Folders Without Markdown" : "Show All Folders"}
+              onclick={() => app.toggleAllFolders()}
+            >
+              <Icon name="folders" size={15} stroke={1.5} />
+            </button>
+            <button
+              class="tool"
+              aria-label="New file or folder"
+              title="New File or Folder"
+              aria-expanded={menuFor === "add"}
+              onclick={(event) => menu(event, { type: "add" })}
+            >
+              <Icon name="plus" size={14} stroke={1.8} />
+            </button>
           {/if}
         </div>
-      {/if}
+        {#if app.naming}
+          {@render naming(app.naming, "", "folder", 8)}
+        {/if}
+        {@render folderRows(tree, 0)}
+        {#if app.naming}
+          {@render naming(app.naming, "", "file", ROOT_INSET - 7)}
+        {/if}
+        {#each tree.files as file (file.id)}
+          {@render fileRow(file, ROOT_INSET, fileName(file.relPath), true, "")}
+        {/each}
+        {#if !files.length && !app.naming}
+          <p class="none">No markdown files in this folder yet.</p>
+        {/if}
+      </div>
     </nav>
 
     {#if project.git}
@@ -609,37 +557,6 @@
   }
   .updown {
     color: var(--text-2);
-  }
-
-  .filter {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 9px;
-    border-radius: var(--radius-control);
-    background: var(--fill-quiet);
-    color: var(--text-2);
-  }
-  .filter:focus-within {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
-  }
-  .filter input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text);
-    cursor: text;
-  }
-  .filter input::placeholder {
-    color: var(--text-2);
-  }
-  kbd {
-    font: inherit;
-    font-size: 11px;
   }
 
   nav {
@@ -827,10 +744,6 @@
   }
   .row.file {
     position: relative;
-  }
-  /* The letters the filter matched, as Spotlight marks them. */
-  .label b {
-    font-weight: 650;
   }
   .row.file .label {
     flex: 0 1 auto;

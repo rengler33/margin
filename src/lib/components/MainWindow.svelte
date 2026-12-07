@@ -6,6 +6,7 @@
   import type { Checkpoint } from "../review/checkpoints";
   import type { AgentState, FileChange, Moving, NewEntry, ProjectState } from "../types";
   import Editor from "./Editor.svelte";
+  import GoToFile from "./GoToFile.svelte";
   import InspectorPanel from "./InspectorPanel.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import ReviewPane from "./ReviewPane.svelte";
@@ -18,7 +19,6 @@
   import VersionPane from "./VersionPane.svelte";
 
   let editor = $state<Editor>();
-  let sidebar = $state<Sidebar>();
   let inspector = $state<InspectorPanel>();
   let projectMenu = $state(false);
   // ── Panel widths ──────────────────────────────────────────────────────────
@@ -172,7 +172,8 @@
   }
 
   /** A file made in the sidebar is empty and open: it is there to be
-   * written in, so the document goes to Edit and takes the keyboard. */
+   * written in, so the document goes to Edit and takes the keyboard. One
+   * gone to from the document with Go to File takes the keyboard too. */
   let writeIn = $state<number | null>(null);
   /** Something was dropped on a folder in the sidebar. What is typed in the
    * open file is saved first, to where it is; if it moved, it is opened
@@ -211,6 +212,40 @@
     requestAnimationFrame(() => editor?.focus());
   });
 
+  // ── Go to File ────────────────────────────────────────────────────────────
+  let goingToFile = $state(false);
+  /** What had the keyboard when Go to File opened, to give it back to. */
+  let cameFrom: HTMLElement | null = null;
+
+  function toggleGoToFile() {
+    if (goingToFile) return closeGoToFile();
+    // A sheet has the window to itself.
+    if (!app.project || app.choosingSession) return;
+    projectMenu = false;
+    cameFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    goingToFile = true;
+  }
+
+  /** `taken`: something else took the keyboard from it, and keeps it. */
+  function closeGoToFile(taken = false) {
+    if (!goingToFile) return;
+    goingToFile = false;
+    if (!taken && cameFrom?.isConnected) cameFrom.focus();
+    cameFrom = null;
+  }
+
+  function goTo(id: number) {
+    // The keyboard stays in the document if that is where it was, though
+    // the document is now another one.
+    const typing = cameFrom?.closest(".editor") != null;
+    if (typing && id !== app.doc?.fileId) {
+      cameFrom = null;
+      writeIn = id;
+    }
+    closeGoToFile();
+    app.select(id);
+  }
+
   function onMenu(id: string) {
     switch (id) {
       case "new-file":
@@ -242,9 +277,8 @@
       case "toggle-inspector":
         app.togglePanel();
         break;
-      case "filter-files":
-        if (!app.sidebar) app.toggleSidebar();
-        requestAnimationFrame(() => sidebar?.focusFilter());
+      case "go-to-file":
+        toggleGoToFile();
         break;
       case "reading-settings":
         // The control lives at the foot of the right-hand panel.
@@ -295,7 +329,7 @@
     "1": "mode-read",
     "2": "mode-live",
     "3": "mode-source",
-    p: "filter-files",
+    p: "go-to-file",
     ",": "reading-settings",
     y: "show-history",
     f: "find",
@@ -391,7 +425,6 @@
 >
   <div class="slot left" class:closed={!app.sidebarShown} inert={!app.sidebarShown}>
     <Sidebar
-      bind:this={sidebar}
       onSelect={selectFile}
       onSwitchProject={() => (projectMenu = true)}
       onCreated={fileCreated}
@@ -469,6 +502,10 @@
 
   {#if projectMenu}
     <ProjectMenu onClose={() => (projectMenu = false)} onOpen={replaceProject} />
+  {/if}
+
+  {#if goingToFile}
+    <GoToFile onSelect={goTo} onClose={closeGoToFile} />
   {/if}
 
   {#if app.choosingSession}

@@ -1,6 +1,7 @@
 /** Window-level state for the main window. */
 
 import { backend } from "./ipc";
+import { visited } from "./gotofile";
 import { rememberedFile, rememberFile } from "./lastfile";
 import { applyTheme, applyThemeSoon, DEFAULT_THEME, parseLooks, parseTheme, type Look, type Theme } from "./theme";
 import type { Checkpoint } from "./review/checkpoints";
@@ -86,7 +87,6 @@ class App {
   /** The stored theme as last read or written, so a save coming back from
    * the backend doesn't undo a change made since. */
   private storedTheme: string | undefined;
-  filter = $state("");
   /** The document currently loaded in the editor. */
   doc = $state<DocInfo | null>(null);
   /** The comparison being reviewed, when the window is in review. */
@@ -152,6 +152,10 @@ class App {
   /** The document Back would return to, if there is one. */
   backTarget = $derived<FileEntry | null>(this.destination("back"));
   forwardTarget = $derived<FileEntry | null>(this.destination("forward"));
+
+  /** The files visited in this window, the latest first: what Go to File
+   * lists before the rest. */
+  recent = $state.raw<number[]>([]);
 
   private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -351,13 +355,13 @@ class App {
       this.endReview();
       this.asOf = null;
       this.timeline = null;
-      this.filter = "";
       this.collapsed = new Set();
       this.opened = new Set();
       this.made = new Set();
       this.naming = null;
       this.selectedId = null;
       this.trail = emptyTrail();
+      this.recent = [];
       this.agent = null;
       this.choosingSession = false;
     }
@@ -405,6 +409,7 @@ class App {
       this.activeThread = null;
       this.asOf = null;
     }
+    this.recent = visited(this.recent, this.selectedId, id);
     this.selectedId = id;
     const file = this.project?.files.find((f) => f.id === id);
     if (this.project && file) rememberFile(this.project.id, file.relPath);
@@ -451,7 +456,6 @@ class App {
   startNew(kind: NewEntry["kind"], folder?: string) {
     if (this.project?.kind !== "folder") return;
     const into = folder ?? folderOf(this.selected?.relPath ?? "");
-    this.filter = "";
     // Twice, when it is on but crowded out by the panel on the right.
     if (!this.sidebar) this.toggleSidebar();
     if (!this.sidebarShown) this.toggleSidebar();

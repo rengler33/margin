@@ -2,6 +2,16 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-07 — Go to File
+
+- **⌘P is Go to File** (spec 006), a field over the window as in Zed and VS Code. It had focused the sidebar's filter, which meant showing the sidebar to change files and left the choosing to the pointer or to Return on the first match.
+- **The sidebar's filter is taken out for now**: the field, View ▸ Filter Files… and the filtered list. It was first moved to ⌥⌘F (not ⌘M, which minimises the window on a Mac), then removed the same day at the owner's request. Its matching (`filterFiles`, 2026-12-06 below) is what Go to File uses. Spec 003's lines about a filtered list no longer apply.
+- **Opaque, and the window isn't dimmed.** Glass is for what floats over the document all the time. Over the sidebar on a Mac the window itself shows through, and a field you read file names in shouldn't have that behind it. It is drawn as the other popovers are.
+- **With nothing typed, the file you were in before is first**, so ⌘P and Return goes between two files. The visited order is the window's and isn't stored: after a relaunch the list is the project by path until you have been somewhere.
+- **Recency only breaks ties.** A better match always comes before a file visited later. Weighing the two together, as VS Code does, makes the order harder to predict from what was typed.
+- **A second ⌘P closes it**, as in Zed. VS Code moves down a row instead, for holding ⌘ and tapping P through recent files; the first row already being the last file covers the common case.
+- Seen in Chrome against the mock, light and dark. In a debug build on a Mac Go ▸ Go to File… is there with ⌘P, but choosing it wasn't watched in the app; the e2e check is Linux only and not run here.
+
 ## 2026-12-06 — a fuzzy file filter
 
 - **The sidebar's filter matches as Quick Open does.** Each word typed has to be found in the file's path with its letters in order but not side by side, so "athrd" finds `auth-redesign.md`; the words can come in any order, as before. It had needed each word as typed, letter for letter.

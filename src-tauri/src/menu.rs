@@ -62,7 +62,7 @@ const FORWARDED: &[&str] = &[
     "mode-source",
     "toggle-sidebar",
     "toggle-inspector",
-    "filter-files",
+    "go-to-file",
     "reading-settings",
     "mark-read",
     "review-changes",
@@ -143,7 +143,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "Toggle Inspector",
                 Some(if mac { "Cmd+Alt+0" } else { "Ctrl+Alt+0" }),
             )?,
-            &item("filter-files", "Filter Files…", Some("CmdOrCtrl+P"))?,
             &item(TOGGLE_ALL_FOLDERS, "Toggle All Folders", None)?,
             &separator()?,
             &item("reading-settings", "Reading Settings…", Some("CmdOrCtrl+,"))?,
@@ -168,6 +167,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "Forward",
                 Some(if mac { "Cmd+Ctrl+Right" } else { "Alt+Right" }),
             )?,
+            &separator()?,
+            &item("go-to-file", "Go to File…", Some("CmdOrCtrl+P"))?,
         ],
     )?;
 

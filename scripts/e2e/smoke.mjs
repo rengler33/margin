@@ -72,6 +72,60 @@ try {
     what: "the readme to load again",
   });
 
+  // ── Go to File ──────────────────────────────────────────────────────────
+  // ⌘P is the native menu's, which can't be pressed from here; ask as the
+  // menu does, with the event the shell sends.
+  const goToFile = async () => {
+    await page.run(
+      `await window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "menu", payload: "go-to-file" });`,
+    );
+    await page.waitFor(`document.activeElement?.matches('[aria-label="Go to file"] input')`, {
+      what: "Go to File, with the keyboard in its field",
+    });
+  };
+  const press = (key) =>
+    page.run(
+      `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));`,
+    );
+  const chosen = () => text('#go-to-file-list [aria-selected="true"] .name');
+  const closed = () =>
+    page.waitFor(`!document.querySelector('[aria-label="Go to file"]')`, { what: "Go to File to close" });
+  await goToFile();
+  check("Go to File starts on the file before this one", (await chosen()) === "guide.md", await chosen());
+  await page.run(`document.execCommand("insertText", false, "rdme");`);
+  await page.waitFor(`document.querySelectorAll("#go-to-file-list .row").length === 1`, { what: "one match" });
+  check(
+    "it finds a file by letters of its name, and marks them",
+    (await chosen()) === "README.md" &&
+      (await page.evaluate(`[...document.querySelectorAll("#go-to-file-list .row b")].map((b) => b.textContent).join("")`)) === "RDME",
+  );
+  await page.run(`document.activeElement.select(); document.execCommand("delete");`);
+  await page.waitFor(`document.querySelectorAll("#go-to-file-list .row").length === 2`, { what: "every file again" });
+  await press("ArrowDown");
+  await page.waitFor(`document.querySelector('#go-to-file-list [aria-selected="true"] .name')?.textContent === "README.md"`, {
+    what: "the second row to be chosen",
+  });
+  await press("ArrowDown");
+  await page.waitFor(`document.querySelector('#go-to-file-list [aria-selected="true"] .name')?.textContent === "guide.md"`, {
+    what: "the choice to come round to the first row",
+  });
+  check("the arrow keys move the choice, and come round at the end", true);
+  await press("Escape");
+  await closed();
+  check("Escape closes it and opens nothing", (await title()) === "README.md", await title());
+  await goToFile();
+  await press("Enter");
+  await showing("guide.md");
+  await closed();
+  check("Return opens the chosen file", true);
+  await goToFile();
+  check("the file just left is now first", (await chosen()) === "README.md", await chosen());
+  await press("Enter");
+  await showing("README.md");
+  await page.waitFor(`document.querySelector(".cm-content")?.textContent.includes("Example")`, {
+    what: "the readme to load once more",
+  });
+
   // ── Type, autosave ──────────────────────────────────────────────────────
   check("switches to Edit mode", await click(".toolbar .segmented button", "Edit"));
   await page.waitFor(`!!document.querySelector(".md-mode-live")`);
