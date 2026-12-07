@@ -23,10 +23,11 @@ jobs:
         with:
           node-version: lts/*
           cache: pnpm
-      # One app for both Apple silicon and Intel.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      # The version in rust-toolchain.toml, for both Apple silicon and Intel:
+      # one app runs on either.
+      - run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile

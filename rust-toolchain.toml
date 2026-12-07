@@ -1,0 +1,5 @@
+# The Rust that builds Margin, for rustup, CI and anything else that calls
+# cargo here (an Xcode build step included). The lockfile needs 1.95 or later.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
