@@ -1,6 +1,6 @@
 # Margin
 
-A Mac-first app for reading, editing and reviewing the markdown specs you write with AI — with comment threads and turn-by-turn history that never touch your repo.
+An app for reading, editing and reviewing the markdown specs you write with AI — with comment threads and turn-by-turn history that won't show in your repo.
 
 ![Margin's main window: the file sidebar, a spec open in Read mode with two highlighted passages, and their comment threads in the panel on the right](docs/images/main-window.png)
 
