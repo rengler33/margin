@@ -2,6 +2,13 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-07 — long documents scroll to their end
+
+- **Reduce Motion turns transitions off. It used to shorten them.** With Reduce Motion on, every element had `transition-duration: 0.01ms`, and `transition-property` is `all` unless something says otherwise. So any property set from script began a transition, and until the next frame the element kept its old computed value and its old layout. `display` can't be transitioned, so it alone applied at once. The rule is now `transition: none`. Animations keep their 0.01 ms: they only run where one is declared.
+- **That rule was the "two WebKit bugs" of 2026-12-05.** A spacer kept its old height, and lines kept the old mode's font, because each was in the middle of a transition. It showed on a Mac with Reduce Motion on, and not in headless WebKit or Chrome, which don't ask for reduced motion. Either does it when told to.
+- **The spacer rebuild is gone (`gaps.ts`), and it was what stopped the scrolling.** It hid each stale spacer for one forced layout. With the spacers hidden the document is only as tall as the lines drawn, so the browser moved the scroll position back to fit, and it stayed there when the spacers came back. With Reduce Motion on, every scroll left the spacers stale, so a long document could not be scrolled past about 1,500 px by wheel, scrollbar or key.
+- In the real app with Reduce Motion on, a 3,800-line document: before, scrolling by script in 400 px steps stalled between 1,450 and 1,900 px, and a jump to the end came back to 1,640. After, both reach the last line, no spacer is stale in any frame, and switching between Read, Edit and Raw lands where it did. Headless WebKit and Chrome with reduced motion emulated, against the mock, stall and recover the same way. Not tried by hand with a trackpad: wheel events sent to the test window never reached the page. The e2e check is Linux only and not run here.
+
 ## 2026-12-07 — Go to File
 
 - **⌘P is Go to File** (spec 006), a field over the window as in Zed and VS Code. It had focused the sidebar's filter, which meant showing the sidebar to change files and left the choosing to the pointer or to Return on the first match.

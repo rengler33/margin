@@ -29,7 +29,6 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
-import { gapLayout } from "./gaps";
 import { imageResolver, linkHandler, livePreview, modeFacet } from "./preview";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
@@ -431,7 +430,6 @@ export function documentExtensions(mode: Mode, fill = true): Extension {
     EditorState.tabSize.of(4),
     baseTheme,
     fill ? fillTheme : [],
-    gapLayout,
     livePreview(),
     modeCompartment.of(modeExtension(mode)),
   ];

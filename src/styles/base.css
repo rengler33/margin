@@ -203,11 +203,16 @@ input:focus-visible,
   font-weight: 600;
 }
 
+/* Reduce Motion turns transitions off. It must not shorten them instead: a
+   transition of any length, on every element and every property, means a
+   style set from script is not laid out until the next frame, and code that
+   sets a size and then measures gets the old one. CodeMirror does exactly
+   that with the spacers standing in for text it hasn't drawn. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     animation-duration: 0.01ms !important;
   }
 }
