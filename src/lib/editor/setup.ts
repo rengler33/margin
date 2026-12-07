@@ -247,7 +247,6 @@ export async function setMode(view: EditorView, mode: Mode, options: { focus?: b
   view.dispatch({
     effects: [place ? scrollTo(place) : view.scrollSnapshot(), modeCompartment.reconfigure(modeExtension(mode))],
   });
-  restyle(view);
   if (options.focus && mode !== "read" && !view.hasFocus) focusInPlace(view);
 
   // However long it takes, the window isn't left showing the old mode.
@@ -356,24 +355,6 @@ function backgroundBehind(element: HTMLElement): string {
     if (colour && colour !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(colour)) return colour;
   }
   return "Canvas";
-}
-
-/**
- * Lay the document out afresh in its new mode. WebKit, as WKWebView ships
- * it on macOS, doesn't always restyle the lines when the mode's class
- * changes on the editor: for a frame or more they keep the old mode's font
- * and size, so CodeMirror measures them wrong and the text and cursor jump
- * once they catch up. Rebuilding the boxes restyles them at once; it happens
- * within this task, so the page is never painted without them.
- */
-function restyle(view: EditorView) {
-  const scroller = view.scrollDOM;
-  const top = scroller.scrollTop;
-  // CodeMirror's own style for the scroller is `!important`.
-  scroller.style.setProperty("display", "none", "important");
-  void scroller.offsetHeight;
-  scroller.style.removeProperty("display");
-  scroller.scrollTop = top;
 }
 
 /**
