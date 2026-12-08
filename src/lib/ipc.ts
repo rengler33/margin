@@ -117,6 +117,9 @@ export interface Backend {
   /** Runs before the window closes; the close waits for it. */
   onCloseRequested(handler: () => Promise<void>): Promise<Unlisten>;
   openExternal(url: string): Promise<void>;
+  /** Open one of the project's files that isn't markdown (its path from
+   * the root) in the application the system has for it. */
+  openOtherFile(path: string): Promise<void>;
   /** Show the right-click menu for something in the sidebar, at the
    * pointer: New File, New Folder, Reveal in Finder (or what the platform
    * calls it), and for the list itself, Show All Folders. Choosing New File
@@ -218,6 +221,7 @@ async function tauriBackend(): Promise<Backend> {
         await Promise.race([handler().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       }),
     openExternal: (url) => opener.openUrl(url),
+    openOtherFile: (path) => invoke("open_other_file", { path }),
     treeMenu: (item) => invoke("tree_menu", { item }),
     assetUrl: (path) => convertFileSrc(path),
     reportError: (message) => void invoke("report_error", { message }).catch(() => {}),

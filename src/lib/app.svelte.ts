@@ -121,6 +121,8 @@ class App {
   opened = $state<Set<string>>(new Set());
   /** The sidebar lists the folders with no markdown in them too. */
   allFolders = $state(false);
+  /** The sidebar lists the files that aren't markdown too. */
+  allFiles = $state(false);
   /** Folders made in this window. They are listed although they hold no
    * markdown yet: otherwise they would vanish as they were made. */
   made = $state<Set<string>>(new Set());
@@ -181,6 +183,7 @@ class App {
     this.applySetting("sidebarWidth", stored.sidebarWidth);
     this.applySetting("inspectorWidth", stored.inspectorWidth);
     this.applySetting("allFolders", stored.allFolders);
+    this.applySetting("allFiles", stored.allFiles);
     this.applySetting("theme", stored.theme);
     this.applySetting("looks", stored.looks);
   }
@@ -218,6 +221,9 @@ class App {
           break;
         case "allFolders":
           this.allFolders = value === "true";
+          break;
+        case "allFiles":
+          this.allFiles = value === "true";
           break;
         case "theme":
           if (value === this.storedTheme) break;
@@ -479,6 +485,11 @@ class App {
   toggleAllFolders() {
     this.allFolders = !this.allFolders;
     this.persist("allFolders", String(this.allFolders));
+  }
+
+  toggleAllFiles() {
+    this.allFiles = !this.allFiles;
+    this.persist("allFiles", String(this.allFiles));
   }
 
   /** Start naming a new file or folder in the sidebar. With no folder

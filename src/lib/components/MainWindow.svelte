@@ -257,6 +257,9 @@
       case "toggle-all-folders":
         app.toggleAllFolders();
         break;
+      case "toggle-all-files":
+        app.toggleAllFiles();
+        break;
       case "save":
         void editor?.flush();
         break;

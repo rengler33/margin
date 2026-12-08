@@ -44,6 +44,7 @@ pub fn run() {
             commands::remove_recent_file,
             commands::read_file,
             commands::tree_menu,
+            commands::open_other_file,
             commands::create_file,
             commands::create_folder,
             commands::move_file,

@@ -506,10 +506,29 @@ export function mockBackend(): Backend {
 
   // Folders with no markdown in them, as a code project has.
   const bareFolders = new Set(["scripts", "src", "src/api", "src/api/handlers", "src/auth", "src/db", "tests"]);
+  // The files that aren't markdown, as a code project has.
+  let otherFiles = [
+    ".gitignore",
+    "package.json",
+    "tsconfig.json",
+    "docs/rollout-budget.xlsx",
+    "docs/token-flow.png",
+    "scripts/deploy.sh",
+    "specs/auth-threat-model.pdf",
+    "src/index.ts",
+    "src/api/handlers/login.ts",
+    "src/api/handlers/refresh.ts",
+    "src/api/router.ts",
+    "src/auth/session.ts",
+    "src/auth/tokens.ts",
+    "src/db/schema.sql",
+    "tests/auth.test.ts",
+  ];
   const folders = (): string[] => {
     const all = new Set(bareFolders);
-    for (const file of files.values()) {
-      const parts = file.entry.relPath.split("/").slice(0, -1);
+    const paths = [...otherFiles, ...[...files.values()].map((file) => file.entry.relPath)];
+    for (const path of paths) {
+      const parts = path.split("/").slice(0, -1);
       parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join("/")));
     }
     return [...all].sort();
@@ -527,6 +546,7 @@ export function mockBackend(): Backend {
   };
   const taken = (path: string) =>
     folders().some((f) => f.toLowerCase() === path.toLowerCase()) ||
+    otherFiles.some((f) => f.toLowerCase() === path.toLowerCase()) ||
     [...files.values()].some((f) => f.entry.relPath.toLowerCase() === path.toLowerCase());
 
   /** As the engine moves a file or folder: `apply` moves what is at `from`
@@ -555,6 +575,7 @@ export function mockBackend(): Backend {
       .map((f) => ({ ...f.entry, unread: isUnread(f), openThreads: openThreads(f.entry.id) }))
       .sort((a, b) => a.relPath.localeCompare(b.relPath)),
     folders: folders(),
+    otherFiles: [...otherFiles].sort(),
     git: {
       branch: "main",
       head: "a3f91c2",
@@ -900,6 +921,7 @@ export function mockBackend(): Backend {
             bareFolders.add(moved);
           }
         }
+        otherFiles = otherFiles.map((file) => movedPath(file, path, to) ?? file);
       });
     },
 
@@ -1139,6 +1161,11 @@ export function mockBackend(): Backend {
     onCloseRequested: async () => () => {},
     openExternal: async (url) => {
       window.open(url, "_blank", "noopener");
+    },
+    // A browser has no application to hand a file to.
+    openOtherFile: async (path) => {
+      if (!otherFiles.includes(path)) throw new Error(`${path} doesn't exist`);
+      console.info(`open ${path}`);
     },
     // A native menu; a browser has none to show.
     treeMenu: async () => {},

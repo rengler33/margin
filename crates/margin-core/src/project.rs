@@ -42,8 +42,18 @@ pub struct Project {
     kind: ProjectKind,
     /// For single-file projects, the file's name inside `root`.
     single: Option<String>,
-    /// Every folder the last scan walked, as paths from `root`.
-    folders: Mutex<Vec<String>>,
+    /// What the last scan found besides markdown.
+    rest: Mutex<Rest>,
+}
+
+/// The rest of a project, as paths from its root: what the sidebar can list
+/// around the markdown.
+#[derive(Debug, Default, Clone)]
+struct Rest {
+    /// Every folder the scan walked, sorted.
+    folders: Vec<String>,
+    /// Every file that isn't markdown, sorted.
+    others: Vec<String>,
 }
 
 /// Who a change found on disk is attributed to.
@@ -136,7 +146,7 @@ impl Project {
             root,
             kind: row.kind,
             single,
-            folders: Mutex::new(Vec::new()),
+            rest: Mutex::new(Rest::default()),
         }
     }
 
@@ -220,7 +230,7 @@ impl Project {
         baseline: bool,
     ) -> Result<Vec<FileChange>> {
         let scan = self.scan()?;
-        self.remember_folders(&scan);
+        self.remember_rest(&scan);
         let git = GitRepo::discover(&self.root);
         let head = git.as_ref().and_then(|g| g.head_hex());
         let pass = Pass {
@@ -599,6 +609,7 @@ impl Project {
             })
             .collect();
 
+        let rest = self.rest();
         Ok(ProjectState {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -606,7 +617,8 @@ impl Project {
             display_path: fsutil::display_path(&self.path),
             kind: self.kind,
             files,
-            folders: self.folders(),
+            folders: rest.folders,
+            other_files: rest.others,
             git: git.as_ref().map(|g| GitInfo {
                 branch: g.branch(),
                 head: g.head_hex().map(|h| h[..7.min(h.len())].to_string()),
@@ -618,16 +630,14 @@ impl Project {
 
     // ── Folders, and making files and folders ───────────────────────────────
 
-    fn folders(&self) -> Vec<String> {
-        self.folders
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    fn rest(&self) -> Rest {
+        self.rest.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Keep the folders a scan walked, for [`Project::state`]. A single file
-    /// has none: the folder it is in isn't the project.
-    fn remember_folders(&self, scan: &Scan) {
+    /// Keep the folders a scan walked and the other files it passed, for
+    /// [`Project::state`]. A single file has neither: the folder it is in
+    /// isn't the project.
+    fn remember_rest(&self, scan: &Scan) {
         let mut folders: Vec<String> = match self.single {
             Some(_) => Vec::new(),
             None => scan
@@ -638,7 +648,26 @@ impl Project {
                 .collect(),
         };
         folders.sort();
-        *self.folders.lock().unwrap_or_else(|e| e.into_inner()) = folders;
+        *self.rest.lock().unwrap_or_else(|e| e.into_inner()) = Rest {
+            folders,
+            others: scan.others.clone(),
+        };
+    }
+
+    /// Where one of the project's files that isn't markdown is on disk, for
+    /// the application that opens it. `rel` is its path from the root, and
+    /// has to be one the last scan listed: nothing `.gitignore` hides, and
+    /// nothing outside the project.
+    pub fn other_file_path(&self, rel: &str) -> Result<PathBuf> {
+        let abs = self.abs_path(rel);
+        let rest = self.rest.lock().unwrap_or_else(|e| e.into_inner());
+        match rest
+            .others
+            .binary_search_by(|other| other.as_str().cmp(rel))
+        {
+            Ok(_) => Ok(abs),
+            Err(_) => Err(Error::NotFound(abs)),
+        }
     }
 
     /// Where one of the project's folders is on disk. `folder` is its path
@@ -734,7 +763,7 @@ impl Project {
             let _ = std::fs::remove_dir(&abs);
             return Err(unlisted(name));
         }
-        self.remember_folders(&scan);
+        self.remember_rest(&scan);
         Ok(rel)
     }
 
@@ -866,7 +895,7 @@ impl Project {
             }
             Ok(())
         })?;
-        self.remember_folders(&scan);
+        self.remember_rest(&scan);
         Ok(to)
     }
 

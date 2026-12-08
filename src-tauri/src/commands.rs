@@ -153,6 +153,10 @@ pub enum TreeItem {
     Folder {
         path: String,
     },
+    /// A file that isn't markdown, by its path from the project's root.
+    Other {
+        path: String,
+    },
     /// The list itself: its empty part.
     Project,
     /// The + button by the list's heading: only what adds to the project.
@@ -192,6 +196,16 @@ pub fn tree_menu(
             folder: Some(path),
             file: None,
         },
+        // A new file or folder goes beside it, as beside a markdown file.
+        // Only markdown goes to the Trash from here.
+        TreeItem::Other { path } => MenuTarget {
+            path: project.other_file_path(&path).map_err(err)?,
+            folder: Some(match path.rsplit_once('/') {
+                Some((folder, _)) => folder.to_string(),
+                None => String::new(),
+            }),
+            file: None,
+        },
         TreeItem::Project | TreeItem::Add => MenuTarget {
             path: project.path().to_path_buf(),
             folder: addable.then(String::new),
@@ -199,6 +213,18 @@ pub fn tree_menu(
         },
     };
     menu::popup_for_tree(&window, target, reveal).map_err(|e| e.to_string())
+}
+
+/// Open one of the project's files that isn't markdown in the application
+/// the system has for it, as opening it in the file manager would. `path`
+/// is from the project's root.
+#[tauri::command(async)]
+pub fn open_other_file(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let abs = project(&state)?.other_file_path(&path).map_err(err)?;
+    tauri_plugin_opener::open_path(&abs, None::<&str>).map_err(|e| {
+        let name = abs.file_name().unwrap_or_default().to_string_lossy();
+        format!("Couldn't open “{name}”: {e}")
+    })
 }
 
 /// Make an empty markdown file in one of the project's folders, and return

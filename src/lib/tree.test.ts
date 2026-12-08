@@ -36,6 +36,36 @@ describe("buildTree", () => {
   });
 });
 
+describe("files that aren't markdown", () => {
+  const tree = buildTree(
+    [file("README.md", 1), file("docs/plan.md", 2)],
+    [],
+    ["package.json", "Makefile", "docs/budget.xlsx", "docs/Plan.pdf", "src/api/main.rs"],
+  );
+
+  it("are listed among the markdown, by name", () => {
+    expect(tree.files.map((f) => f.relPath)).toEqual(["Makefile", "package.json", "README.md"]);
+    expect(tree.folders[0].files.map((f) => f.relPath)).toEqual([
+      "docs/budget.xlsx",
+      "docs/plan.md",
+      "docs/Plan.pdf",
+    ]);
+  });
+
+  it("are told apart from it", () => {
+    expect(tree.files.map((f) => f.markdown?.id ?? null)).toEqual([null, null, 1]);
+  });
+
+  it("bring their folders, and count for nothing", () => {
+    expect(foldersIn(tree).map((f) => [f.path, f.count])).toEqual([
+      ["docs", 1],
+      ["src", 0],
+      ["src/api", 0],
+    ]);
+    expect(tree.count).toBe(2);
+  });
+});
+
 describe("folders without markdown", () => {
   it("are listed when asked for, with nothing counted in them", () => {
     const tree = buildTree([file("docs/a.md")], ["docs", "src", "src/api", "docs/img"]);

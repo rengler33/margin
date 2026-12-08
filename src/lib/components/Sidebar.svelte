@@ -24,8 +24,10 @@
 
   const project = $derived(app.project);
   const files = $derived(project?.files ?? []);
+  /** The files that aren't markdown, when they are being shown. */
+  const others = $derived(app.allFiles ? (project?.otherFiles ?? []) : []);
   const tree = $derived(
-    buildTree(files, extraFolders(project?.folders ?? [], app.allFolders, app.made)),
+    buildTree(files, extraFolders(project?.folders ?? [], app.allFolders, app.made), others),
   );
   const folders = $derived(foldersIn(tree));
   /** Whether any folder in the list is open, for Collapse Folders. */
@@ -39,7 +41,13 @@
    * a file in Finder does, so it is clear what the menu acts on. */
   let menuFor = $state<string | null>(null);
   const keyOf = (item: TreeItem) =>
-    item.type === "file" ? `file:${item.id}` : item.type === "folder" ? `folder:${item.path}` : item.type === "add" ? "add" : "list";
+    item.type === "file"
+      ? `file:${item.id}`
+      : item.type === "folder" || item.type === "other"
+        ? `${item.type}:${item.path}`
+        : item.type === "add"
+          ? "add"
+          : "list";
   async function menu(event: MouseEvent, item: TreeItem) {
     event.preventDefault();
     // A row's menu, not also the list's that it sits in.
@@ -197,6 +205,12 @@
 
   $effect(() => cancelDrag);
 
+  /** A file that isn't markdown goes to the application the system has
+   * for it. */
+  function openOther(path: string) {
+    backend.openOtherFile(path).catch((e) => app.fail(e));
+  }
+
   async function create(name: string) {
     const id = await app.create(name);
     if (id !== null) onCreated(id);
@@ -262,6 +276,34 @@
   </button>
 {/snippet}
 
+<!-- A file that isn't markdown: listed to show what is in the project, and
+     opened by its own application. It can't be dragged, but a drop on it goes
+     into its folder, as on any file. -->
+{#snippet otherRow(path: string, indent: number, into: string)}
+  <button
+    class="row file other"
+    class:menu={menuFor === `other:${path}`}
+    data-into={into}
+    style:padding-left="{indent}px"
+    title={path}
+    onclick={() => openOther(path)}
+    oncontextmenu={(event) => menu(event, { type: "other", path })}
+  >
+    <span class="label">{fileName(path)}</span>
+  </button>
+{/snippet}
+
+<!-- The files of one folder, markdown and other kinds together by name. -->
+{#snippet fileRows(node: FolderNode, indent: number)}
+  {#each node.files as file (file.markdown?.id ?? file.relPath)}
+    {#if file.markdown}
+      {@render fileRow(file.markdown, indent, fileName(file.relPath), true, node.path)}
+    {:else}
+      {@render otherRow(file.relPath, indent, node.path)}
+    {/if}
+  {/each}
+{/snippet}
+
 <!-- The field a new file or folder is named in, where it will sit: a
      folder among the folders of the one it goes in, a file among its files. -->
 {#snippet naming(entry: NewEntry, into: string, kind: NewEntry["kind"], indent: number)}
@@ -308,9 +350,7 @@
       {#if app.naming}
         {@render naming(app.naming, folder.path, "file", FILE_INSET + depth * INDENT - 7)}
       {/if}
-      {#each folder.files as file (file.id)}
-        {@render fileRow(file, FILE_INSET + depth * INDENT, fileName(file.relPath), true, folder.path)}
-      {/each}
+      {@render fileRows(folder, FILE_INSET + depth * INDENT)}
     {/if}
   {/each}
 {/snippet}
@@ -360,7 +400,7 @@
          own menu, for the top of the project) -->
     <nav
       bind:this={list}
-      aria-label="Markdown files"
+      aria-label={app.allFiles ? "Files" : "Markdown files"}
       class:menu={menuFor === "list"}
       class:dragging={drag !== null}
       oncontextmenu={(event) => menu(event, { type: "project" })}
@@ -374,7 +414,12 @@
 
       <!-- The project's tree; a drop anywhere on it that isn't on a folder
            or in one goes to the top. -->
-      <div class="tree" class:drop={dropInto === ""} data-into={project.kind === "folder" ? "" : null}>
+      <div
+        class="tree"
+        class:all-files={app.allFiles}
+        class:drop={dropInto === ""}
+        data-into={project.kind === "folder" ? "" : null}
+      >
         <div class="heading" class:spaced={app.unread.length > 0}>
           <h2>{project.kind === "file" ? "File" : "Project"}</h2>
           {#if project.kind === "folder"}
@@ -399,6 +444,16 @@
             </button>
             <button
               class="tool"
+              class:on={app.allFiles}
+              aria-pressed={app.allFiles}
+              aria-label="Show all files"
+              title={app.allFiles ? "Hide Files That Aren't Markdown" : "Show All Files"}
+              onclick={() => app.toggleAllFiles()}
+            >
+              <Icon name="eye" size={15} stroke={1.5} />
+            </button>
+            <button
+              class="tool"
               aria-label="New file or folder"
               title="New File or Folder"
               aria-expanded={menuFor === "add"}
@@ -415,9 +470,7 @@
         {#if app.naming}
           {@render naming(app.naming, "", "file", ROOT_INSET - 7)}
         {/if}
-        {#each tree.files as file (file.id)}
-          {@render fileRow(file, ROOT_INSET, fileName(file.relPath), true, "")}
-        {/each}
+        {@render fileRows(tree, ROOT_INSET)}
         {#if !files.length && !app.naming}
           <p class="none">No markdown files in this folder yet.</p>
         {/if}
@@ -591,7 +644,8 @@
   .heading h2 {
     flex: 1;
   }
-  /* Collapse Folders, Show All Folders, and New File or Folder. */
+  /* Collapse Folders, Show All Folders, Show All Files, and New File or
+     Folder. */
   .tool {
     width: 22px;
     height: 22px;
@@ -750,6 +804,14 @@
   }
   .row.file .dot {
     margin-left: auto;
+  }
+  /* With every file listed, the ones Margin opens stand out: markdown in a
+     heavier weight, the rest quieter, as a folder with no markdown is. */
+  .tree.all-files .row.file:not(.other) .label {
+    font-weight: 600;
+  }
+  .row.other .label {
+    color: var(--text-2);
   }
   .git {
     position: absolute;

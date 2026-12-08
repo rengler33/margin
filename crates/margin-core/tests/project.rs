@@ -462,6 +462,76 @@ fn a_file_knows_where_it_is_on_disk() {
 }
 
 #[test]
+fn the_project_lists_the_files_that_are_not_markdown() {
+    let fx = Fixture::new();
+    fx.write("README.md", "# Example\n");
+    fx.write("docs/plan.xlsx", "cells\n");
+    fx.write("src/api/main.rs", "fn main() {}\n");
+    fx.write("build/out/report.pdf", "built\n");
+    fx.write("node_modules/pkg/index.js", "pkg\n");
+    fx.write(".DS_Store", "finder\n");
+    fx.write(".gitignore", "build/\n");
+    let project = fx.open();
+
+    let state = project.state().unwrap();
+    assert_eq!(
+        state.other_files,
+        [".gitignore", "docs/plan.xlsx", "src/api/main.rs"],
+        "not what .gitignore hides, nor Finder's own files"
+    );
+    let paths: Vec<_> = state.files.iter().map(|f| f.rel_path.as_str()).collect();
+    assert_eq!(paths, ["README.md"], "and they are not among the markdown");
+    assert_eq!(state.revision_count, 1, "nothing is recorded for them");
+
+    // One that appears later is there after the next look at the disk, and
+    // one that goes is gone.
+    fx.write("docs/diagram.png", "pixels\n");
+    fs::remove_file(fx.root.join("src/api/main.rs")).unwrap();
+    project.reconcile(&[]).unwrap();
+    assert_eq!(
+        project.state().unwrap().other_files,
+        [".gitignore", "docs/diagram.png", "docs/plan.xlsx"]
+    );
+
+    // A folder takes them with it when it moves.
+    project.move_folder("docs", "src").unwrap();
+    assert_eq!(
+        project.state().unwrap().other_files,
+        [".gitignore", "src/docs/diagram.png", "src/docs/plan.xlsx"]
+    );
+}
+
+#[test]
+fn only_a_listed_file_can_be_handed_to_its_application() {
+    let fx = Fixture::new();
+    fx.write("README.md", "# Example\n");
+    fx.write("docs/plan.xlsx", "cells\n");
+    fx.write("build/report.pdf", "built\n");
+    fx.write(".gitignore", "build/\n");
+    let project = fx.open();
+
+    assert_eq!(
+        project.other_file_path("docs/plan.xlsx").unwrap(),
+        project.root().join("docs").join("plan.xlsx")
+    );
+    assert!(
+        project.other_file_path("README.md").is_err(),
+        "markdown opens in Margin"
+    );
+    assert!(
+        project.other_file_path("build/report.pdf").is_err(),
+        "hidden by .gitignore"
+    );
+    assert!(project.other_file_path("docs").is_err(), "a folder");
+    assert!(project.other_file_path("docs/gone.pdf").is_err());
+    assert!(
+        project.other_file_path("../outside.txt").is_err(),
+        "outside the project"
+    );
+    assert!(project.other_file_path("/etc/hosts").is_err());
+}
+
+#[test]
 fn the_project_lists_every_folder_it_looks_in() {
     let fx = Fixture::new();
     fx.write("README.md", "# Example\n");

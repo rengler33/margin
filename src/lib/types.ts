@@ -35,15 +35,20 @@ export interface ProjectState {
   /** Every folder in the project, as paths from its root: those with no
    * markdown in them too. */
   folders: string[];
+  /** Every file that isn't markdown, likewise. They have no history and no
+   * id: the sidebar can list them, and the system opens them. */
+  otherFiles: string[];
   git: GitInfo | null;
   revisionCount: number;
 }
 
-/** Something in the sidebar that a menu can be for. `project` is the list
- * itself, its empty part; `add` is the + button by its heading. */
+/** Something in the sidebar that a menu can be for. `other` is a file that
+ * isn't markdown; `project` is the list itself, its empty part; `add` is
+ * the + button by its heading. */
 export type TreeItem =
   | { type: "file"; id: number }
   | { type: "folder"; path: string }
+  | { type: "other"; path: string }
   | { type: "project" }
   | { type: "add" };
 

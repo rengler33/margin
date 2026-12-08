@@ -24,8 +24,10 @@ const REVEAL: &str = "tree-reveal";
 const NEW_FILE_HERE: &str = "tree-new-file";
 const NEW_FOLDER_HERE: &str = "tree-new-folder";
 const TRASH: &str = "tree-trash";
-/// View › Toggle All Folders; the frontend owns the setting.
+/// View › Toggle All Folders and Toggle All Files; the frontend owns the
+/// settings.
 const TOGGLE_ALL_FOLDERS: &str = "toggle-all-folders";
+const TOGGLE_ALL_FILES: &str = "toggle-all-files";
 
 /// Emitted to the main window when New File or New Folder is chosen from
 /// the sidebar's menu: it asks for the name.
@@ -56,6 +58,7 @@ const FORWARDED: &[&str] = &[
     "new-file",
     "new-folder",
     TOGGLE_ALL_FOLDERS,
+    TOGGLE_ALL_FILES,
     "save",
     "mode-read",
     "mode-live",
@@ -144,6 +147,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 Some(if mac { "Cmd+Alt+0" } else { "Ctrl+Alt+0" }),
             )?,
             &item(TOGGLE_ALL_FOLDERS, "Toggle All Folders", None)?,
+            &item(TOGGLE_ALL_FILES, "Toggle All Files", None)?,
             &separator()?,
             &item("reading-settings", "Reading Settings…", Some("CmdOrCtrl+,"))?,
             &separator()?,

@@ -116,6 +116,9 @@ pub struct ProjectState {
     /// separators, sorted: those with no markdown in them too. Folders that
     /// `.gitignore` hides are left out, as their files are.
     pub folders: Vec<String>,
+    /// Every file that isn't markdown, likewise. They have no history and
+    /// no id: the sidebar can list them, and the system opens them.
+    pub other_files: Vec<String>,
     pub git: Option<GitInfo>,
     /// Revisions stored locally for this project.
     pub revision_count: i64,
@@ -725,6 +728,7 @@ mod tests {
                 last_changed_at: 5,
             }],
             folders: vec!["docs".into(), "docs/old".into()],
+            other_files: vec!["docs/plan.xlsx".into()],
             git: Some(GitInfo {
                 branch: Some("main".into()),
                 head: None,
@@ -744,6 +748,7 @@ mod tests {
                     "lastAuthorName": null, "lastChangedAt": 5,
                 }],
                 "folders": ["docs", "docs/old"],
+                "otherFiles": ["docs/plan.xlsx"],
             }),
         );
     }

@@ -3,13 +3,22 @@
 import { fuzzyMatch } from "./fuzzy";
 import type { FileEntry, Moving } from "./types";
 
+/** A file in the list: markdown, which Margin opens, or any other kind
+ * (`markdown` is `null`), which its own application opens. */
+export interface ListedFile {
+  /** Path from the project root. */
+  relPath: string;
+  markdown: FileEntry | null;
+}
+
 export interface FolderNode {
   name: string;
   /** Path from the project root, without a trailing slash. */
   path: string;
   folders: FolderNode[];
-  files: FileEntry[];
-  /** Files in this folder and everything beneath it. */
+  /** The files in this folder, markdown and other kinds together by name. */
+  files: ListedFile[];
+  /** Markdown files in this folder and everything beneath it. */
   count: number;
 }
 
@@ -62,9 +71,15 @@ export function extraFolders(
 
 /**
  * Build the tree. Folders sort before files; both sort naturally by name.
- * `folders` are listed whether or not they hold a file.
+ * `folders` are listed whether or not they hold a file. `others` are the
+ * files to list that aren't markdown: they bring the folders they are in,
+ * and count for nothing.
  */
-export function buildTree(files: readonly FileEntry[], folders: readonly string[] = []): FolderNode {
+export function buildTree(
+  files: readonly FileEntry[],
+  folders: readonly string[] = [],
+  others: readonly string[] = [],
+): FolderNode {
   const root: FolderNode = { name: "", path: "", folders: [], files: [], count: 0 };
   const index = new Map<string, FolderNode>([["", root]]);
 
@@ -85,13 +100,17 @@ export function buildTree(files: readonly FileEntry[], folders: readonly string[
     return node;
   };
 
-  for (const file of files) folder(folderOf(file.relPath)).files.push(file);
+  for (const file of files) {
+    folder(folderOf(file.relPath)).files.push({ relPath: file.relPath, markdown: file });
+  }
+  for (const relPath of others) folder(folderOf(relPath)).files.push({ relPath, markdown: null });
   for (const path of folders) folder(path);
 
   const finish = (node: FolderNode): number => {
     node.folders.sort((a, b) => byName.compare(a.name, b.name));
     node.files.sort((a, b) => byName.compare(a.relPath, b.relPath));
-    node.count = node.files.length + node.folders.reduce((n, f) => n + finish(f), 0);
+    const markdown = node.files.reduce((n, f) => n + (f.markdown ? 1 : 0), 0);
+    node.count = markdown + node.folders.reduce((n, f) => n + finish(f), 0);
     return node.count;
   };
   finish(root);

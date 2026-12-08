@@ -334,6 +334,32 @@ try {
     (await page.evaluate(`document.querySelector('.tabs button[aria-selected="true"]').textContent.trim()`)).startsWith("Threads"),
   );
 
+  // ── Every file ──────────────────────────────────────────────────────────
+  const others = () =>
+    page.evaluate(`[...document.querySelectorAll("nav .tree .row.other")].map((r) => r.textContent.trim()).join(",")`);
+  check("files that aren't markdown are hidden at first", (await others()) === "", await others());
+  await click('nav .tool[aria-label="Show all files"]');
+  await page.waitFor(`!!document.querySelector("nav .tree .row.other")`, { what: "the other files" });
+  check("Show All Files lists them", (await others()).split(",").includes("pixel.png"), await others());
+  check(
+    "markdown is still listed, and still the open document",
+    (await text("nav .tree .row.selected .label")) === (await title()),
+  );
+  // Opening pixel.png would start an image viewer; ask for a file the
+  // sidebar doesn't list, which the engine has to refuse.
+  const refused = await page.run(`
+    try {
+      await window.__TAURI_INTERNALS__.invoke("open_other_file", { path: "../outside.txt" });
+      return false;
+    } catch {
+      return true;
+    }
+  `);
+  check("a file the sidebar doesn't list is not handed to an application", refused);
+  await click('nav .tool[aria-label="Show all files"]');
+  await page.waitFor(`!document.querySelector("nav .tree .row.other")`, { what: "the other files to go" });
+  check("and hides them again", true);
+
   // ── New folder and file ─────────────────────────────────────────────────
   // New File and New Folder are in a native menu, which can't be clicked from
   // here; ask as the menu does, with the event the shell sends.

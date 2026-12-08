@@ -25,6 +25,17 @@ A running log of product and architecture decisions. Newest first.
 - A file opened while the keyboard is elsewhere doesn't take it.
 - Checked in headless WebKit against the mock, with real clicks on the sidebar. Not tried in the app on a Mac. The e2e check clicks from script, which moves no focus, so it can't cover this.
 
+## 2026-12-07 — every file in the sidebar
+
+- **The sidebar can list the files that aren't markdown** (spec 007), behind an eye button by the Project heading and View ▸ Toggle All Files. Off at first, and remembered as Show All Folders is.
+- **A click opens one in its own application**, at the owner's request, through the opener plugin's `open_path`. One click, not two as in Finder, because one click is what opens a markdown file in the same list. It runs what the system would run: a `.command` file goes to Terminal.
+- **Only a listed file is opened.** `Project::other_file_path` looks the path up in what the last scan found. A path from the web view that the sidebar couldn't have shown is refused, so there is no need to check for `..` or links separately.
+- **Markdown is heavier and the rest quieter while everything is listed.** The owner suggested bold, and markdown names are at weight 600. The other names also take the secondary text colour, as a folder with no markdown does, so the two differ in colour as well as weight. With the others hidden, markdown keeps its regular weight.
+- **One list by name**, not markdown first. A spec and the spreadsheet that goes with it sit together, as in Finder.
+- **The paths ride in the project's state**, shown or not. Asking for them only while shown would save sending them, but then a folder move updates markdown first and the other files a moment later, and the old folder flashes back for a frame. The scan walks every file anyway, so the cost is one string a file.
+- **`.DS_Store`, `Thumbs.db` and `desktop.ini` are never listed.** Other dotfiles are, as dotfolders are.
+- Seen in Chrome against the mock, light and dark. In a debug build on a Mac the click wasn't tried in the app; the e2e check is Linux only and not run here.
+
 ## 2026-12-07 — long documents scroll to their end
 
 - **Reduce Motion turns transitions off. It used to shorten them.** With Reduce Motion on, every element had `transition-duration: 0.01ms`, and `transition-property` is `all` unless something says otherwise. So any property set from script began a transition, and until the next frame the element kept its old computed value and its old layout. `display` can't be transitioned, so it alone applied at once. The rule is now `transition: none`. Animations keep their 0.01 ms: they only run where one is declared.
