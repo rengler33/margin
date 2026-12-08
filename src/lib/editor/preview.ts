@@ -62,6 +62,16 @@ export const focusField = StateField.define<boolean>({
   },
 });
 
+/**
+ * Tell the state whether the editor has focus, where it doesn't know.
+ * CodeMirror reports focus when it changes, and a state given to a view
+ * that has it already (`setState`) starts out thinking it hasn't.
+ */
+export function noteFocus(view: EditorView) {
+  const focused = view.hasFocus;
+  if (view.state.field(focusField, false) === !focused) view.dispatch({ effects: setFocused.of(focused) });
+}
+
 const hide = Decoration.replace({});
 const mark = (className: string, attributes?: Record<string, string>) =>
   Decoration.mark({ class: className, attributes });

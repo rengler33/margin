@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import type { EditorState } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
 
   import { app, docInfo } from "../app.svelte";
@@ -10,7 +11,7 @@
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
-  import { createState, openFind, setChanged, setMode } from "../editor/setup";
+  import { createState, hasKeyboard, openFind, setChanged, setMode, takeKeyboard } from "../editor/setup";
   import { locate, makeSelector } from "../threads/anchor";
   import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
   import { threadPrompt } from "../threads/prompt";
@@ -26,7 +27,8 @@
   let session: DocSession | null = null;
   /** Bumped on every open so a slow load can't land on top of a newer one. */
   let generation = 0;
-  const scrollMemory = new Map<number, number>();
+  /** Where each file was left, to come back to: how far down, and the cursor. */
+  const leftAt = new Map<number, { scrollTop: number; anchor: number; head: number }>();
 
   /** A box in the pane's own coordinates. */
   interface Box {
@@ -79,10 +81,15 @@
   }
 
   /** `relPath` is the file the text belongs to, for resolving what it links to. */
-  const stateFor = (text: string, relPath: string | null = null) =>
+  const stateFor = (
+    text: string,
+    relPath: string | null = null,
+    selection?: { anchor: number; head: number },
+  ) =>
     createState({
       text,
       mode: app.mode,
+      selection,
       onEdit: () => session?.noteEdit(),
       onBlur: () => void session?.flush(),
       onLink: followLink,
@@ -90,15 +97,29 @@
       extra: [threadMarks, threadClick.of((id) => app.focusThread(id))],
     });
 
+  /**
+   * Show another document. The keyboard stays in the document if that is
+   * where it was, with the caret at the new document's cursor: left alone,
+   * the page's caret is wherever the old document's lines were, which the
+   * editor knows nothing of.
+   */
+  function show(state: EditorState, typing: boolean) {
+    if (!view) return;
+    view.setState(state);
+    if (typing && !typingElsewhere()) takeKeyboard(view);
+  }
+
   async function open(id: number | null) {
     if (!view) return;
     const mine = ++generation;
     selection = composing = null;
+    const typing = hasKeyboard(view);
 
     const previous = session;
     session = null;
     if (previous) {
-      scrollMemory.set(previous.fileId, view.scrollDOM.scrollTop);
+      const { anchor, head } = view.state.selection.main;
+      leftAt.set(previous.fileId, { scrollTop: view.scrollDOM.scrollTop, anchor, head });
       await previous.flush();
       previous.dispose();
     }
@@ -109,7 +130,7 @@
     if (id === null) {
       app.doc = null;
       app.loadError = null;
-      view.setState(stateFor(""));
+      show(stateFor(""), typing);
       return;
     }
 
@@ -120,18 +141,19 @@
       if (mine !== generation) return;
       app.doc = null;
       app.loadError = e instanceof Error ? e.message : String(e);
-      view.setState(stateFor(""));
+      show(stateFor(""), typing);
       return;
     }
     if (mine !== generation) return;
 
-    view.setState(stateFor(DocSession.textOf(doc), doc.relPath));
+    const left = leftAt.get(id);
+    show(stateFor(DocSession.textOf(doc), doc.relPath, left), typing);
     startup.finished();
     session = new DocSession(view, id, doc, sessionHost);
     app.doc = docInfo(doc);
     app.loadError = null;
 
-    const top = scrollMemory.get(id) ?? 0;
+    const top = left?.scrollTop ?? 0;
     requestAnimationFrame(() => {
       if (mine === generation && view) view.scrollDOM.scrollTop = top;
     });

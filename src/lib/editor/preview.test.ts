@@ -5,7 +5,7 @@ import { EditorSelection } from "@codemirror/state";
 import { forceParsing } from "@codemirror/language";
 
 import type { Mode } from "../types";
-import { createState, setMode } from "./setup";
+import { createState, hasKeyboard, setMode, takeKeyboard } from "./setup";
 
 const DOC = [
   "# Title",
@@ -192,5 +192,69 @@ describe("live preview", () => {
     expect(box.disabled).toBe(true);
     box.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     expect(v.state.doc.toString()).toBe("- [ ] todo\n");
+  });
+});
+
+describe("one document put in place of another", () => {
+  const OTHER = "# Other\n\nSecond paragraph.\n";
+
+  /** What opening another file does to the editor. */
+  function swap(v: EditorView, text: string, selection?: { anchor: number; head: number }) {
+    v.setState(createState({ text, mode: "live", selection }));
+    forceParsing(v, v.state.doc.length, 5000);
+  }
+
+  it("opens with the cursor where it was left, kept inside the text", () => {
+    const at = OTHER.indexOf("Second");
+    const state = createState({ text: OTHER, mode: "live", selection: { anchor: at, head: at + 6 } });
+    expect(state.selection.main.anchor).toBe(at);
+    expect(state.selection.main.head).toBe(at + 6);
+    // The file was cut short while it was closed.
+    const short = createState({ text: "# Other", mode: "live", selection: { anchor: at, head: at + 6 } });
+    expect(short.selection.main.head).toBe("# Other".length);
+  });
+
+  it("shows the source at the cursor when the keyboard never left", async () => {
+    const v = open("live");
+    await focusAt(v, "Title");
+    swap(v, OTHER);
+    takeKeyboard(v);
+    expect(v.hasFocus).toBe(true);
+    expect(shown(v)[0]).toBe("# Other");
+  });
+
+  // WebKit: a click on something that can't be selected (the sidebar) takes
+  // focus from the document and leaves its caret behind.
+  it("keeps the keyboard when only its caret was left in the document", async () => {
+    const v = open("live");
+    await focusAt(v, "Title");
+    v.contentDOM.blur();
+    document.getSelection()!.collapse(v.contentDOM, 2);
+    expect(document.activeElement).toBe(document.body);
+    expect(hasKeyboard(v)).toBe(true);
+
+    const at = OTHER.indexOf("Second");
+    swap(v, OTHER, { anchor: at, head: at });
+    takeKeyboard(v);
+    expect(v.hasFocus).toBe(true);
+    // The page's caret is the editor's cursor, not wherever it was left.
+    const caret = document.getSelection()!;
+    expect(v.posAtDOM(caret.anchorNode!, caret.anchorOffset)).toBe(at);
+    expect(shown(v)[0]).toBe("Other");
+  });
+
+  it("does not think the keyboard is in a document that can't be typed in", () => {
+    const v = open("read");
+    document.getSelection()!.collapse(v.contentDOM, 2);
+    expect(hasKeyboard(v)).toBe(false);
+  });
+
+  it("does not think the keyboard is in the document while a field has it", async () => {
+    const v = open("live");
+    await focusAt(v, "Title");
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    document.getSelection()!.collapse(v.contentDOM, 2);
+    expect(hasKeyboard(v)).toBe(false);
   });
 });

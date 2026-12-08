@@ -2,6 +2,14 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-08 — the cursor when files are switched
+
+- **A file comes back with its cursor where it was left**, as it already did with its scroll position. `Editor.svelte` keeps both for each file while the window is open. A position past the end of a file that got shorter meanwhile goes to the end. A file opened for the first time starts at its first character.
+- **The keyboard stays in the document through a switch from the sidebar**, the rule Go to File already had. The owner saw a caret above the first line after opening a file. In WebKit a click on something that can't be selected, and nothing in the sidebar can, takes focus from the document but leaves its caret, and typing still goes to a caret. The new document's lines replaced the old ones under it, so the caret ended up between two lines, at a place the editor had not chosen and did not know of. In headless WebKit a letter typed after a switch landed on the last line of the new file. `hasKeyboard` in `setup.ts` counts that leftover caret as having the keyboard, and `takeKeyboard` gives the new document focus at its own cursor.
+- **A document swapped in under the keyboard is told it has focus** (`noteFocus` in `preview.ts`). CodeMirror reports focus only when it changes, so a state given to a view that was focused all along thought it wasn't, and Edit didn't show the markdown on the cursor's line. This is what a file moved on disk while you type in it does.
+- A file opened while the keyboard is elsewhere doesn't take it.
+- Checked in headless WebKit against the mock, with real clicks on the sidebar. Not tried in the app on a Mac. The e2e check clicks from script, which moves no focus, so it can't cover this.
+
 ## 2026-12-07 — long documents scroll to their end
 
 - **Reduce Motion turns transitions off. It used to shorten them.** With Reduce Motion on, every element had `transition-duration: 0.01ms`, and `transition-property` is `all` unless something says otherwise. So any property set from script began a transition, and until the next frame the element kept its old computed value and its old layout. `display` can't be transitioned, so it alone applied at once. The rule is now `transition: none`. Animations keep their 0.01 ms: they only run where one is declared.

@@ -29,7 +29,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
-import { imageResolver, linkHandler, livePreview, modeFacet } from "./preview";
+import { imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
 export const external = Annotation.define<boolean>();
@@ -383,9 +383,37 @@ function focusInPlace(view: EditorView) {
   view.dispatch({});
 }
 
+/**
+ * Whether what is typed goes into the document. Having focus is the usual
+ * way. WebKit has another: a click on something that can't be selected, as
+ * nothing in the sidebar can, takes focus from the document but leaves its
+ * caret there, and typing goes to a caret.
+ */
+export function hasKeyboard(view: EditorView): boolean {
+  if (view.hasFocus) return true;
+  const active = document.activeElement;
+  if (active && active !== document.body) return false;
+  const anchor = document.getSelection()?.anchorNode;
+  return view.state.facet(EditorView.editable) && !!anchor && view.contentDOM.contains(anchor);
+}
+
+/**
+ * Put the keyboard in the document, at the editor's cursor. For a document
+ * just put in place of another (`setState`) while the keyboard was in that
+ * one: the page's caret is wherever the old document left it, and the new
+ * one doesn't know it has focus.
+ */
+export function takeKeyboard(view: EditorView) {
+  focusInPlace(view);
+  noteFocus(view);
+}
+
 export interface EditorOptions {
   text: string;
   mode: Mode;
+  /** Where the cursor is: the start of the document unless given. Kept
+   * inside the text, which may be shorter than when this was noted. */
+  selection?: { anchor: number; head: number };
   /** The user (not the disk) changed the document. */
   onEdit?: (update: ViewUpdate) => void;
   onBlur?: () => void;
@@ -417,7 +445,7 @@ export function documentExtensions(mode: Mode, fill = true): Extension {
 }
 
 export function createState(options: EditorOptions): EditorState {
-  return EditorState.create({
+  const state = EditorState.create({
     doc: options.text,
     extensions: [
       history(),
@@ -441,6 +469,10 @@ export function createState(options: EditorOptions): EditorState {
       }),
     ],
   });
+  if (!options.selection) return state;
+  const within = (pos: number) => Math.max(0, Math.min(pos, state.doc.length));
+  const { anchor, head } = options.selection;
+  return state.update({ selection: { anchor: within(anchor), head: within(head) } }).state;
 }
 
 /** Open find-in-document. */
