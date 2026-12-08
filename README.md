@@ -2,7 +2,7 @@
 
 An app for reading, editing and reviewing the markdown specs you write with AI — with comment threads and turn-by-turn history that won't show in your repo.
 
-![Margin's main window: the file sidebar, a spec open in Read mode with two highlighted passages, and their comment threads in the panel on the right](docs/images/main-window.png)
+![Margin's main window: a spec open in Read mode with two highlighted passages, and their comment threads in the panel on the right](docs/images/main-window.png)
 
 ![Reviewing changes side by side: the version last read on the left, the file as it is now on the right, with keep and revert buttons between them](docs/images/side-by-side.png)
 
