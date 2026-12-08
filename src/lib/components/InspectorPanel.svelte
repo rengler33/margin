@@ -62,6 +62,16 @@
   {/if}
 
   <footer>
+    <button
+      class="icon-button vim"
+      class:on={app.vim}
+      aria-label="Vim mode"
+      aria-pressed={app.vim}
+      title={app.vim ? "Turn Vim Mode Off" : "Turn Vim Mode On"}
+      onclick={() => app.toggleVim()}
+    >
+      vim
+    </button>
     <div class="anchor">
       <button
         class="icon-button"
@@ -145,6 +155,19 @@
   /* The colours, not yet put on the window. */
   .colours.off {
     opacity: 0.45;
+  }
+  /* A word in the face of what it changes: the keys, as Aa is in the face
+     of the reading. The accent while it is on, as the sidebar's toggles. */
+  .vim {
+    width: auto;
+    padding: 0 9px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .vim.on,
+  .vim.on:hover {
+    color: var(--accent);
   }
   .aa {
     width: auto;

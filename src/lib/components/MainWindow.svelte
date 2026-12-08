@@ -260,6 +260,9 @@
       case "toggle-all-files":
         app.toggleAllFiles();
         break;
+      case "toggle-vim":
+        app.toggleVim();
+        break;
       case "save":
         void editor?.flush();
         break;

@@ -4,6 +4,7 @@ import {
   Annotation,
   Compartment,
   EditorState,
+  Facet,
   StateEffect,
   StateField,
   type Extension,
@@ -13,6 +14,7 @@ import {
 import {
   Decoration,
   EditorView,
+  ViewPlugin,
   keymap,
   lineNumbers,
   type DecorationSet,
@@ -30,6 +32,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
 import { imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
+import { pressKey, saveHandler, vimKeys } from "./vim";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
 export const external = Annotation.define<boolean>();
@@ -116,13 +119,53 @@ export const changedField = StateField.define<DecorationSet>({
 
 const modeCompartment = new Compartment();
 
-function modeExtension(mode: Mode): Extension {
+/** Whether Edit and Raw take vim keys (spec 009). */
+const vimFacet = Facet.define<boolean, boolean>({
+  combine: (values) => values[0] ?? false,
+});
+
+/**
+ * Vim goes with the mode because Read has none: there is nothing to type
+ * into, and vim would draw its cursor there and take over how a selection
+ * is drawn. Going between Edit and Raw keeps vim as it is, in insert mode
+ * if it was; coming from Read starts it in normal mode.
+ */
+function modeExtension(mode: Mode, vim: boolean): Extension {
   return [
     modeFacet.of(mode),
+    vimFacet.of(vim),
     EditorView.editorAttributes.of({ class: `md-mode-${mode}` }),
     mode === "read" ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
     mode === "source" ? lineNumbers() : [],
+    vim && mode !== "read" ? [vimKeys, strayKeys] : [],
   ];
+}
+
+/**
+ * Keys pressed while the document has the keyboard but not focus (see
+ * `hasKeyboard`): after a click on the sidebar, say. WebKit sends the key
+ * to the page and what it types to the caret, so vim, which listens in the
+ * document, never saw `x` and an x was typed. The key is given to vim here,
+ * and the document takes focus as it would have on being typed in.
+ */
+const strayKeys = ViewPlugin.define((view) => {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.metaKey || view.hasFocus || !hasKeyboard(view)) return;
+    takeKeyboard(view);
+    if (!pressKey(view, event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("keydown", onKey, true);
+  return { destroy: () => window.removeEventListener("keydown", onKey, true) };
+});
+
+/** Turn vim keys on or off. Nothing else about the editor changes. */
+export function setVim(view: EditorView, vim: boolean) {
+  if (view.state.facet(vimFacet) === vim) return;
+  view.dispatch({
+    effects: modeCompartment.reconfigure(modeExtension(view.state.facet(modeFacet), vim)),
+  });
 }
 
 /** Some text and how far down the window it is, in pixels. */
@@ -245,7 +288,10 @@ export async function setMode(view: EditorView, mode: Mode, options: { focus?: b
   root.classList.add("md-switching");
 
   view.dispatch({
-    effects: [place ? scrollTo(place) : view.scrollSnapshot(), modeCompartment.reconfigure(modeExtension(mode))],
+    effects: [
+      place ? scrollTo(place) : view.scrollSnapshot(),
+      modeCompartment.reconfigure(modeExtension(mode, view.state.facet(vimFacet))),
+    ],
   });
   if (options.focus && mode !== "read" && !view.hasFocus) focusInPlace(view);
 
@@ -411,12 +457,16 @@ export function takeKeyboard(view: EditorView) {
 export interface EditorOptions {
   text: string;
   mode: Mode;
+  /** Vim keys in Edit and Raw. */
+  vim?: boolean;
   /** Where the cursor is: the start of the document unless given. Kept
    * inside the text, which may be shorter than when this was noted. */
   selection?: { anchor: number; head: number };
   /** The user (not the disk) changed the document. */
   onEdit?: (update: ViewUpdate) => void;
   onBlur?: () => void;
+  /** Save now: vim's `:w`. */
+  onSave?: () => void;
   onLink?: (href: string) => void;
   /** Resolve an image source to a loadable URL; see `imageResolver`. */
   resolveImage?: (src: string) => string | null;
@@ -429,7 +479,7 @@ export interface EditorOptions {
  * parsing, highlighting, live preview and the mode. Shared by the editor and
  * by the read-only views that show a document in review.
  */
-export function documentExtensions(mode: Mode, fill = true): Extension {
+export function documentExtensions(mode: Mode, fill = true, vim = false): Extension {
   return [
     withFrontmatter(
       markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [Footnotes] }),
@@ -440,7 +490,7 @@ export function documentExtensions(mode: Mode, fill = true): Extension {
     baseTheme,
     fill ? fillTheme : [],
     livePreview(),
-    modeCompartment.of(modeExtension(mode)),
+    modeCompartment.of(modeExtension(mode, vim)),
   ];
 }
 
@@ -451,7 +501,7 @@ export function createState(options: EditorOptions): EditorState {
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       search({ top: true }),
-      documentExtensions(options.mode),
+      documentExtensions(options.mode, true, options.vim),
       EditorView.contentAttributes.of({
         spellcheck: "true",
         autocapitalize: "sentences",
@@ -460,6 +510,7 @@ export function createState(options: EditorOptions): EditorState {
       changedField,
       options.extra ?? [],
       linkHandler.of((href) => options.onLink?.(href)),
+      saveHandler.of(() => options.onSave?.()),
       imageResolver.of((src) => options.resolveImage?.(src) ?? null),
       EditorView.updateListener.of((update) => {
         if (update.focusChanged && !update.view.hasFocus) options.onBlur?.();

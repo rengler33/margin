@@ -123,6 +123,8 @@ class App {
   allFolders = $state(false);
   /** The sidebar lists the files that aren't markdown too. */
   allFiles = $state(false);
+  /** Edit and Raw take vim keys (spec 009). */
+  vim = $state(false);
   /** Folders made in this window. They are listed although they hold no
    * markdown yet: otherwise they would vanish as they were made. */
   made = $state<Set<string>>(new Set());
@@ -184,6 +186,7 @@ class App {
     this.applySetting("inspectorWidth", stored.inspectorWidth);
     this.applySetting("allFolders", stored.allFolders);
     this.applySetting("allFiles", stored.allFiles);
+    this.applySetting("vim", stored.vim);
     this.applySetting("theme", stored.theme);
     this.applySetting("looks", stored.looks);
   }
@@ -224,6 +227,9 @@ class App {
           break;
         case "allFiles":
           this.allFiles = value === "true";
+          break;
+        case "vim":
+          this.vim = value === "true";
           break;
         case "theme":
           if (value === this.storedTheme) break;
@@ -490,6 +496,11 @@ class App {
   toggleAllFiles() {
     this.allFiles = !this.allFiles;
     this.persist("allFiles", String(this.allFiles));
+  }
+
+  toggleVim() {
+    this.vim = !this.vim;
+    this.persist("vim", String(this.vim));
   }
 
   /** Start naming a new file or folder in the sidebar. With no folder

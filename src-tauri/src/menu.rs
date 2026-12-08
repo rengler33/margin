@@ -28,6 +28,8 @@ const TRASH: &str = "tree-trash";
 /// settings.
 const TOGGLE_ALL_FOLDERS: &str = "toggle-all-folders";
 const TOGGLE_ALL_FILES: &str = "toggle-all-files";
+/// Edit › Toggle Vim Mode; the frontend owns this setting too.
+const TOGGLE_VIM: &str = "toggle-vim";
 
 /// Emitted to the main window when New File or New Folder is chosen from
 /// the sidebar's menu: it asks for the name.
@@ -59,6 +61,7 @@ const FORWARDED: &[&str] = &[
     "new-folder",
     TOGGLE_ALL_FOLDERS,
     TOGGLE_ALL_FILES,
+    TOGGLE_VIM,
     "save",
     "mode-read",
     "mode-live",
@@ -124,6 +127,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::select_all(app, None)?,
             &separator()?,
             &item("find", "Find…", Some("CmdOrCtrl+F"))?,
+            &separator()?,
+            &item(TOGGLE_VIM, "Toggle Vim Mode", None)?,
         ],
     )?;
 

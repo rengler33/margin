@@ -2,6 +2,20 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-08 — vim mode
+
+- **Edit and Raw can take vim's keys** (spec 009), from `@replit/codemirror-vim` rather than anything written here. It is the vim mode CodeMirror 5 had, and it covers motions, operators, text objects, the visual modes, registers, macros, search and a good part of `:`.
+- **Off by default, behind a `vim` button at the foot of the right-hand panel**, at the owner's request, and remembered as the `vim` setting. Edit ▸ Toggle Vim Mode does the same. I added the menu item because the panel isn't always there.
+- **Not in Read.** The package draws its cursor and takes over how a selection is drawn wherever it is loaded, and Read has nothing to type into. It lives in the mode's compartment, so going to Read removes it and coming back starts in normal mode.
+- **`j`, `k` and the arrow keys go by lines as drawn**, as `gj` and `gk` do. In a prose editor a paragraph is one line of the file, and vim's own `j` would step over all of it. After an operator they are lines of the file still. My call, not the owner's.
+- **The page's own selection draws a visual selection**, not CodeMirror's `drawSelection`, which the package's README asks for. That one paints behind the lines, where a code block's background covers it. It would also have replaced the caret, which several WebKit fixes in `setup.ts` are about. The package hides the page's selection in normal and visual mode, and `editor.css` shows it again.
+- **A block selection marks its other columns itself.** The page's selection can only be one range, so the rest get a mark in the same colour. Several ranges are allowed only while vim is on, and a ⌘-click doesn't add one.
+- **The selection bar shows for a visual selection too.** Any selection brings it up without vim, and it is the pointer's way to Comment. It can cover the line above a selection being stretched upwards. If that grates, the fix is to hold it back while the selection is vim's.
+- **A key pressed after a click outside the document goes to vim.** WebKit leaves the caret in the document after such a click and sends keys to the page, so vim never saw them: after a click on the sidebar, `x` typed an x. `strayKeys` hands the key to vim and gives the document focus. Seen and fixed in headless WebKit.
+- **No block cursor without focus.** The package draws an outline there. A document just opened would have had a box on its first letter, and Edit doesn't show syntax until it has focus either.
+- **Two things left as the package has them.** A change that ends in typing is two undo steps, where vim makes it one. And `y` and `p` use vim's registers, not the system clipboard. Each could be changed, at the cost of code that second-guesses the package.
+- Checked in headless WebKit against the mock, light and dark: motions, the three visual modes, insert, undo, `/`, `:w`, the button, and switching modes and files. Not tried in the app on a Mac by hand. The e2e check has a vim section and wasn't run here, since it is Linux only.
+
 ## 2026-12-08 — opening a project
 
 - **A project opened for the first time shows one button, Open a file, with both panels hidden** (spec 008), at the owner's request. The button shows the sidebar. The panel on the right waits for a file.

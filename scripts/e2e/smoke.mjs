@@ -520,6 +520,33 @@ try {
   check("a saved set comes back, and Default puts Margin's own look back", JSON.parse(reset ?? "{}").intensity === 0, reset);
   await page.run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));`);
 
+  // ── Vim keys ────────────────────────────────────────────────────────────
+  // Off until the button beside the colours turns them on, and kept. With
+  // them an x is a command and not a letter. notes.md is still open in Raw,
+  // with the cursor in a paragraph.
+  const vimSetting = () =>
+    page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).vim ?? null;`);
+  const vimOn = `!!document.querySelector(".md-editor .cm-vimCursorLayer")`;
+  check("vim keys are off to begin with", !(await page.evaluate(vimOn)) && (await vimSetting()) !== "true");
+  await click('button[aria-label="Vim mode"]');
+  await page.waitFor(vimOn, { what: "vim keys" });
+  check("the vim button turns them on, and that is kept", (await vimSetting()) === "true");
+  const struck = await page.run(`
+    const content = document.querySelector(".md-editor .cm-content");
+    content.focus();
+    const press = async (key) => {
+      content.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      return content.textContent.length;
+    };
+    const before = content.textContent.length;
+    return [before - (await press("x")), before - (await press("u"))];
+  `);
+  check("x takes a character out and u puts it back", struck[0] === 1 && struck[1] === 0, JSON.stringify(struck));
+  await click('button[aria-label="Vim mode"]');
+  await page.waitFor(`!(${vimOn})`, { what: "vim keys to go" });
+  check("the button turns them off again", (await vimSetting()) === "false");
+
   // ── Recent files ────────────────────────────────────────────────────────
   // What Welcome lists, over the bridge: the files typed in, newest first.
   const recent = await page.run(

@@ -559,6 +559,81 @@ main:has(.cm-panels-top) > .banner {
   top: 60px;
 }
 
+/* ── Vim keys ─────────────────────────────────────────────────────────────── */
+
+/* All of this is for src/lib/editor/vim.ts, and none of it applies unless
+   vim keys are on. The package's own styles are the ones these outweigh. */
+
+/* The cursor in normal mode: a block in the accent with the letter under it
+   in white, as a terminal draws one. The package sets the letter's colour on
+   the element itself, to the text's. It doesn't blink: the block is always
+   there to be found, and a terminal's doesn't by default either. */
+.md-editor .cm-editor .cm-vimCursorLayer {
+  animation: none !important;
+}
+.md-editor .cm-editor .cm-fat-cursor {
+  background: var(--accent-fill);
+  color: var(--on-accent) !important;
+  border-radius: 2px;
+}
+/* Without focus there is no block, as there is no caret without vim: a
+   document just opened reads cleanly. Where the page's caret was left in the
+   document (`hasKeyboard` in setup.ts) it shows, as it does without vim; the
+   package hides it for the block's sake. */
+.md-editor .cm-editor:not(.cm-focused) .cm-fat-cursor {
+  display: none;
+}
+html:not(.md-switching) .md-editor .cm-editor:not(.cm-focused) .cm-vimMode .cm-line {
+  caret-color: var(--accent) !important;
+}
+/* A visual selection is the page's own selection, drawn as any other is.
+   The package hides it in normal and visual mode, expecting CodeMirror to
+   draw one instead; that one goes behind the lines, and a code block's
+   background would cover it. */
+.md-editor .cm-editor .cm-vimMode .cm-line::selection,
+.md-editor .cm-editor .cm-vimMode .cm-line ::selection {
+  background-color: var(--selection) !important;
+}
+/* The other columns of a block selection, which the page's selection can't
+   show (`otherRanges`). */
+.md-editor .cm-editor .cm-vim-range {
+  background: var(--selection);
+}
+
+/* Where `:` and `/` are typed, and where vim says what went wrong: a line
+   under the document, as in vim. */
+.md-editor .cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--border);
+  border-bottom: none;
+}
+.md-editor .cm-editor .cm-vim-panel {
+  align-items: center;
+  min-height: 30px;
+  padding: 0 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+.md-editor .cm-editor .cm-vim-panel span {
+  font-family: inherit !important;
+}
+.md-editor .cm-editor .cm-vim-panel input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  caret-color: var(--accent);
+}
+/* Beside a search, the package says which kind of pattern it takes. */
+.md-editor .cm-editor .cm-vim-panel span + span {
+  display: none;
+}
+/* What went wrong, which the package sets in pure red. */
+.md-editor .cm-editor .cm-vim-panel div.cm-vim-message {
+  color: var(--del-text) !important;
+}
+
 /* ── Switching mode ───────────────────────────────────────────────────────── */
 
 /* While the mode changes, a still copy of the old one covers the document

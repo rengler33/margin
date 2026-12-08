@@ -11,7 +11,8 @@
   import { resolveRelative } from "../format";
   import { changesBetween, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
-  import { createState, hasKeyboard, openFind, setChanged, setMode, takeKeyboard } from "../editor/setup";
+  import { createState, hasKeyboard, openFind, setChanged, setMode, setVim, takeKeyboard } from "../editor/setup";
+  import { startInsert } from "../editor/vim";
   import { locate, makeSelector } from "../threads/anchor";
   import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
   import { threadPrompt } from "../threads/prompt";
@@ -89,9 +90,11 @@
     createState({
       text,
       mode: app.mode,
+      vim: app.vim,
       selection,
       onEdit: () => session?.noteEdit(),
       onBlur: () => void session?.flush(),
+      onSave: () => void session?.flush(),
       onLink: followLink,
       resolveImage: (src) => resolveImage(src, relPath),
       extra: [threadMarks, threadClick.of((id) => app.focusThread(id))],
@@ -398,6 +401,9 @@
       userEvent: "input.format",
     });
     view.focus();
+    // The URL is typed next. With vim keys the selection was a visual one,
+    // and what is typed would be taken for commands.
+    startInsert(view);
     selection = null;
   }
 
@@ -589,6 +595,13 @@
       if ((session?.fileId ?? null) !== app.selectedId) return;
       void setMode(view!, mode, { focus: !typingElsewhere() });
     });
+  });
+
+  // Vim keys were turned on or off. A document opened from now on has them
+  // from `stateFor`.
+  $effect(() => {
+    const vim = app.vim;
+    if (ready && view) setVim(view, vim);
   });
 
   const fonts = {
