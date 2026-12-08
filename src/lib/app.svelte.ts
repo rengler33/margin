@@ -2,7 +2,7 @@
 
 import { backend } from "./ipc";
 import { visited } from "./gotofile";
-import { rememberedFile, rememberFile } from "./lastfile";
+import { fileToResume, rememberedFile, rememberFile } from "./lastfile";
 import { applyTheme, applyThemeSoon, DEFAULT_THEME, parseLooks, parseTheme, type Look, type Theme } from "./theme";
 import type { Checkpoint } from "./review/checkpoints";
 import { emptyTrail, peek, step, visit, type Direction, type Trail } from "./trail";
@@ -134,13 +134,20 @@ class App {
    * the panel, since that is where a comparison is chosen, but it can be
    * hidden like any other time; the next review opens it again. */
   panelHiddenInReview = $state(false);
-  /** The right-hand panel is on screen. */
-  panelShown = $derived(this.review !== null ? !this.panelHiddenInReview : this.inspector);
+  /** The project was opened with no file to go back to, as one is the first
+   * time: both panels stay hidden, whatever their settings, until the
+   * sidebar is asked for or a file is opened (spec 008). */
+  starting = $state(false);
+  /** The right-hand panel is on screen. Everything in it is about one file,
+   * so with none open it isn't. */
+  panelShown = $derived(
+    this.review !== null ? !this.panelHiddenInReview : this.inspector && this.selectedId !== null,
+  );
   /** The window is too narrow to show both side panels at once. */
   compact = $state(false);
   /** The sidebar is on screen: in a narrow window it yields to the panel on
    * the right, which is what the reader just asked for. */
-  sidebarShown = $derived(this.sidebar && !(this.compact && this.panelShown));
+  sidebarShown = $derived(this.sidebar && !this.starting && !(this.compact && this.panelShown));
 
   selected = $derived<FileEntry | null>(
     this.project?.files.find((f) => f.id === this.selectedId) ?? null,
@@ -156,6 +163,10 @@ class App {
   /** The files visited in this window, the latest first: what Go to File
    * lists before the rest. */
   recent = $state.raw<number[]>([]);
+
+  /** The mode each file visited in this window was left in. A file comes
+   * back in its own; one not opened before opens in Read (spec 008). */
+  private modes = new Map<number, Mode>();
 
   private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -247,7 +258,17 @@ class App {
     this.persist("inspectorWidth", String(this.inspectorWidth));
   }
 
+  /** Show the sidebar, to choose a file from: what Open a file does. */
+  browse() {
+    this.starting = false;
+    if (this.sidebar) return;
+    this.sidebar = true;
+    this.persist("sidebar", "true");
+  }
+
   toggleSidebar() {
+    // Held back, not turned off: asking for it shows it.
+    if (this.starting) return this.browse();
     if (this.sidebar && !this.sidebarShown) {
       // It is on, just crowded out: make room for it instead.
       if (this.panelShown) this.togglePanel();
@@ -266,7 +287,8 @@ class App {
    * that is for the review only: the setting kept is for the document. */
   togglePanel() {
     if (this.review !== null) this.panelHiddenInReview = !this.panelHiddenInReview;
-    else this.toggleInspector();
+    // With no file open there is no panel to show, and no button for it.
+    else if (this.selectedId !== null) this.toggleInspector();
   }
 
   /** Show a thread in the panel (opening it if need be). */
@@ -362,22 +384,25 @@ class App {
       this.selectedId = null;
       this.trail = emptyTrail();
       this.recent = [];
+      this.modes.clear();
       this.agent = null;
       this.choosingSession = false;
+      this.starting = false;
     }
     // The folder something was being named in has gone.
     const into = this.naming?.folder;
     if (into && !project.folders.includes(into)) this.naming = null;
-    if (this.selectedId !== null && project.files.some((f) => f.id === this.selectedId)) return;
-    // Nothing selected (or the selected file is gone): pick somewhere sensible.
-    const files = project.files;
-    const remembered = restoreSelection ? rememberedFile(project.id) : null;
-    const pick =
-      files.find((f) => f.relPath === remembered) ??
-      files.find((f) => f.unread) ??
-      files.find((f) => /^readme\.(md|markdown)$/i.test(f.relPath)) ??
-      files[0];
+    const open = project.files.find((f) => f.id === this.selectedId);
+    if (open) {
+      // Renamed or moved, it is still the file to come back to.
+      if (rememberedFile(project.id) !== open.relPath) rememberFile(project.id, open.relPath);
+      return;
+    }
+    // Nothing is open, or the open file is gone. Back to where the project
+    // was left, if it was left anywhere; no file is chosen for the reader.
+    const pick = fileToResume(project, restoreSelection ? rememberedFile(project.id) : null);
     this.selectedId = pick?.id ?? null;
+    if (switched && !pick) this.starting = true;
   }
 
   /** Open a document the reader chose: from the sidebar, a link, history. */
@@ -408,9 +433,14 @@ class App {
       this.endReview();
       this.activeThread = null;
       this.asOf = null;
+      // A file is read before it is edited: a new one opens in Read, and
+      // one being gone back to in the mode it was left in.
+      if (this.selectedId !== null) this.modes.set(this.selectedId, this.mode);
+      this.setMode(this.modes.get(id) ?? "read");
     }
     this.recent = visited(this.recent, this.selectedId, id);
     this.selectedId = id;
+    this.starting = false;
     const file = this.project?.files.find((f) => f.id === id);
     if (this.project && file) rememberFile(this.project.id, file.relPath);
   }
@@ -456,6 +486,7 @@ class App {
   startNew(kind: NewEntry["kind"], folder?: string) {
     if (this.project?.kind !== "folder") return;
     const into = folder ?? folderOf(this.selected?.relPath ?? "");
+    if (this.starting) this.browse();
     // Twice, when it is on but crowded out by the panel on the right.
     if (!this.sidebar) this.toggleSidebar();
     if (!this.sidebarShown) this.toggleSidebar();

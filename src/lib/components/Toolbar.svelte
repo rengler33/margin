@@ -104,18 +104,23 @@
 
   <!-- The switch doesn't take focus on a click, so the document keeps the
        keyboard, and its cursor, from one mode to the next. -->
-  <div class="segmented glass" role="group" aria-label="View mode">
-    {#each modes as option (option.id)}
-      <button
-        class:edit={option.id === "live"}
-        aria-pressed={mode === option.id}
-        onmousedown={(e) => e.preventDefault()}
-        onclick={() => app.setMode(option.id)}
-      >
-        {option.label}
-      </button>
-    {/each}
-  </div>
+  {#if app.selected}
+    <div class="segmented glass" role="group" aria-label="View mode">
+      {#each modes as option (option.id)}
+        <button
+          class:edit={option.id === "live"}
+          aria-pressed={mode === option.id}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => app.setMode(option.id)}
+        >
+          {option.label}
+        </button>
+      {/each}
+    </div>
+  {:else}
+    <!-- No document, no mode to show it in. The bar keeps its three columns. -->
+    <div></div>
+  {/if}
 
   <div class="actions" class:past data-tauri-drag-region>
     {#if past}
@@ -161,7 +166,7 @@
         </button>
       {/if}
       <!-- Once open, the panel carries its own button, as the sidebar does. -->
-      {#if !app.panelShown}
+      {#if !app.panelShown && app.selected}
         <div class="glass">
           <button
             class="icon-button"

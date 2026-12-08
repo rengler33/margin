@@ -25,10 +25,32 @@ const text = (selector) =>
 
 try {
   // ── Open ────────────────────────────────────────────────────────────────
+  // A project opened for the first time has no file to go back to.
+  await page.waitFor(`!!document.querySelector(".placeholder .open")`, { what: "Open a file" });
+  const hidden = () =>
+    page.evaluate(
+      `[".slot.left", ".slot.right"].map((s) => document.querySelector(s).classList.contains("closed")).join(",")`,
+    );
+  check("a project opens the first time with both panels hidden", (await hidden()) === "true,true", await hidden());
+  check(
+    "and with no document, only a button",
+    (await text(".placeholder .open")) === "Open a file" &&
+      (await text(".cm-content")) === "" &&
+      !(await page.evaluate(`!!document.querySelector('.toolbar [aria-label="View mode"]')`)),
+  );
+  await click(".placeholder .open");
+  await page.waitFor(`!document.querySelector(".slot.left").classList.contains("closed")`, { what: "the sidebar" });
+  check("Open a file shows the sidebar and not the panel", (await hidden()) === "false,true", await hidden());
+  await click("nav .row.file .label", "README.md");
   await page.waitFor(`document.querySelector(".cm-content")?.textContent.includes("Example")`, {
     what: "the document to load",
   });
-  check("project opens on the README", true);
+  check("a file chosen there opens", true);
+  check("in Read, the first time", await page.evaluate(`!!document.querySelector(".md-editor .md-mode-read")`));
+  check(
+    "the panel can be shown once a file is open",
+    await page.evaluate(`!!document.querySelector('[aria-label="Show threads, changes and history"]')`),
+  );
   await page.waitFor(`document.querySelector("img.cm-md-img")?.naturalWidth === 1`, {
     what: "the image to load",
   });
@@ -495,8 +517,14 @@ try {
     { what: "notes.md to leave the list" },
   );
   check(
-    "a file moved to the Trash leaves the project and the list, and another opens",
+    "a file moved to the Trash leaves the project and the list",
     !existsSync(join(project, "notes.md")) && (await title()) !== "notes.md",
+  );
+  check(
+    "no other file opens in its place, and the sidebar stays to choose one from",
+    (await text(".placeholder p"))?.startsWith("Choose a file") &&
+      !(await page.evaluate(`document.querySelector(".slot.left").classList.contains("closed")`)),
+    await text(".placeholder"),
   );
   check(
     "it is in the Trash, where it can be put back from",

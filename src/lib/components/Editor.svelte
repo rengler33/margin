@@ -105,8 +105,13 @@
    */
   function show(state: EditorState, typing: boolean) {
     if (!view) return;
+    // From the top. CodeMirror keeps what is on screen in place as it learns
+    // the lines' heights, and would hold the new document to how far down
+    // the old one was; `open` then scrolls to where this one was left.
+    view.scrollDOM.scrollTop = 0;
     view.setState(state);
-    if (typing && !typingElsewhere()) takeKeyboard(view);
+    // Not in Read, where there is nothing to type into.
+    if (typing && state.facet(EditorView.editable) && !typingElsewhere()) takeKeyboard(view);
   }
 
   async function open(id: number | null) {
@@ -131,6 +136,8 @@
       app.doc = null;
       app.loadError = null;
       show(stateFor(""), typing);
+      // Nothing to open is as far as startup goes.
+      startup.finished();
       return;
     }
 
@@ -575,7 +582,13 @@
   $effect(() => {
     const mode = app.mode;
     if (!ready || !view) return;
-    untrack(() => void setMode(view!, mode, { focus: !typingElsewhere() }));
+    untrack(() => {
+      // Another file is on its way, and comes in this mode (`open`). The one
+      // on screen is left as it is: switching it would be seen, and keeping
+      // its place would move the new file's.
+      if ((session?.fileId ?? null) !== app.selectedId) return;
+      void setMode(view!, mode, { focus: !typingElsewhere() });
+    });
   });
 
   const fonts = {

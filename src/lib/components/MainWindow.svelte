@@ -281,6 +281,7 @@
         toggleGoToFile();
         break;
       case "reading-settings":
+        if (!app.selected) break;
         // The control lives at the foot of the right-hand panel.
         if (!app.panelShown) app.togglePanel();
         inspector?.openSettings();
@@ -296,6 +297,7 @@
         if (!editor?.comment()) app.fail("Select some text to comment on.");
         break;
       case "show-history":
+        if (!app.selected) break;
         // The file's checkpoints, in the panel.
         if (!app.inspector) app.toggleInspector();
         app.showTab("history");
@@ -381,9 +383,12 @@
       }),
       backend.on<AgentState>("agent:updated", onAgent),
       backend.on<null>("store:changed", agentWrote),
-      backend.on<[string, string]>("settings:changed", ([key, value]) =>
-        app.applySetting(key, value),
-      ),
+      backend.on<[string, string]>("settings:changed", ([key, value]) => {
+        // Only this window sets the mode, so one coming back is its own, and
+        // may be old by now: a new file opens in Read and is then put in
+        // Edit to type in, and the first of the two would undo the second.
+        if (key !== "mode") app.applySetting(key, value);
+      }),
       backend.on<string>("menu", onMenu),
       backend.on<NewEntry>("tree:new", (entry) => app.startNew(entry.kind, entry.folder)),
       backend.on<number>("tree:trash", (fileId) => void trashFile(fileId)),
@@ -455,7 +460,7 @@
         {/if}
         <!-- The editor stays mounted under a review so its session keeps
              following the file. -->
-        <div class="editor" class:covered inert={covered}>
+        <div class="editor" class:covered inert={covered || !app.selected}>
           <Editor bind:this={editor} />
         </div>
         {#if app.review}
@@ -475,6 +480,15 @@
               When a <code>.md</code> file appears in {app.project.name}, it shows up here — no need to
               reopen the project.
             </p>
+          </div>
+        {:else if app.project && !app.selected}
+          <!-- No file is chosen for the reader (spec 008). -->
+          <div class="placeholder">
+            {#if app.sidebarShown}
+              <p>Choose a file from the sidebar.</p>
+            {:else}
+              <button class="open" onclick={() => app.browse()}>Open a file</button>
+            {/if}
           </div>
         {/if}
       </main>
@@ -618,6 +632,19 @@
   .placeholder-title {
     font-weight: 600;
     color: var(--text);
+  }
+  .open {
+    height: var(--control-height);
+    padding: 0 18px;
+    border-radius: var(--radius-control);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 120ms;
+  }
+  .open:hover {
+    background: var(--accent-hover);
   }
   code {
     font-family: var(--font-mono);

@@ -2,6 +2,21 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-08 — opening a project
+
+- **A project opened for the first time shows one button, Open a file, with both panels hidden** (spec 008), at the owner's request. The button shows the sidebar. The panel on the right waits for a file.
+- **Margin no longer chooses a file.** It used to open one with unread changes, then the README, then the first in the list. A project now opens at the file last open in it, or at none.
+- **New means no last file.** The window already kept each project's last file in the web view's storage. A project without one is treated as new, which needs nothing from the engine. A project whose last file was deleted opens as new as well, and so does one that was opened before this change but never had a file chosen in it.
+- **The panels are held back, not turned off.** `App.starting` hides both without writing the sidebar and inspector settings, which are for every project. Opening a new project doesn't change how the last one looks when you go back to it. Open a file does turn the sidebar setting on if it was off.
+- **With no file open there is no panel on the right, no button for it and no mode switch**, the first time or later. Everything in the panel is about one file. Trashing the open file leaves the sidebar where it was and nothing in the middle but a line saying to choose a file.
+- **A file opens in Read the first time, and in the mode it was left in after that**, at the owner's request that a newly opened file default to Read. I took newly opened to mean new to the window, not every opening. Read on every opening would put a file you were editing back in Read each time you looked at another, the day after the cursor was made to stay put for that. Each file's mode is kept while the window is open, as its cursor and scroll position are.
+- **One mode is stored, the last file's.** A project comes back at its last file in that mode. Every other file is new to the window after a launch and opens in Read.
+- **The window no longer listens for its own mode coming back from the store.** Only it sets the mode. A file made in Margin opens in Read and is then put in Edit, two writes in a row, and the first one's echo would have put it back in Read for a moment.
+- **A document about to be replaced isn't switched to the new file's mode.** Both change at once, and the editor used to switch whatever was on screen. That showed the old file in the new mode for a moment, and its keep-your-place scrolling would have run on the new file.
+- **A file opens at its top.** One opened after a scrolled file started 14 px down. CodeMirror holds what is on screen in place while it measures line heights, and did that from the old file's scroll position. The scroller now goes to the top before the documents are swapped. Seen in headless WebKit whether or not the mode changed, so it was there before this.
+- **A renamed or moved file is still the last file.** The path was written only when a file was opened, so renaming the open file and quitting lost it. The old fallback to the README hid that.
+- Checked in headless WebKit against the mock, light and dark. Not tried in the app on a Mac. The e2e check is updated for the new start and not run here, since it is Linux only.
+
 ## 2026-12-08 — the cursor when files are switched
 
 - **A file comes back with its cursor where it was left**, as it already did with its scroll position. `Editor.svelte` keeps both for each file while the window is open. A position past the end of a file that got shorter meanwhile goes to the end. A file opened for the first time starts at its first character.
