@@ -240,8 +240,15 @@ export class TableWidget extends WidgetType {
     wrap.className = tableClass(styles);
     rendered.set(wrap, this.data);
     const table = document.createElement("table");
+    // The stylesheet lays the table out as a grid (see "Tables" in
+    // editor.css), which needs to be told how many columns there are. A
+    // table that isn't displayed as one loses its roles in WebKit, so they
+    // are spelled out.
+    table.style.setProperty("--md-columns", String(Math.max(1, this.data.header.length)));
+    table.setAttribute("role", "table");
     const cell = (tag: "th" | "td", text: string, column: number, style: RowStyle | null) => {
       const el = document.createElement(tag);
+      el.setAttribute("role", tag === "th" ? "columnheader" : "cell");
       const align = this.data.align[column];
       if (align) el.style.textAlign = align;
       const content = renderInline(text);
@@ -257,12 +264,15 @@ export class TableWidget extends WidgetType {
     };
     const fill = (tr: HTMLTableRowElement, tag: "th" | "td", cells: string[], index: number) => {
       const style = styles[index] ?? null;
+      tr.setAttribute("role", "row");
       tr.dataset.row = String(index);
       if (style?.row) tr.className = style.row;
       if (style?.above) {
         const aside = document.createElement("tr");
         aside.className = "cm-md-table-aside";
+        aside.setAttribute("role", "row");
         const td = aside.insertCell();
+        td.setAttribute("role", "cell");
         td.colSpan = Math.max(1, this.data.header.length);
         td.appendChild(style.above.dom());
         tr.before(aside);
@@ -273,8 +283,11 @@ export class TableWidget extends WidgetType {
       }
     };
 
-    fill(table.createTHead().insertRow(), "th", this.data.header, 0);
+    const head = table.createTHead();
+    head.setAttribute("role", "rowgroup");
+    fill(head.insertRow(), "th", this.data.header, 0);
     const body = table.createTBody();
+    body.setAttribute("role", "rowgroup");
     this.data.rows.forEach((row, i) => fill(body.insertRow(), "td", row, i + 1));
     wrap.appendChild(table);
     return wrap;

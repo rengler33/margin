@@ -330,6 +330,41 @@
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
+  /* The document's lines may break inside a word, which CodeMirror asks for
+     so that nothing is ever wider than the window. Inherited here it lets a
+     column be one letter wide, and a short column beside a long one was:
+     "Family" down the page a letter a line. A cell is as wide as its longest
+     word at least; a word longer than the table scrolls it sideways. */
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+/* Column widths. A table shares its width out by how much each column has
+   in it, so beside a long column a short one is squeezed to its longest
+   word, and "Last updated" takes two lines to save the long column part of
+   one. A grid gives every column the same until it has all it can use, and
+   the rest to those that want more: a column that fits in its share is never
+   wrapped. Rows are grids on the table's columns, so that they are still
+   boxes, with the backgrounds a review gives them. */
+@supports (grid-template-columns: subgrid) {
+  .md-editor .cm-editor .cm-md-table table {
+    display: grid;
+    grid-template-columns: repeat(var(--md-columns, 1), auto);
+    width: fit-content;
+    max-width: 100%;
+  }
+  .md-editor .cm-editor .cm-md-table thead,
+  .md-editor .cm-editor .cm-md-table tbody {
+    display: contents;
+  }
+  .md-editor .cm-editor .cm-md-table tr {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+  .md-editor .cm-editor .cm-md-table .cm-md-table-aside > td {
+    grid-column: 1 / -1;
+  }
 }
 .md-editor .cm-editor .cm-md-table th {
   font-weight: 600;

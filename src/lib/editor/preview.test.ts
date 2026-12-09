@@ -139,6 +139,19 @@ describe("live preview", () => {
     expect(marked()).toEqual([]);
   });
 
+  it("tells the stylesheet a table's columns, and keeps it a table to a screen reader", () => {
+    // The stylesheet lays a table out as a grid of this many columns, and a
+    // table displayed as anything else has no roles of its own in WebKit.
+    const table = open("read").contentDOM.querySelector<HTMLElement>(".cm-md-table table")!;
+    expect(table.style.getPropertyValue("--md-columns")).toBe("2");
+    expect(table.getAttribute("role")).toBe("table");
+    const roles = (selector: string) => [...table.querySelectorAll(selector)].map((el) => el.getAttribute("role"));
+    expect(roles("thead, tbody")).toEqual(["rowgroup", "rowgroup"]);
+    expect(roles("tr")).toEqual(["row", "row"]);
+    expect(roles("th")).toEqual(["columnheader", "columnheader"]);
+    expect(roles("td")).toEqual(["cell", "cell"]);
+  });
+
   it("shows a table's source while the cursor is inside it", async () => {
     const v = open("live");
     expect(v.contentDOM.querySelector(".cm-md-table")).not.toBeNull();

@@ -2,6 +2,15 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-08 — table column widths
+
+- **A table's cells break between words, not inside them.** The owner sent a table whose first column was one letter wide, with "Family" and "Colour" set down the page a letter a line. CodeMirror lets the document's lines break anywhere, so that nothing is wider than the window, and the table inherited that. A column beside a long one was squeezed past its longest word to a single letter.
+- **Columns are sized by a grid, not by the table.** With whole words, a table still squeezes a short column to its longest word when the one beside it is long, so "Last updated" and "8 December 2026" took two and three lines. A table shares width out in proportion to how much each column holds. A grid gives every column the same amount until it has all it can use, then gives the rest to the columns that want more. A column that fits in an equal share is never wrapped.
+- **Rows are grids on the table's columns** (`subgrid`), so a row is still a box and keeps the background a review gives it. Without `subgrid` the table is laid out as a table, with whole words.
+- **The table is still a `<table>`, with its roles written out.** WebKit drops a table's roles when it is displayed as something else.
+- **A word wider than its share is not broken.** The column is at least that wide, and the table scrolls sideways if it has to, as it always could. Before, such a word was broken wherever it met the edge.
+- Seen in headless WebKit against the mock: the owner's table, tables of two, three and ten columns, and a table in a review, redline and side by side. Not tried in the app on a Mac.
+
 ## 2026-12-08 — vim mode
 
 - **Edit and Raw can take vim's keys** (spec 009), from `@replit/codemirror-vim` rather than anything written here. It is the vim mode CodeMirror 5 had, and it covers motions, operators, text objects, the visual modes, registers, macros, search and a good part of `:`.
