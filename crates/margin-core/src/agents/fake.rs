@@ -15,7 +15,7 @@ use super::{
     RunRequest,
 };
 use crate::error::Result;
-use crate::model::ExternalSession;
+use crate::model::{ExternalSession, SessionScope};
 use crate::process::{Exit, Killer, Launch, Process, ProcessPort};
 
 #[derive(Debug, Clone)]
@@ -26,6 +26,8 @@ pub struct FakeAgent {
     pub installed: bool,
     /// What it claims to have in the project's folder.
     pub sessions: Vec<ExternalSession>,
+    /// What it claims to have in other folders.
+    pub elsewhere: Vec<ExternalSession>,
 }
 
 impl Default for FakeAgent {
@@ -42,6 +44,7 @@ impl Default for FakeAgent {
             },
             installed: true,
             sessions: Vec::new(),
+            elsewhere: Vec::new(),
         }
     }
 }
@@ -73,8 +76,16 @@ impl AgentAdapter for FakeAgent {
         }
     }
 
-    fn list_sessions(&self, _env: &Env, _project: &Path) -> Result<Vec<ExternalSession>> {
-        Ok(self.sessions.clone())
+    fn list_sessions(
+        &self,
+        _env: &Env,
+        _project: &Path,
+        scope: SessionScope,
+    ) -> Result<Vec<ExternalSession>> {
+        Ok(match scope {
+            SessionScope::Project => self.sessions.clone(),
+            SessionScope::Elsewhere => self.elsewhere.clone(),
+        })
     }
 
     fn command(&self, run: &RunRequest<'_>) -> CommandSpec {

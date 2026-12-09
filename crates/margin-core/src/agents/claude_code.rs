@@ -2,6 +2,8 @@
 //!
 //! Checked against Claude Code 2.1.337: the command line below, the
 //! `stream-json` output, the `PostToolUse` payload and the session folder.
+//! That a session from another folder can be copied into this one
+//! (`--resume <id> --fork-session`) was checked against 2.1.341.
 //! The session files' format is internal to Claude Code, so reading them
 //! fails soft: a file that doesn't parse is a session that isn't listed.
 
@@ -18,10 +20,14 @@ use super::{
     Instructions, RunEvent, RunRequest,
 };
 use crate::error::Result;
-use crate::model::ExternalSession;
+use crate::model::{ExternalSession, SessionScope};
 
-/// Sessions offered by "Start from an existing session".
+/// Sessions offered by "Start from an existing session", for the project's
+/// folder and again for all the others.
 const MAX_SESSIONS: usize = 30;
+/// How far into a session file to look for the folder it began in. It is on
+/// the first prompt, a couple of dozen lines in at most.
+const FOLDER_WITHIN_LINES: usize = 200;
 /// Tools whose use means a file was written.
 const EDIT_TOOLS: &[&str] = &["Edit", "MultiEdit", "Write"];
 
@@ -60,33 +66,56 @@ impl AgentAdapter for ClaudeCode {
         }
     }
 
-    fn list_sessions(&self, env: &Env, project: &Path) -> Result<Vec<ExternalSession>> {
+    fn list_sessions(
+        &self,
+        env: &Env,
+        project: &Path,
+        scope: SessionScope,
+    ) -> Result<Vec<ExternalSession>> {
         let Some(home) = &env.home else {
             return Ok(Vec::new());
         };
-        let dir = home
-            .join(".claude")
-            .join("projects")
-            .join(encode_folder(project));
-        let Ok(entries) = fs::read_dir(&dir) else {
-            return Ok(Vec::new());
-        };
-        let mut files: Vec<(i64, PathBuf)> = entries
-            .filter_map(|entry| {
-                let path = entry.ok()?.path();
-                if path.extension()? != "jsonl" {
-                    return None;
-                }
-                let modified = fs::metadata(&path).ok()?.modified().ok()?;
-                let at = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64;
-                Some((at, path))
-            })
-            .collect();
+        let own = encode_folder(project);
+        let under = format!("{own}-");
+        let wanted = scope == SessionScope::Project;
+        let mut files: Vec<(i64, PathBuf)> = Vec::new();
+        let kept = fs::read_dir(home.join(".claude").join("projects"));
+        for dir in kept.into_iter().flatten().filter_map(|entry| entry.ok()) {
+            let name = dir.file_name();
+            let name = name.to_string_lossy();
+            // A folder under the project's is kept under a name that begins
+            // with the project's. So is one beside it whose name only starts
+            // the same (`my-app-old`), and both can share a name (`my-app/old`),
+            // so each of those sessions has to say for itself.
+            let within = if name == own {
+                Some(true)
+            } else if name.starts_with(&under) {
+                None
+            } else {
+                Some(false)
+            };
+            if within.is_some_and(|within| within != wanted) {
+                continue;
+            }
+            files.extend(session_files(&dir.path()).into_iter().filter(|(_, path)| {
+                let within = within
+                    .unwrap_or_else(|| began_in(path).is_some_and(|at| at.starts_with(project)));
+                within == wanted
+            }));
+        }
         files.sort_by(|a, b| b.cmp(a));
         Ok(files
             .into_iter()
             .take(MAX_SESSIONS)
             .filter_map(|(at, path)| read_session(&path, at))
+            .map(|session| ExternalSession {
+                // One from the project's own folder needn't say where it is from.
+                folder: session
+                    .folder
+                    .filter(|folder| Path::new(folder) != project)
+                    .map(|folder| crate::fsutil::display_path_in(Path::new(&folder), Some(home))),
+                ..session
+            })
             .collect())
     }
 
@@ -274,6 +303,25 @@ fn encode_folder(project: &Path) -> String {
         .collect()
 }
 
+/// The session files in one of Claude Code's folders, each with when it was
+/// last written. Nothing, for a folder that can't be read.
+fn session_files(dir: &Path) -> Vec<(i64, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if path.extension()? != "jsonl" {
+                return None;
+            }
+            let modified = fs::metadata(&path).ok()?.modified().ok()?;
+            let at = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64;
+            Some((at, path))
+        })
+        .collect()
+}
+
 /// The lines of a session file that matter here.
 #[derive(Deserialize)]
 struct SessionLine {
@@ -291,12 +339,41 @@ struct SessionMessage {
     content: Value,
 }
 
+/// The folder Claude Code was working in, on the lines that say.
+#[derive(Deserialize)]
+struct Located {
+    cwd: Option<String>,
+}
+
+fn folder_on(line: &str) -> Option<String> {
+    if !line.contains("\"cwd\"") {
+        return None;
+    }
+    serde_json::from_str::<Located>(line).ok()?.cwd
+}
+
+/// The folder a session began in, from the top of its file. The name of the
+/// folder the file is kept in can't be turned back into a path.
+fn began_in(path: &Path) -> Option<PathBuf> {
+    BufReader::new(fs::File::open(path).ok()?)
+        .lines()
+        .take(FOLDER_WITHIN_LINES)
+        .map_while(|line| line.ok())
+        .find_map(|line| folder_on(&line))
+        .map(PathBuf::from)
+}
+
+/// One session, with the folder it began in as the file has it.
 fn read_session(path: &Path, last_used_at: i64) -> Option<ExternalSession> {
     let id = path.file_stem()?.to_str()?.to_string();
     let mut title = None;
+    let mut folder = None;
     let mut messages = 0;
     for line in BufReader::new(fs::File::open(path).ok()?).lines() {
         let Ok(line) = line else { break };
+        if folder.is_none() {
+            folder = folder_on(&line);
+        }
         // Most lines are bookkeeping; don't parse what can't be a message.
         if !line.contains("\"message\"") {
             continue;
@@ -328,6 +405,7 @@ fn read_session(path: &Path, last_used_at: i64) -> Option<ExternalSession> {
         title: title.filter(|t: &String| !t.is_empty())?,
         last_used_at,
         messages,
+        folder,
     })
 }
 
@@ -543,7 +621,9 @@ mod tests {
             path: Vec::new(),
             home: Some(home.path().to_path_buf()),
         };
-        let sessions = ClaudeCode.list_sessions(&env, project).unwrap();
+        let sessions = ClaudeCode
+            .list_sessions(&env, project, SessionScope::Project)
+            .unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, "aaaa");
         assert_eq!(sessions[0].title, "Draft the auth spec");
@@ -553,9 +633,83 @@ mod tests {
         // A folder Claude Code has never worked in has no sessions.
         assert_eq!(
             ClaudeCode
-                .list_sessions(&env, Path::new("/nowhere"))
+                .list_sessions(&env, Path::new("/nowhere"), SessionScope::Project)
                 .unwrap(),
             []
+        );
+    }
+
+    #[test]
+    fn sessions_in_other_folders_say_which() {
+        let home = tempfile::tempdir().unwrap();
+        let project = Path::new("/Users/you/code/my.app");
+        let projects = home.path().join(".claude/projects");
+        let session = |folder: &str, id: &str, line: String| {
+            let dir = projects.join(folder);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("{id}.jsonl")), line + "\n").unwrap();
+        };
+        let prompt = |cwd: &Path, said: &str| {
+            json!({ "type": "user", "cwd": cwd, "message": { "role": "user", "content": said } })
+                .to_string()
+        };
+        let other = home.path().join("code/other");
+        let unplaced = || r#"{"type":"user","message":{"content":"No folder in it"}}"#.to_string();
+        session("-Users-you-code-my-app", "here", prompt(project, "Here"));
+        session("-home-code-other", "there", prompt(&other, "There"));
+        session("-somewhere", "nowhere", unplaced());
+        // A folder under the project's is the project's. One beside it whose
+        // name starts the same isn't, though Claude Code names the two alike.
+        let docs = project.join("docs");
+        let beside = Path::new("/Users/you/code/my.app-old/docs");
+        session(
+            "-Users-you-code-my-app-docs",
+            "under",
+            prompt(&docs, "Under"),
+        );
+        session(
+            "-Users-you-code-my-app-old-docs",
+            "beside",
+            prompt(beside, "Beside"),
+        );
+        session("-Users-you-code-my-app-old-docs", "unplaced", unplaced());
+        fs::write(
+            projects.join("stray.jsonl"),
+            prompt(&other, "Not in a folder"),
+        )
+        .unwrap();
+
+        let env = Env {
+            path: Vec::new(),
+            home: Some(home.path().to_path_buf()),
+        };
+        let listed = |scope| {
+            let mut sessions = ClaudeCode.list_sessions(&env, project, scope).unwrap();
+            sessions.sort_by(|a, b| a.id.cmp(&b.id));
+            sessions
+                .into_iter()
+                .map(|s| (s.id, s.folder))
+                .collect::<Vec<_>>()
+        };
+        let at = |id: &str, folder: Option<&str>| (id.to_string(), folder.map(str::to_string));
+        // One from the project's own folder doesn't say where it is from; one
+        // from a folder under it does.
+        assert_eq!(
+            listed(SessionScope::Project),
+            [
+                at("here", None),
+                at("under", Some("/Users/you/code/my.app/docs")),
+            ]
+        );
+        // Every other folder's say, as the file has it.
+        assert_eq!(
+            listed(SessionScope::Elsewhere),
+            [
+                at("beside", Some("/Users/you/code/my.app-old/docs")),
+                at("nowhere", None),
+                at("there", Some("~/code/other")),
+                at("unplaced", None),
+            ]
         );
     }
 

@@ -35,6 +35,7 @@ import type {
   RevisionInfo,
   RunInfo,
   SessionInfo,
+  SessionScope,
   ThreadInfo,
   Timeline,
   TimelineEntry,
@@ -705,11 +706,32 @@ export function mockBackend(): Backend {
   let nextRun = 1;
   const runs: RunInfo[] = [];
   let step: ReturnType<typeof setTimeout> | null = null;
-  const theirSessions: ExternalSession[] = [
-    { id: "s-auth", title: "Draft the auth redesign spec with refresh-token rotation", lastUsedAt: minutesAgo(226), messages: 48 },
-    { id: "s-tests", title: "Fix the flaky rate-limit tests", lastUsedAt: minutesAgo(1520), messages: 12 },
-    { id: "s-billing", title: "Plan the billing v2 migration", lastUsedAt: minutesAgo(4500), messages: 96 },
-  ];
+  // `?sessions=none` is a project the agent hasn't been used in; `=many`,
+  // one it has been used in a lot.
+  const here = (id: string, title: string, minutes: number, messages: number): ExternalSession => ({
+    id,
+    title,
+    lastUsedAt: minutesAgo(minutes),
+    messages,
+    folder: null,
+  });
+  const theirSessions: Record<SessionScope, ExternalSession[]> = {
+    project:
+      params.get("sessions") === "none"
+        ? []
+        : params.get("sessions") === "many"
+          ? Array.from({ length: 14 }, (_, i) => here(`s-${i}`, `Review the rollout plan, part ${i + 1}`, 200 + i * 1500, 8 + i))
+          : [
+              here("s-auth", "Draft the auth redesign spec with refresh-token rotation", 226, 48),
+              { ...here("s-tests", "Fix the flaky rate-limit tests", 1520, 12), folder: "~/code/example-api/tests" },
+              here("s-billing", "Plan the billing v2 migration", 4500, 96),
+            ],
+    elsewhere: [
+      { ...here("o-invoices", "Why do invoices round down in the monthly export?", 95, 22), folder: "~/code/billing-service" },
+      { ...here("o-nav", "Rewrite the docs navigation", 2980, 64), folder: "~/code/docs-site" },
+      { ...here("o-notes", "Summarise last week’s design notes", 9200, 7), folder: "~/notes/design-notes" },
+    ],
+  };
   const active = (run: RunInfo) => run.status === "queued" || run.status === "running";
 
   const agentState = (): AgentState => {
@@ -1133,9 +1155,10 @@ export function mockBackend(): Backend {
       finish(run, "stopped");
     },
     newAgentSession: async () => changeSession(() => (session = { ...NO_SESSION })),
-    agentSessions: async () => structuredClone(theirSessions),
+    agentSessions: async (scope) => structuredClone(theirSessions[scope]),
     startFromSession: async (sessionId) => {
-      if (!theirSessions.some((s) => s.id === sessionId)) throw new Error("That session is gone");
+      const all = [...theirSessions.project, ...theirSessions.elsewhere];
+      if (!all.some((s) => s.id === sessionId)) throw new Error("That session is gone");
       changeSession(() => (session = { ...NO_SESSION, startsFromCopy: true, updatedAt: Date.now() }));
     },
     setProjectAgent: async (agent) => {

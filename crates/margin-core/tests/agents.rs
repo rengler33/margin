@@ -21,7 +21,7 @@ use margin_core::process::{Exit, Launch};
 use margin_core::runs::full_access_setting;
 use margin_core::{
     AuthorKind, Engine, ExternalSession, NewThread, Project, Result, RevisionInfo, RunInfo,
-    RunStatus, Runner, RunnerConfig, ThreadInfo, ThreadKind, ThreadStatus,
+    RunStatus, Runner, RunnerConfig, SessionScope, ThreadInfo, ThreadKind, ThreadStatus,
 };
 
 const SPEC: &str = "# Spec\n\nTokens expire after 15 minutes.\n\nRefresh is manual.\n";
@@ -778,8 +778,13 @@ impl AgentAdapter for Stray {
     fn detect(&self, env: &Env) -> Availability {
         self.0.detect(env)
     }
-    fn list_sessions(&self, env: &Env, project: &Path) -> Result<Vec<ExternalSession>> {
-        self.0.list_sessions(env, project)
+    fn list_sessions(
+        &self,
+        env: &Env,
+        project: &Path,
+        scope: SessionScope,
+    ) -> Result<Vec<ExternalSession>> {
+        self.0.list_sessions(env, project, scope)
     }
     fn command(&self, run: &RunRequest<'_>) -> CommandSpec {
         let mut spec = self.0.command(run);
@@ -935,6 +940,15 @@ fn theirs(id: &str, title: &str, last_used_at: i64) -> ExternalSession {
         title: title.into(),
         last_used_at,
         messages: 4,
+        folder: None,
+    }
+}
+
+/// One of the agent's sessions in some other folder.
+fn away(id: &str, title: &str, last_used_at: i64) -> ExternalSession {
+    ExternalSession {
+        folder: Some("~/code/other".into()),
+        ..theirs(id, title, last_used_at)
     }
 }
 
@@ -945,6 +959,11 @@ fn a_session_can_start_from_a_copy_of_one_of_the_agents_own() {
             theirs("old", "Rework the auth flow", 100),
             theirs("s1", "Margin thread 1 on spec.md is waiting for you.", 300),
             theirs("new", "Draft the token section", 200),
+        ],
+        elsewhere: vec![
+            away("far-old", "Plan the billing migration", 50),
+            away("s1", "Margin thread 1 on spec.md is waiting for you.", 300),
+            away("far-new", "Fix the flaky tests", 400),
         ],
         ..FakeAgent::default()
     })]);
@@ -965,11 +984,16 @@ fn a_session_can_start_from_a_copy_of_one_of_the_agents_own() {
     assert_eq!(rig.run(&thread).status, RunStatus::Done);
 
     // Newest first, and never Margin's own session.
-    let listed = rig.runner.external_sessions(&rig.project).unwrap();
-    assert_eq!(
-        listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
-        ["new", "old"]
-    );
+    let listed = |scope| rig.runner.external_sessions(&rig.project, scope).unwrap();
+    let ids = |sessions: &[ExternalSession]| -> Vec<String> {
+        sessions.iter().map(|s| s.id.clone()).collect()
+    };
+    assert_eq!(ids(&listed(SessionScope::Project)), ["new", "old"]);
+
+    // The ones in other folders are a list of their own, and say where.
+    let elsewhere = listed(SessionScope::Elsewhere);
+    assert_eq!(ids(&elsewhere), ["far-new", "far-old"]);
+    assert_eq!(elsewhere[0].folder.as_deref(), Some("~/code/other"));
 
     rig.runner.start_from(&rig.project, "new").unwrap();
     assert!(state().session.starts_from_copy);
@@ -1007,11 +1031,13 @@ fn an_agent_that_cant_fork_offers_no_sessions() {
     let rig = rig(&agents, |_| Ok(lines(&["done"])));
 
     assert!(!rig.runner.state(&rig.project).unwrap().agent.can_fork);
-    assert!(rig
-        .runner
-        .external_sessions(&rig.project)
-        .unwrap()
-        .is_empty());
+    for scope in [SessionScope::Project, SessionScope::Elsewhere] {
+        assert!(rig
+            .runner
+            .external_sessions(&rig.project, scope)
+            .unwrap()
+            .is_empty());
+    }
     assert!(rig.runner.start_from(&rig.project, "old").is_err());
 }
 

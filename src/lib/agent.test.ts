@@ -116,12 +116,19 @@ describe("the session row", () => {
   });
 
   it("dates the agent's own sessions as the sheet shows them", () => {
-    const session = { id: "a", title: "Draft", lastUsedAt: at(14, 14), messages: 48 };
+    const session = { id: "a", title: "Draft", lastUsedAt: at(14, 14), messages: 48, folder: null };
     expect(externalSessionLine(session, NOW)).toMatch(/^Today, 2:14\sPM · 48 messages$/);
     expect(externalSessionLine({ ...session, lastUsedAt: at(16, 40, 1), messages: 1 }, NOW)).toMatch(
       /^Yesterday, 4:40\sPM · 1 message$/,
     );
     expect(externalSessionLine({ ...session, lastUsedAt: at(9, 0, 3) }, NOW)).toBe("Tuesday · 48 messages");
+  });
+
+  it("names the folder of a session from somewhere else", () => {
+    const session = { id: "a", title: "Draft", lastUsedAt: at(9, 0, 3), messages: 2, folder: "~/code/billing" };
+    expect(externalSessionLine(session, NOW)).toBe("billing · Tuesday · 2 messages");
+    expect(externalSessionLine({ ...session, folder: "~" }, NOW)).toBe("~ · Tuesday · 2 messages");
+    expect(externalSessionLine({ ...session, folder: "/" }, NOW)).toBe("/ · Tuesday · 2 messages");
   });
 });
 

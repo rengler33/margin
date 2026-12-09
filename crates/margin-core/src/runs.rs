@@ -19,8 +19,8 @@ use rusqlite::{params, OptionalExtension, Row};
 use crate::agents::{one_line, AgentAdapter, Agents, Availability, Env, RunEvent, RunRequest};
 use crate::error::{Error, Result};
 use crate::model::{
-    AgentInfo, AgentState, ExternalSession, RunInfo, RunStatus, SessionInfo, ThreadInfo,
-    ThreadKind, ThreadStatus,
+    AgentInfo, AgentState, ExternalSession, RunInfo, RunStatus, SessionInfo, SessionScope,
+    ThreadInfo, ThreadKind, ThreadStatus,
 };
 use crate::now_ms;
 use crate::process::{Exit, Killer, Launch, ProcessPort};
@@ -264,13 +264,12 @@ impl Store {
         )? as usize)
     }
 
-    /// Every session Margin has run in this project: its own, not the user's.
-    fn margin_sessions(&self, project_id: &str) -> Result<HashSet<String>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT DISTINCT session_id FROM agent_runs
-             WHERE project_id = ?1 AND session_id IS NOT NULL",
-        )?;
-        let rows = stmt.query_map([project_id], |r| r.get(0))?;
+    /// Every session Margin has run, in any project: its own, not the user's.
+    fn margin_sessions(&self) -> Result<HashSet<String>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT DISTINCT session_id FROM agent_runs WHERE session_id IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -531,21 +530,25 @@ impl Runner {
         })
     }
 
-    /// The agent's own sessions in this project's folder, newest first,
-    /// without the ones Margin itself made.
-    pub fn external_sessions(&self, project: &Project) -> Result<Vec<ExternalSession>> {
+    /// The agent's own sessions, newest first, without the ones Margin itself
+    /// made: those in this project's folder, or those in every other.
+    pub fn external_sessions(
+        &self,
+        project: &Project,
+        scope: SessionScope,
+    ) -> Result<Vec<ExternalSession>> {
         let inner = &self.inner;
         let (adapter, mine) = {
             let store = inner.store();
             (
                 inner.project_agent(&store, project.id())?,
-                store.margin_sessions(project.id())?,
+                store.margin_sessions()?,
             )
         };
         if !adapter.capabilities().fork {
             return Ok(Vec::new());
         }
-        let mut sessions = adapter.list_sessions(&inner.config.env, project.root())?;
+        let mut sessions = adapter.list_sessions(&inner.config.env, project.root(), scope)?;
         sessions.retain(|s| !mine.contains(&s.id));
         sessions.sort_by_key(|s| std::cmp::Reverse(s.last_used_at));
         Ok(sessions)

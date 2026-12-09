@@ -375,6 +375,10 @@ export interface AgentState {
   runs: RunInfo[];
 }
 
+/** Which of the agent's own sessions: the ones in the project's folder and
+ * the folders under it, or the ones in every other. */
+export type SessionScope = "project" | "elsewhere";
+
 /** One of the agent's own sessions, for "Start from an Existing Session". */
 export interface ExternalSession {
   id: string;
@@ -382,4 +386,7 @@ export interface ExternalSession {
   title: string;
   lastUsedAt: number;
   messages: number;
+  /** The folder it was used in (`~/code/other`), when that isn't the project's
+   * own: a folder under it, or one somewhere else. */
+  folder: string | null;
 }

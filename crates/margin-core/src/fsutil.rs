@@ -105,8 +105,13 @@ fn sync_parent_dir(_target: &Path) {}
 
 /// `/Users/sam/code/example` → `~/code/example`.
 pub fn display_path(path: &Path) -> String {
-    if let Some(home) = dirs::home_dir() {
-        if let Ok(rest) = path.strip_prefix(&home) {
+    display_path_in(path, dirs::home_dir().as_deref())
+}
+
+/// [`display_path`], for a home folder that isn't necessarily this user's.
+pub fn display_path_in(path: &Path, home: Option<&Path>) -> String {
+    if let Some(home) = home {
+        if let Ok(rest) = path.strip_prefix(home) {
             if rest.as_os_str().is_empty() {
                 return "~".to_string();
             }

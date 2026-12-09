@@ -2,6 +2,18 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-09 — sessions from other folders
+
+- **Start from an Existing Session offers sessions from other folders too**, under an Other Folders heading that starts closed, at the owner's request. The session wanted is nearly always one from the project's folder, so those stay the list and the rest are one click away. Before this a session begun anywhere else couldn't be chosen at all.
+- **Claude Code can copy a session across folders.** `claude -p --resume <id> --fork-session` run in one folder on a session made in another answered from that session's history, and wrote the copy under the folder it was run in. Tried by hand on 2.1.341 with two scratch folders.
+- **The other folders are read when the heading is opened, not with the sheet.** On the owner's machine the 30 newest sessions outside this repository come to 240 MB of files. The debug build reads them in about 150 ms. That is cheap enough to do on a click, and not worth doing for a list that mostly stays shut.
+- **A row from another folder leads with the folder's name**, and its tooltip has the path. The whole path would push the date off the end of the line. Two folders with the same name look alike until the pointer is over them, which I left as it is.
+- **The heading sticks to whichever edge the list scrolls it to.** With thirty sessions in this folder it would otherwise be at the bottom of a long scroll. Opening it from there scrolls its first three rows into view. My call, not the owner's.
+- **With nothing in this folder the heading starts open**, since the other folders are then the only place to look. Also my call.
+- **Margin's own sessions are left out whichever project made them.** The filter used to cover this project's only. Sessions Margin made for other projects sit in other folders, and they would have shown up in the new list under titles like "Margin thread 1 on spec.md is waiting for you."
+- **A session begun in a folder under the project's is listed with the project's**, at the owner's request, with the name of its folder on the row. Claude Code keeps it under a name that begins with the project's, but so does a folder beside the project whose name starts the same, `my-app-docs` next to `my-app`. The adapter reads the folder each of those sessions recorded and goes by that.
+- Seen in headless WebKit against the mock, light and dark, with three sessions, fourteen and none. The adapter was run against the owner's real session files. Not tried in the app by hand, and the e2e check doesn't open this sheet.
+
 ## 2026-12-08 — table column widths
 
 - **A table's cells break between words, not inside them.** The owner sent a table whose first column was one letter wide, with "Family" and "Colour" set down the page a letter a line. CodeMirror lets the document's lines break anywhere, so that nothing is wider than the window, and the table inherited that. A column beside a long one was squeezed past its longest word to a single letter.

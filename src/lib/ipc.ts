@@ -21,6 +21,7 @@ import type {
   RecentProject,
   RunInfo,
   SaveOutcome,
+  SessionScope,
   ThreadInfo,
   ThreadStatus,
   Timeline,
@@ -101,8 +102,9 @@ export interface Backend {
   stopRun(runId: number): Promise<void>;
   /** Forget the session; the next Send starts a fresh one. */
   newAgentSession(): Promise<void>;
-  /** The agent's own sessions in this project's folder, newest first. */
-  agentSessions(): Promise<ExternalSession[]>;
+  /** The agent's own sessions, newest first: the ones in this project's
+   * folder, or the ones in every other. */
+  agentSessions(scope: SessionScope): Promise<ExternalSession[]>;
   /** Make the next Send start from a copy of one of them. */
   startFromSession(sessionId: string): Promise<void>;
   setProjectAgent(agent: string): Promise<void>;
@@ -199,7 +201,7 @@ async function tauriBackend(): Promise<Backend> {
     sendThreads: (threadIds) => invoke("send_threads", { threadIds }),
     stopRun: (runId) => invoke("stop_run", { runId }),
     newAgentSession: () => invoke("new_agent_session"),
-    agentSessions: () => invoke("agent_sessions"),
+    agentSessions: (scope) => invoke("agent_sessions", { scope }),
     startFromSession: (sessionId) => invoke("start_from_session", { sessionId }),
     setProjectAgent: (agent) => invoke("set_project_agent", { agent }),
     setDefaultAgent: (agent) => invoke("set_default_agent", { agent }),

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use margin_core::{
     AgentState, CommitInfo, ExternalSession, FileChange, FileChangeKind, FileDiff, FileDoc,
     HunkRef, NewThread, Point, Project, ProjectState, RecentFile, RecentProject, RevisionInfo,
-    RunInfo, SaveOutcome, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
+    RunInfo, SaveOutcome, SessionScope, ThreadInfo, ThreadStatus, Timeline, TurnInfo,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
@@ -473,16 +473,17 @@ pub fn new_agent_session(app: AppHandle, state: State<'_, AppState>) -> CmdResul
         .map_err(err)
 }
 
-/// The agent's own sessions in this project's folder, for "Start from an
-/// Existing Session".
+/// The agent's own sessions, in this project's folder or in every other,
+/// for "Start from an Existing Session".
 #[tauri::command(async)]
 pub fn agent_sessions(
     app: AppHandle,
     state: State<'_, AppState>,
+    scope: SessionScope,
 ) -> CmdResult<Vec<ExternalSession>> {
     state
         .runner(&app)
-        .external_sessions(&*project(&state)?)
+        .external_sessions(&*project(&state)?, scope)
         .map_err(err)
 }
 

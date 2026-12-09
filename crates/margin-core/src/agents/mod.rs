@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::Result;
-use crate::model::ExternalSession;
+use crate::model::{ExternalSession, SessionScope};
 
 /// How an agent takes its standing instructions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,9 +147,16 @@ pub trait AgentAdapter: Send + Sync {
     /// Is the tool installed and signed in? Cheap; no network.
     fn detect(&self, env: &Env) -> Availability;
 
-    /// The agent's own sessions for a folder, newest first, for "Start from
-    /// an existing session". Whatever can't be read is left out.
-    fn list_sessions(&self, env: &Env, project: &Path) -> Result<Vec<ExternalSession>>;
+    /// The agent's own sessions, newest first, for "Start from an existing
+    /// session": the ones in the project's folder and the folders under it,
+    /// or the ones everywhere else. Each says which folder, unless that is
+    /// the project's own. Whatever can't be read is left out.
+    fn list_sessions(
+        &self,
+        env: &Env,
+        project: &Path,
+        scope: SessionScope,
+    ) -> Result<Vec<ExternalSession>>;
 
     /// How to start one run.
     fn command(&self, run: &RunRequest<'_>) -> CommandSpec;

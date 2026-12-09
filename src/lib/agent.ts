@@ -58,13 +58,18 @@ export function sessionWhen(ms: number, now = Date.now()): string {
   return day;
 }
 
-/** The second line of a row in "Start from an Existing Session". */
+/** The second line of a row in "Start from an Existing Session": the folder
+ * it is from when that isn't the project's own, when it was used, how long it is. */
 export function externalSessionLine(session: ExternalSession, now = Date.now()): string {
   const day = dayLabel(session.lastUsedAt, now);
   const when =
     day === "Today" || day === "Yesterday" ? `${day}, ${clockTime(session.lastUsedAt)}` : day;
-  return `${when} · ${plural(session.messages, "message")}`;
+  const from = session.folder === null ? [] : [folderName(session.folder)];
+  return [...from, when, plural(session.messages, "message")].join(" · ");
 }
+
+/** `~/code/other` → `other`. */
+const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
 
 /** The comparison a reply's "Review" chip opens. When the agent's edits are
  * exactly what is unread, that is the usual review, where Keep and Revert

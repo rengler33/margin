@@ -603,8 +603,19 @@ pub struct AgentState {
     pub runs: Vec<RunInfo>,
 }
 
-/// One of the agent's own sessions in the project's folder, offered by
-/// "Start from an existing session".
+/// Which of the agent's own sessions "Start from an existing session" is
+/// asking for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionScope {
+    /// The ones in the project's folder and the folders under it.
+    Project,
+    /// The ones in every other folder.
+    Elsewhere,
+}
+
+/// One of the agent's own sessions, offered by "Start from an existing
+/// session".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalSession {
@@ -613,6 +624,9 @@ pub struct ExternalSession {
     pub title: String,
     pub last_used_at: i64,
     pub messages: usize,
+    /// The folder it was used in, as shown (`~/code/other`), when that isn't
+    /// the project's own: a folder under it, or one somewhere else.
+    pub folder: Option<String>,
 }
 
 #[cfg(test)]
@@ -1010,9 +1024,17 @@ mod tests {
                 title: "Draft the spec".into(),
                 last_used_at: 7,
                 messages: 48,
+                folder: Some("~/code/other".into()),
             })
             .unwrap(),
-            json!({ "id": "s", "title": "Draft the spec", "lastUsedAt": 7, "messages": 48 })
+            json!({
+                "id": "s", "title": "Draft the spec", "lastUsedAt": 7, "messages": 48,
+                "folder": "~/code/other",
+            })
+        );
+        assert_eq!(
+            to_value(SessionScope::Elsewhere).unwrap(),
+            json!("elsewhere")
         );
     }
 }

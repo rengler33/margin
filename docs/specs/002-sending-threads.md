@@ -1,6 +1,6 @@
 # Margin — Sending threads to an agent
 
-> Status: Implemented, Claude Code only · Last updated 2026-12-04 · Mockup: `design/proposals/claude-sessions.html`
+> Status: Implemented, Claude Code only · Last updated 2026-12-09 · Mockup: `design/proposals/claude-sessions.html`
 
 Questions and change requests can be sent to a coding agent from the thread itself. The agent answers in the thread and edits the file directly, and its edits show up as AI changes you can Keep or Revert. This replaces Copy as prompt as the main way a thread reaches an agent; Copy as prompt stays.
 
@@ -42,6 +42,8 @@ The mockup shows Claude; with another agent, its name takes Claude's place every
 
 A sheet lists the agent's sessions in this project's folder, newest first: the first prompt as the title, when it was last used, and how long it is. Choosing one gives Margin a copy of that conversation; the original is never changed. The copy is a snapshot: what you say in the terminal afterwards isn't carried over, but you can start from a newer session at any time.
 
+The session wanted is nearly always one from this folder, so those are the list. Sessions begun in a folder under the project's are in it too, each with the name of its folder in front of the date. Under them is a heading, **Other Folders**, closed to begin with. Opening it lists the agent's sessions from every other folder, newest first, each with the name of its folder in front of the date and the whole path as its tooltip. Margin looks for them only when the heading is first opened. The heading stays in view while the list scrolls. With no sessions in this folder it starts open.
+
 ### In the document
 
 - The agent's edits are ordinary revisions authored by it (purple). The unread notice reads "Claude made 1 change since you last read", and Review, Keep and Revert work as they do now.
@@ -76,8 +78,9 @@ trait AgentAdapter {
     /// Is the tool installed and signed in? Cheap; no network if avoidable.
     fn detect(&self, env: &Env) -> Availability;
 
-    /// The agent's own sessions for a folder, for "Start from an existing session".
-    fn list_sessions(&self, project: &Path) -> Result<Vec<ExternalSession>>;
+    /// The agent's own sessions for "Start from an existing session": the
+    /// ones in the project's folder, or the ones in every other.
+    fn list_sessions(&self, project: &Path, scope: SessionScope) -> Result<Vec<ExternalSession>>;
 
     /// Everything needed to start one run: program, args, env, and any files
     /// to write into Margin's app data (never the project).
@@ -129,6 +132,9 @@ claude -p "<what to do>" \
 - The first Send has no `--resume`; the adapter reads the new session id from the start of the output stream. **Start from an existing session** is one run with `--resume <their id> --fork-session`.
 - `settings.json` in Margin's app data adds one `PostToolUse` hook for Edit, MultiEdit and Write that runs `margin hook`.
 - `list_sessions` reads `~/.claude/projects/<encoded folder>/` read-only. Its format is internal to Claude Code, so a parse failure shows fewer sessions, never an error.
+- For other folders it reads every other folder under `~/.claude/projects/` and keeps the 30 newest sessions. A session's folder is the first `cwd` in its file, because the encoded folder name can't be turned back into a path.
+- A folder under the project's is kept under a name that begins with the project's (`…-my-app-docs` for `my-app/docs`). So is a folder beside it called `my-app-docs`. For those names the adapter reads each session's `cwd`, and the session is the project's only if that path is inside the project.
+- `--resume <their id> --fork-session` works on a session from another folder, and the copy is stored under the project's own. Confirmed against Claude Code 2.1.341.
 - The permission rules were confirmed against Claude Code 2.1.337. `Edit(//<absolute path>)` allows that file and no other, including a file of the same name in another folder; a relative path would match that one too. `Bash(margin *)` lets it run `margin`, with a reply on standard input, and nothing that writes. `--permission-mode default` keeps a user's own default (accepting every edit, say) out of the run.
 - Allow rules in the user's own Claude Code settings still apply on top of these. Someone who has allowed `Edit` everywhere has allowed it here too; holding the run to one file regardless would take a `PreToolUse` hook, which isn't built.
 - The message for a run carries the threads in full, so the agent needn't call `margin thread show` first, and so a forked session (which may keep its original system prompt) still knows what to do.
@@ -142,7 +148,7 @@ claude -p "<what to do>" \
 - resuming a session by id, and forking one;
 - a hook (or equivalent) that reports file edits with the session, for attribution;
 - limiting which files it may edit and which commands it may run, from the command line or a settings file outside the project;
-- where its sessions are stored, for **Start from an existing session**;
+- where its sessions are stored, for **Start from an existing session**, and whether a session from another folder can be forked into this one;
 - how to pass instructions without writing into the project (e.g. no `AGENTS.md` changes).
 
 An adapter that lacks a capability still ships, with that feature turned off: no fork means no Start from; no edit hook means its edits stay External (see Open); no edit restriction means the run is refused unless the user allows full write access for that agent in Settings.
