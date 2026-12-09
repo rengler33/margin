@@ -25,12 +25,14 @@ import {
   type EditorState,
   type Extension,
   type Range,
+  type Text,
 } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 
 import type { Mode } from "../types";
 import { safeHref } from "../markdown/inline";
+import { DiagramWidget } from "./mermaid";
 import {
   BulletWidget,
   CheckboxWidget,
@@ -354,11 +356,19 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
 
           // ── Code ─────────────────────────────────────────────────────────
           case "FencedCode": {
+            // A diagram is drawn by `blockField` in place of these lines,
+            // unless its source is on show: then it is a code block like
+            // any other, with the diagram under it.
+            const diagram = diagramBlock(doc, node.node);
+            if (diagram && !diagramShown(state, diagram, reveal)) {
+              eachLine(from, to, (lineFrom) => (lineInfo(lineFrom).code = true));
+              return false;
+            }
             const marks = node.node.getChildren("CodeMark");
             const info = node.node.getChild("CodeInfo");
             const open = marks[0];
             const close = marks.length > 1 ? marks[marks.length - 1] : null;
-            const shown = reveal.range(from, to);
+            const shown = reveal.range(diagram?.from ?? from, diagram?.to ?? to);
             const firstLine = doc.lineAt(from).from;
             const lastLine = doc.lineAt(to).from;
 
@@ -514,7 +524,7 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
             style(from, to, mark("cm-md-html"));
             return false;
           case "Table": {
-            // Rendered by `tableField` unless the cursor is inside, in which
+            // Rendered by `blockField` unless the cursor is inside, in which
             // case the source rows show in a fixed-width face so they line up.
             if (reveal.range(doc.lineAt(from).from, doc.lineAt(to).to)) {
               eachLine(from, to, (lineFrom) => lineInfo(lineFrom).classes.push("cm-md-table-source"));
@@ -623,7 +633,7 @@ const inlinePlugin = ViewPlugin.fromClass(
   },
 );
 
-// ── Tables ──────────────────────────────────────────────────────────────────
+// ── Tables and diagrams ─────────────────────────────────────────────────────
 // Block widgets change the document's vertical layout, so CodeMirror requires
 // them to come from state rather than from a view plugin.
 
@@ -634,8 +644,103 @@ export const tableRowStyle =
   Facet.define<(from: number, to: number, first: boolean, state: EditorState) => RowStyle | null>();
 
 /** Ask for the tables to be drawn again, when what `tableRowStyle` would say
- * has changed without anything this module can see having changed. */
+ * has changed without anything this module can see having changed. Diagrams
+ * are looked at again too, for what `diagramSource` would say. */
 export const restyleTables = StateEffect.define<null>();
+
+/** A stretch of the document. */
+interface Stretch {
+  from: number;
+  to: number;
+}
+
+/**
+ * Lets a view that marks up the text keep a diagram's source on show: a
+ * review, where what changed is the source. Called with the extent of a
+ * diagram's block. Null leaves the diagram drawn in place of its source.
+ * Otherwise the source stays, with the diagram under it, drawn without the
+ * stretches in `without`: what a redline shows struck out.
+ */
+export const diagramSource =
+  Facet.define<(from: number, to: number, state: EditorState) => { without: readonly Stretch[] } | null>();
+
+/** A fenced block that is a diagram: its lines, and what they say to draw. */
+interface DiagramBlock extends Stretch {
+  /** The text between the fences, a stretch for each line of it. */
+  lines: Stretch[];
+  /** The lines the fences are on. */
+  fences: [Stretch, Stretch];
+}
+
+/**
+ * The diagram a fenced block holds, if it holds one: marked `mermaid`,
+ * closed, and not empty. One still being typed has no closing fence, and
+ * takes in the rest of the document until it does.
+ */
+function diagramBlock(doc: Text, node: SyntaxNode): DiagramBlock | null {
+  const info = node.getChild("CodeInfo");
+  if (!info || !/^mermaid(\s|$)/i.test(doc.sliceString(info.from, info.to))) return null;
+  const marks = node.getChildren("CodeMark");
+  const first = doc.lineAt(node.from);
+  const last = doc.lineAt(node.to);
+  if (marks.length < 2 || last.number === first.number) return null;
+  // Sharing its line with something that isn't its own indentation or a
+  // quote's mark (`- ```mermaid`): drawn in its place, that would go too.
+  if (/[^\s>]/.test(doc.sliceString(first.from, node.from))) return null;
+
+  // The text comes in pieces, without the indentation or quote marks of
+  // whatever the block is inside: a line or several, and a piece that isn't
+  // the last ends with its line's break.
+  const lines: Stretch[] = [];
+  let blank = true;
+  for (const piece of node.getChildren("CodeText")) {
+    const parts = doc.sliceString(piece.from, piece.to).split("\n");
+    if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
+    let at = piece.from;
+    for (const part of parts) {
+      lines.push({ from: at, to: at + part.length });
+      if (part.trim()) blank = false;
+      at += part.length + 1;
+    }
+  }
+  if (blank) return null;
+  return { from: first.from, to: last.to, lines, fences: [first, last] };
+}
+
+const touches = (a: Stretch, b: Stretch) => a.from <= b.to && a.to >= b.from;
+
+/** A diagram's source, less the stretches in `without`. A line that is
+ * wholly among them goes with its line break; one that was empty stays. */
+function diagramText(doc: Text, block: DiagramBlock, without: readonly Stretch[] = []): string {
+  // With a fence struck out or put in, what is left isn't this block.
+  if (without.some((gone) => block.fences.some((fence) => touches(gone, fence)))) return "";
+  const gaps = [...without].sort((a, b) => a.from - b.from);
+  const out: string[] = [];
+  for (const line of block.lines) {
+    let text = "";
+    let at = line.from;
+    for (const gone of gaps) {
+      if (gone.to <= at || gone.from >= line.to) continue;
+      text += doc.sliceString(at, Math.max(at, gone.from));
+      at = Math.max(at, Math.min(gone.to, line.to));
+    }
+    text += doc.sliceString(at, line.to);
+    if (text || line.from === line.to) out.push(text);
+  }
+  return out.join("\n");
+}
+
+/**
+ * Whether a diagram's source is on show: where the selection is, in Live,
+ * or where a review says. If it is, what to draw under it.
+ */
+function diagramShown(state: EditorState, block: DiagramBlock, reveal: Reveal): { draw: string } | null {
+  for (const source of state.facet(diagramSource)) {
+    const found = source(block.from, block.to, state);
+    if (found) return { draw: diagramText(state.doc, block, found.without) };
+  }
+  return reveal.range(block.from, block.to) ? { draw: diagramText(state.doc, block) } : null;
+}
 
 function readTable(state: EditorState, table: SyntaxNode): TableData | null {
   const doc = state.doc;
@@ -682,7 +787,7 @@ function readTable(state: EditorState, table: SyntaxNode): TableData | null {
   };
 }
 
-function buildTables(state: EditorState): DecorationSet {
+function buildBlocks(state: EditorState): DecorationSet {
   if (state.facet(modeFacet) === "source") return Decoration.none;
   const reveal = new Reveal(state);
   const doc = state.doc;
@@ -690,6 +795,19 @@ function buildTables(state: EditorState): DecorationSet {
 
   syntaxTree(state).iterate({
     enter(node) {
+      if (node.name === "FencedCode") {
+        const block = diagramBlock(doc, node.node);
+        if (!block) return false;
+        const shown = diagramShown(state, block, reveal);
+        if (!shown) {
+          const widget = new DiagramWidget(diagramText(doc, block), false);
+          out.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
+        } else if (shown.draw.trim()) {
+          const widget = new DiagramWidget(shown.draw, true);
+          out.push(Decoration.widget({ widget, block: true, side: 1 }).range(block.to));
+        }
+        return false;
+      }
       if (node.name === "Table") {
         const from = doc.lineAt(node.from).from;
         const to = doc.lineAt(node.to).to;
@@ -701,7 +819,7 @@ function buildTables(state: EditorState): DecorationSet {
         }
         return false;
       }
-      // Tables only occur at block level; don't descend into inline content.
+      // Both only occur at block level; don't descend into inline content.
       return (
         node.name === "Document" ||
         node.name === "Blockquote" ||
@@ -714,8 +832,8 @@ function buildTables(state: EditorState): DecorationSet {
   return Decoration.set(out, true);
 }
 
-const tableField = StateField.define<DecorationSet>({
-  create: buildTables,
+const blockField = StateField.define<DecorationSet>({
+  create: buildBlocks,
   update(value, tr) {
     if (
       tr.docChanged ||
@@ -723,10 +841,11 @@ const tableField = StateField.define<DecorationSet>({
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.startState.facet(modeFacet) !== tr.state.facet(modeFacet) ||
       tr.startState.facet(tableRowStyle) !== tr.state.facet(tableRowStyle) ||
+      tr.startState.facet(diagramSource) !== tr.state.facet(diagramSource) ||
       tr.effects.some((e) => e.is(restyleTables)) ||
       tr.startState.field(focusField) !== tr.state.field(focusField)
     ) {
-      return buildTables(tr.state);
+      return buildBlocks(tr.state);
     }
     return value;
   },
@@ -761,7 +880,7 @@ export function livePreview(): Extension {
     focusField,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
     inlinePlugin,
-    tableField,
+    blockField,
     followLinks,
   ];
 }

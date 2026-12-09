@@ -141,7 +141,7 @@ const FILES: Array<{
   {
     path: "docs/architecture.md",
     content:
-      "# Architecture\n\nEvery request goes through the gateway, which checks the token before anything else runs.\n\n```ts\nexport async function handle(request: Request) {\n  const session = await verify(request);\n  return route(session, request);\n}\n```\n\nA request without a valid token never reaches a handler. Use `verify` on its own in tests.\n\n- Tokens are checked once per request.\n- Handlers trust the session they are given.\n\n---\n\n## Limits\n\n> Keep handlers small.\n\n1. First\n2. Second\n\n| Name | Limit |\n| --- | --- |\n| free | 10 |\n\n    indented code\n\nSetext heading\n---\n\n- [ ] A task\n\n***\n\nLast paragraph of the file, with **bold** and a [link](https://example.com).\n",
+      "# Architecture\n\nEvery request goes through the gateway, which checks the token before anything else runs.\n\n```ts\nexport async function handle(request: Request) {\n  const session = await verify(request);\n  return route(session, request);\n}\n```\n\nA request without a valid token never reaches a handler. Use `verify` on its own in tests.\n\n```mermaid\nflowchart LR\n  Client -->|request| Gateway{Token valid?}\n  Gateway -->|yes| Handler[Route to handler]\n  Gateway -->|no| Reject([401])\n```\n\n- Tokens are checked once per request.\n- Handlers trust the session they are given.\n\n---\n\n## Limits\n\n> Keep handlers small.\n\n1. First\n2. Second\n\n| Name | Limit |\n| --- | --- |\n| free | 10 |\n\n    indented code\n\nSetext heading\n---\n\n- [ ] A task\n\n***\n\nLast paragraph of the file, with **bold** and a [link](https://example.com).\n",
   },
   { path: "docs/glossary.md", content: "# Glossary\n" },
   {

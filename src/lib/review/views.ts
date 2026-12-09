@@ -8,7 +8,7 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 
 import { documentExtensions } from "../editor/setup";
-import { linkHandler, restyleTables, tableRowStyle } from "../editor/preview";
+import { diagramSource, linkHandler, restyleTables, tableRowStyle } from "../editor/preview";
 import type { RowStyle } from "../editor/widgets";
 import { authorLabel, clockTime } from "../format";
 import type { FileDiff, Hunk } from "../types";
@@ -159,6 +159,21 @@ function tableRowStyler(redline: Redline, diff: FileDiff, actions: HunkActions, 
   };
 }
 
+/**
+ * A diagram a change touches keeps its source on show, marked as any other
+ * change is, with the diagram as it is now drawn under it: the source less
+ * what is struck out. A change's extent is asked, not its marks: a blank
+ * line put in or taken out has none, and its controls still need a line.
+ */
+function changedDiagrams(redline: Redline) {
+  const within = (from: number, to: number) => (span: { from: number; to: number }) =>
+    span.from <= to && span.to >= from;
+  return (from: number, to: number) => {
+    if (!redline.hunks.some(within(from, to))) return null;
+    return { without: redline.marks.filter((m) => m.kind === "del").filter(within(from, to)) };
+  };
+}
+
 export interface RedlineView {
   state: EditorState;
   redline: Redline;
@@ -198,6 +213,7 @@ export function redlineState(
       documentExtensions("read"),
       readOnly,
       field,
+      diagramSource.of(changedDiagrams(redline)),
       linkHandler.of(onLink),
       EditorView.contentAttributes.of({ "aria-label": "Changes, shown inline" }),
     ],
@@ -270,10 +286,25 @@ export function splitView(
       );
       return changed ? { row: "rv-row-changed", cell: "", table: "rv-table-changed" } : null;
     });
+  // A changed diagram shows its source on each side, shaded as changed lines
+  // are, with that side's diagram under it.
+  const changedDiagram = (which: "a" | "b") =>
+    diagramSource.of((from, to, state) => {
+      const chunks = getChunks(state)?.chunks ?? [];
+      const changed = chunks.some((c) => {
+        const [start, end] = which === "a" ? [c.fromA, c.endA] : [c.fromB, c.endB];
+        // Lines the other side has and this one hasn't are a point here:
+        // inside the block it counts, at the block's first line it is
+        // something put in above it.
+        return end > start ? start <= to && end >= from : start > from && start <= to;
+      });
+      return changed ? { without: [] } : null;
+    });
   const side = (label: string, which: "a" | "b"): Extension => [
     documentExtensions("read", false),
     readOnly,
     changedRows(which),
+    changedDiagram(which),
     EditorView.contentAttributes.of({ "aria-label": label }),
   ];
   const withControls = actions.canKeep || actions.canRevert;
@@ -318,7 +349,8 @@ export function splitView(
     ...(withControls ? { revertControls: "a-to-b" as const, renderRevertControl: control } : {}),
   });
   // The merge view works out what changed only after both sides exist, by
-  // which time their tables have been drawn unshaded.
+  // which time their tables have been drawn unshaded, and their diagrams
+  // without their source.
   for (const editor of [view.a, view.b]) editor.dispatch({ effects: restyleTables.of(null) });
   return view;
 }

@@ -77,6 +77,30 @@ try {
     top === JSON.stringify([[true, false, "frontmatter"], [true, false, "name: guide"], [true, false, "# a YAML comment, not a heading"]]),
     top,
   );
+  // The package that draws a diagram is fetched when the first one is on
+  // show, and its drawing carries a stylesheet of its own: both are up to
+  // the app's content security policy, which only the real app has.
+  const diagram = await page
+    .waitFor(
+      `!!document.querySelector(".cm-md-mermaid-picture svg") || document.querySelector(".cm-md-mermaid-error")?.textContent`,
+      { timeout: 20000, what: "the diagram" },
+    )
+    .catch((error) => error.message);
+  check("a block marked mermaid is drawn as a diagram", diagram === true, diagram === true ? "" : String(diagram));
+  check(
+    "in place of its source",
+    !(await page.evaluate(`document.querySelector(".cm-content").textContent.includes("graph TD")`)),
+  );
+  await click(".cm-md-mermaid-zoom");
+  const closer = await page.evaluate(
+    `document.querySelector(".md-diagram-viewer .cm-md-mermaid-picture svg")?.textContent.includes("Review") ? ` +
+      `document.querySelector(".md-diagram-viewer-size").textContent : null`,
+  );
+  check("its button shows it by itself over the window", /^\d+%$/.test(closer ?? ""), String(closer));
+  await page.run(
+    `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));`,
+  );
+  check("and Escape goes back to the document", !(await page.evaluate(`!!document.querySelector(".md-diagram-viewer")`)));
   await page.run(`
     const link = document.querySelector(".cm-content [data-href]");
     link.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));

@@ -393,6 +393,259 @@
   overflow-x: auto;
 }
 
+/* ── Diagrams ─────────────────────────────────────────────────────────────── */
+
+/* Drawn by src/lib/editor/mermaid.ts. A diagram's text is measured as it is
+   drawn, and it is drawn off the page (the stage, which is not in the
+   editor) before it is shown. So this sets everything inherited that changes
+   how text is set, for both places alike: measured in one face and shown in
+   another, labels spill out of their boxes. */
+.cm-md-mermaid {
+  color: var(--text-body);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 400;
+  font-variant-numeric: normal;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-align: left;
+  text-indent: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.cm-md-mermaid-stage {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.md-editor .cm-editor .cm-md-mermaid {
+  padding: 10px 0;
+  /* A figure, not text: a click puts the cursor in its source, and a drag
+     across it selects it whole. */
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+  position: relative;
+}
+/* Its own size, centred, and no wider than the column. */
+.md-editor .cm-editor .cm-md-mermaid-picture {
+  display: flex;
+  justify-content: center;
+  transition: opacity 120ms var(--ease-out);
+}
+.md-editor .cm-editor .cm-md-mermaid-picture > svg {
+  flex: none;
+  max-width: 100%;
+  height: auto;
+}
+/* Unless there is room beside the column, which a wide diagram takes
+   rather than be drawn smaller: text in a diagram shrinks with it. The
+   picture stays centred on the column and spills evenly either side, as
+   far as the window's own gutters. Not in a side-by-side comparison, where
+   beside the column is the other side. */
+@supports (width: 1cqw) {
+  .md-editor:not(.rv-split) {
+    container-type: inline-size;
+  }
+  .md-editor:not(.rv-split) .cm-editor .cm-md-mermaid-picture > svg {
+    max-width: calc(100cqw - 2 * var(--gutter));
+  }
+}
+/* What mermaid colours by other means than its theme, said here in the
+   window's own: its stylesheet is inside the picture and names the picture
+   by id, so these have to insist. They go for a picture wherever it is: on
+   the page, and by itself over the window. */
+.cm-md-mermaid-picture .grid .tick line,
+.cm-md-mermaid-picture .grid .domain {
+  stroke: var(--border-strong) !important;
+}
+.cm-md-mermaid-picture .labelBkg,
+.cm-md-mermaid-picture .edgeLabel .label span {
+  background: var(--bg) !important;
+}
+.cm-md-mermaid-picture marker.er circle {
+  fill: var(--bg);
+}
+.cm-md-mermaid-picture rect.basic.label-container {
+  rx: 6px;
+  ry: 6px;
+}
+/* A node the diagram gives a link has a hand for a pointer, and nothing in
+   a diagram can be followed. */
+.cm-md-mermaid-picture .clickable,
+.cm-md-mermaid-picture a {
+  cursor: inherit !important;
+}
+/* What was last drawn, while the source under the cursor doesn't parse. */
+.md-editor .cm-editor .cm-md-mermaid-stale {
+  opacity: 0.4;
+}
+.md-editor .cm-editor .cm-md-mermaid-source {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--bg-code);
+  font-family: var(--source-font);
+  font-size: calc(var(--reading-size) * 0.78);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+.md-editor .cm-editor .cm-md-mermaid-error {
+  padding-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning-text);
+}
+.md-editor .cm-editor .cm-md-mermaid-under .cm-md-mermaid-error {
+  padding: 0 16px 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-editor .cm-editor .cm-md-mermaid-picture {
+    transition: none;
+  }
+}
+
+/* Enlarge: in the corner of a diagram while the pointer is over it. Glass,
+   since a wide diagram runs under it. */
+.md-editor .cm-editor .cm-md-mermaid-zoom {
+  position: absolute;
+  top: 10px;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  cursor: default;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+.md-editor .cm-editor .cm-md-mermaid:hover > .cm-md-mermaid-zoom,
+.md-editor .cm-editor .cm-md-mermaid-zoom:focus-visible {
+  opacity: 1;
+}
+.md-editor .cm-editor .cm-md-mermaid-zoom:hover {
+  background: color-mix(in srgb, var(--glass), var(--text) 5%);
+}
+/* Nothing to hover with. */
+@media (hover: none) {
+  .md-editor .cm-editor .cm-md-mermaid-zoom {
+    opacity: 1;
+  }
+}
+
+/* A diagram by itself, over the whole window (src/lib/editor/viewer.ts).
+   The bar is where the window's is and as tall, so its controls are where
+   the window's are, and the window can be moved by it. */
+.md-diagram-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+  animation: md-diagram-viewer-in 140ms var(--ease-out);
+}
+@keyframes md-diagram-viewer-in {
+  from {
+    opacity: 0;
+  }
+}
+.md-diagram-viewer-bar {
+  height: var(--toolbar-height);
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 12px;
+}
+.md-diagram-viewer-bar > span {
+  pointer-events: none;
+}
+.md-diagram-viewer-size {
+  min-width: 54px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms;
+}
+.md-diagram-viewer-size:hover {
+  background: var(--glass-hover);
+}
+.md-diagram-viewer-size:active {
+  background: var(--glass-on);
+}
+.md-diagram-viewer-done {
+  justify-self: end;
+  height: var(--control-height);
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  font-size: 13px;
+}
+.md-diagram-viewer-done:hover {
+  background: color-mix(in srgb, var(--glass), var(--text) 5%);
+}
+/* The box the drawing scrolls in. It has the keyboard, so the arrow keys
+   and the space bar scroll it. */
+.md-diagram-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  cursor: grab;
+}
+/* No ring: it is the whole of the view, as a document's text is. */
+.md-diagram-viewer-stage:focus-visible {
+  outline: none;
+}
+.md-diagram-viewer-stage.md-diagram-viewer-dragging {
+  cursor: grabbing;
+}
+/* At least as large as the box, so a drawing smaller than it sits in the
+   middle, and as large as the drawing and its margin otherwise. */
+.md-diagram-viewer-sheet {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.md-diagram-viewer .cm-md-mermaid-picture > svg {
+  display: block;
+  max-width: none;
+}
+
 /* ── Threads ──────────────────────────────────────────────────────────────── */
 
 .md-editor .cm-editor .cm-thread {
