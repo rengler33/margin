@@ -11,7 +11,7 @@
  */
 
 import { ChangeSet, Text } from "@codemirror/state";
-import { diff } from "@codemirror/merge";
+import { diff, type DiffConfig } from "@codemirror/merge";
 
 export type Eol = "\n" | "\r\n" | "\r";
 
@@ -116,17 +116,88 @@ export function applyToRaw(doc: RawDoc, changes: ChangeSet): string {
   return out;
 }
 
-/** The smallest set of edits that turns `from` into `to`. */
-export function changesBetween(from: string, to: string): ChangeSet {
+/** A stretch of whole lines that differs between two texts: where it is in each. */
+export interface LineChange {
+  fromA: number;
+  toA: number;
+  fromB: number;
+  toB: number;
+}
+
+/** How many lines can be told apart: one UTF-16 code unit each, leaving out
+ * the surrogates, which the character diff won't split a pair of. */
+const LINE_KEYS = 0x10000 - 0x800;
+
+/**
+ * `text` with each line, its line break included, stood in for by one
+ * character: the same character wherever the line is the same. `starts`
+ * is given where each line begins, then where the text ends. `null` when
+ * there are more different lines than characters to stand for them.
+ */
+function lineKeys(text: string, keys: Map<string, number>, starts: number[]): string | null {
+  let out = "";
+  for (let from = 0; from < text.length; ) {
+    const at = text.indexOf("\n", from);
+    const to = at === -1 ? text.length : at + 1;
+    const line = text.slice(from, to);
+    let key = keys.get(line);
+    if (key === undefined) {
+      if (keys.size === LINE_KEYS) return null;
+      keys.set(line, (key = keys.size));
+    }
+    out += String.fromCharCode(key < 0xd800 ? key : key + 0x800);
+    starts.push(from);
+    from = to;
+  }
+  starts.push(text.length);
+  return out;
+}
+
+/**
+ * The lines that differ between `from` and `to`, as stretches of whole
+ * lines. Every line outside them is the same in both, break and all.
+ */
+export function changedLines(from: string, to: string): LineChange[] {
+  if (from === to) return [];
+  const keys = new Map<string, number>();
+  const startsA: number[] = [];
+  const startsB: number[] = [];
+  const a = lineKeys(from, keys, startsA);
+  const b = a === null ? null : lineKeys(to, keys, startsB);
+  // Too many different lines to tell apart: all of it is one stretch.
+  if (a === null || b === null) return [{ fromA: 0, toA: from.length, fromB: 0, toB: to.length }];
+  return diff(a, b).map((c) => ({
+    fromA: startsA[c.fromA],
+    toA: startsA[c.toA],
+    fromB: startsB[c.fromB],
+    toB: startsB[c.toB],
+  }));
+}
+
+/**
+ * The edits that turn `from` into `to`, as small as they can be found.
+ *
+ * The lines that differ are found first and the characters only within
+ * them. Comparing two whole documents character by character takes time in
+ * proportion to their length times how much of them differs: seconds, for
+ * a long document changed in fifty places. This way an unchanged line is
+ * never part of an edit, either.
+ *
+ * `within` limits the search inside a stretch of changed lines; given a
+ * limit, a stretch that was mostly rewritten comes back as fewer, larger
+ * edits.
+ */
+export function changesBetween(from: string, to: string, within?: DiffConfig): ChangeSet {
   if (from === to) return ChangeSet.empty(from.length);
-  return ChangeSet.of(
-    diff(from, to).map((c) => ({
-      from: c.fromA,
-      to: c.toA,
-      insert: to.slice(c.fromB, c.toB),
-    })),
-    from.length,
-  );
+  const edits: Array<{ from: number; to: number; insert: string }> = [];
+  for (const lines of changedLines(from, to)) {
+    const a = from.slice(lines.fromA, lines.toA);
+    const b = to.slice(lines.fromB, lines.toB);
+    for (const c of diff(a, b, within)) {
+      edits.push({ from: lines.fromA + c.fromA, to: lines.fromA + c.toA, insert: b.slice(c.fromB, c.toB) });
+    }
+  }
+  return ChangeSet.of(edits, from.length);
 }
 
 /** What to write to disk so that the file reads as `current`. */
@@ -134,6 +205,14 @@ export function serialize(base: RawDoc, current: Text | string): string {
   const text = typeof current === "string" ? current : current.toString();
   return applyToRaw(base, changesBetween(base.text, text));
 }
+
+/**
+ * How hard to look for the smallest edits in what changed on disk. Nothing
+ * is written from these, so they needn't be the smallest: where an agent
+ * rewrote a paragraph, the paragraph is replaced. (What is written comes
+ * from `serialize`, which looks as hard as it takes.)
+ */
+const DISK: DiffConfig = { scanLimit: 500 };
 
 /**
  * Rebase for a file that changed on disk while the buffer had unsaved edits.
@@ -144,7 +223,7 @@ export function serialize(base: RawDoc, current: Text | string): string {
  * text, both versions are kept rather than either being dropped.
  */
 export function rebase(base: string, mine: string, theirs: string): ChangeSet {
-  const theirChanges = changesBetween(base, theirs);
+  const theirChanges = changesBetween(base, theirs, DISK);
   if (mine === base) return theirChanges;
   return theirChanges.map(changesBetween(base, mine));
 }

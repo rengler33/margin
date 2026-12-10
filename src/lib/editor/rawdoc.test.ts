@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ChangeSet, EditorState, Text } from "@codemirror/state";
-import { applyToRaw, changesBetween, fromRaw, rawOffset, rebase, serialize } from "./rawdoc";
+import { applyToRaw, changedLines, changesBetween, fromRaw, rawOffset, rebase, serialize } from "./rawdoc";
 
 /** A small deterministic PRNG so failures are reproducible. */
 function rng(seed: number) {
@@ -131,6 +131,103 @@ describe("serialize", () => {
       const out = serialize(doc, edited);
       expect(fromRaw(out, "h").text, `seed ${seed}`).toBe(edited);
     }
+  });
+});
+
+/** A long document, and the same with a word changed on every `every`th
+ * line and a line added after it. */
+function longDocument(lines: number, every: number) {
+  const rand = rng(lines);
+  const words = ["token", "session", "gateway", "request", "refresh", "the", "a", "of", "and", "is"];
+  const line = (n: number) =>
+    Array.from({ length: n }, () => words[Math.floor(rand() * words.length)]).join(" ");
+  const before = Array.from({ length: lines }, (_, i) => (i % 3 ? `${i} ${line(60)}` : ""));
+  const after = before.flatMap((text, i) =>
+    text && i % every === 1 ? [text.replace(" the ", " THE ").replace(" a ", " "), `added ${line(40)}`] : [text],
+  );
+  return { before: before.join("\n") + "\n", after: after.join("\n") + "\n" };
+}
+
+describe("changedLines", () => {
+  const lines = (from: string, to: string) =>
+    changedLines(from, to).map((c) => [from.slice(c.fromA, c.toA), to.slice(c.fromB, c.toB)]);
+
+  it("is the lines that differ, whole, each with its break", () => {
+    expect(lines("one\ntwo\nthree\n", "one\n2\nthree\nfour\n")).toEqual([
+      ["two\n", "2\n"],
+      ["", "four\n"],
+    ]);
+    expect(lines("a\nb\nc\n", "a\nc\n")).toEqual([["b\n", ""]]);
+    expect(lines("same\n", "same\n")).toEqual([]);
+  });
+
+  it("takes a last line that gained or lost its break as changed", () => {
+    expect(lines("a\nb", "a\nb\n")).toEqual([["b", "b\n"]]);
+  });
+
+  it("tells every line apart in a document of many thousands", () => {
+    // More different lines than there are characters to stand for them
+    // falls back to one stretch; short of that, none may be confused.
+    for (const count of [20_000, 70_000]) {
+      const before = Array.from({ length: count }, (_, i) => `line ${i}`);
+      const after = [...before];
+      after[count - 7] = "changed";
+      const found = changedLines(before.join("\n"), after.join("\n"));
+      const text = (c: (typeof found)[number]) => after.join("\n").slice(c.fromB, c.toB);
+      expect(found.map(text).join("")).toContain("changed");
+      expect(changesBetween(before.join("\n"), after.join("\n")).apply(Text.of(before)).toString()).toBe(
+        after.join("\n"),
+      );
+    }
+  });
+});
+
+describe("changesBetween", () => {
+  const apply = (text: string, changes: ChangeSet) => changes.apply(Text.of(text.split("\n"))).toString();
+
+  it("turns one text into the other, whatever the edits", () => {
+    for (let seed = 1; seed <= 2000; seed++) {
+      const rand = rng(seed * 104729);
+      const pick = (n: number) => Math.floor(rand() * n);
+      const alphabet = ["a", "b", "c", " ", "\n", "\n", "#", "🙂"];
+      const gen = (n: number) => Array.from({ length: n }, () => alphabet[pick(alphabet.length)]);
+      const before = gen(pick(60));
+      // A few edits here and there, as an agent's would be.
+      const after = [...before];
+      for (let edits = pick(5); edits > 0; edits--) after.splice(pick(after.length + 1), pick(4), ...gen(pick(5)));
+      const from = before.join("");
+      const to = after.join("");
+      for (const limit of [undefined, { scanLimit: 4 }]) {
+        expect(apply(from, changesBetween(from, to, limit)), `seed ${seed}`).toBe(to);
+      }
+    }
+  });
+
+  it("never reaches into a line that didn't change", () => {
+    const { before, after } = longDocument(300, 7);
+    const untouched = new Set(before.split("\n").filter((line) => after.split("\n").includes(line)));
+    changesBetween(before, after).iterChanges((fromA, toA) => {
+      // What is added between two lines takes nothing from either.
+      if (toA === fromA) return;
+      const first = before.lastIndexOf("\n", fromA - 1) + 1;
+      const last = before.indexOf("\n", toA - 1);
+      for (const line of before.slice(first, last).split("\n")) {
+        expect(line === "" || !untouched.has(line), JSON.stringify(line)).toBe(true);
+      }
+    });
+    expect(apply(before, changesBetween(before, after))).toBe(after);
+  });
+
+  it("stays quick when a long document changed in many places", () => {
+    // Character by character over the whole of both, this took seconds: the
+    // window stopped for that long whenever such a file was opened.
+    const { before, after } = longDocument(1500, 7);
+    const started = performance.now();
+    const changes = changesBetween(before, after);
+    const marked = changedLines(before, after);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(apply(before, changes)).toBe(after);
+    expect(marked.length).toBeGreaterThan(100);
   });
 });
 

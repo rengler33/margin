@@ -9,7 +9,7 @@
   import { frontmatterLines } from "../markdown/frontmatter";
   import { sectionAt } from "../markdown/sections";
   import { resolveRelative } from "../format";
-  import { changesBetween, fromRaw } from "../editor/rawdoc";
+  import { changedLines, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
   import { createState, hasKeyboard, openFind, setChanged, setMode, setVim, takeKeyboard } from "../editor/setup";
   import { startInsert } from "../editor/vim";
@@ -181,9 +181,11 @@
         const seen = await backend.contentAt(doc.fileId, { type: "lastRead" });
         const before = fromRaw(seen, "").text;
         if (mine !== generation || !view) return;
-        changesBetween(before, view.state.doc.toString()).iterChangedRanges(
-          (_fromA, _toA, fromB, toB) => ranges.push({ from: fromB, to: toB }),
-        );
+        // Whole lines, each stretch ending at its last line's own end.
+        ranges = changedLines(before, view.state.doc.toString()).map((lines) => ({
+          from: lines.fromB,
+          to: Math.max(lines.fromB, lines.toB - 1),
+        }));
       } catch {
         ranges = [];
       }

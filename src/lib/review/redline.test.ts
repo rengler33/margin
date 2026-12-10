@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Hunk } from "../types";
-import { pairLines, tokens, wordPieces } from "./linediff";
+import { likeness, pairLines, tokens, wordPieces } from "./linediff";
 import { buildRedline, splitLines } from "./redline";
 
 const hunk = (oldStart: number, oldLines: number, newStart: number, newLines: number): Hunk => ({
@@ -58,6 +58,63 @@ describe("pairLines", () => {
   it("never crosses pairs", () => {
     const pairs = pairLines(["one two three", "four five six"], ["four five six!", "one two three!"]);
     expect(pairs.filter((p) => p !== -1)).toHaveLength(1);
+  });
+});
+
+describe("likeness", () => {
+  // The score is worked out without building the pieces; they must agree.
+  const drawn = (a: string, b: string) => {
+    const same = wordPieces(a, b).reduce((n, p) => n + (p.kind === "same" ? p.text.length : 0), 0);
+    return a.length + b.length ? (2 * same) / (a.length + b.length) : 1;
+  };
+
+  it("is the share of the two lines that the word diff leaves as it was", () => {
+    const lines = [
+      "",
+      "   ",
+      "- A file that isn't markdown can't be dragged.",
+      "- Only a file the sidebar lists can be opened this way, so nothing outside the project is handed over.",
+      "The cookie is on the main domain.",
+      "The cookie is scoped to auth, and to auth alone.",
+      "a  b-c, d.",
+      "naïve — “quotes” 🙂 and 日本語",
+      "one two three four five six seven eight nine ten",
+      "ten nine eight seven six five four three two one",
+      "one two 3 four five 6 seven eight 9 ten",
+    ];
+    for (const a of lines) for (const b of lines) expect(likeness(a, b), `${a} / ${b}`).toBe(drawn(a, b));
+  });
+});
+
+describe("pairing a large change", () => {
+  const words = "token session gateway request refresh expiry handler client storage cookie header audit".split(" ");
+  let seed = 1;
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000;
+  const sentence = (vocabulary: string[], n: number) =>
+    Array.from({ length: n }, () => vocabulary[Math.floor(next() * vocabulary.length)]).join(" ");
+
+  it("pairs each rewritten paragraph with its original, quickly", () => {
+    // Sixty long paragraphs, each on a subject of its own, each reworded.
+    const before = Array.from({ length: 60 }, (_, i) =>
+      sentence(Array.from({ length: 40 }, (_, w) => `${words[w % words.length]}${i}x${w}`), 90),
+    );
+    const after = before.map((line) => line.replace(/ \S+ /, " reworded ").replace(/ \S+$/, " ended."));
+    const started = performance.now();
+    const pairs = pairLines(before, after);
+    // Every line against every other, diffed word by word, took seconds.
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(pairs).toEqual(before.map((_, i) => i));
+  });
+
+  it("gives up on pairing rather than stall when it would take too long", () => {
+    // Long lines made of the same few words, so none can be ruled out
+    // without diffing it: as many lines again would be seconds of work.
+    const line = () => sentence(words, 120);
+    const before = Array.from({ length: 50 }, line);
+    const after = Array.from({ length: 50 }, line);
+    const started = performance.now();
+    expect(pairLines(before, after)).toEqual(before.map(() => -1));
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 
