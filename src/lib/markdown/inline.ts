@@ -41,11 +41,21 @@ export function safeHref(url: string): string | null {
   return null;
 }
 
-export function renderInline(text: string, doc: Document = document): DocumentFragment {
+/** Makes the node for a run of `text` that is shown as written: the run, and
+ * where in `text` it starts. */
+export type Leaf = (run: string, at: number) => Node;
+
+/**
+ * `leaf` makes each run of text, for a caller that has to know which part of
+ * the source every piece of what is shown came from. Left out, a run is a
+ * text node.
+ */
+export function renderInline(text: string, doc: Document = document, leaf?: Leaf): DocumentFragment {
   const out = doc.createDocumentFragment();
+  const make: Leaf = leaf ?? ((run) => doc.createTextNode(run));
   const paragraph = parser.parse(text).topNode.firstChild;
-  if (paragraph) render(children(paragraph), paragraph.from, paragraph.to, text, out, doc);
-  else out.appendChild(doc.createTextNode(text));
+  if (paragraph) render(children(paragraph), paragraph.from, paragraph.to, text, out, doc, make);
+  else out.appendChild(make(text, 0));
   return out;
 }
 
@@ -62,10 +72,11 @@ function render(
   text: string,
   parent: Node,
   doc: Document,
+  leaf: Leaf,
 ) {
   let pos = from;
   const plain = (end: number) => {
-    if (end > pos) parent.appendChild(doc.createTextNode(text.slice(pos, end)));
+    if (end > pos) parent.appendChild(leaf(text.slice(pos, end), pos));
     pos = Math.max(pos, end);
   };
 
@@ -81,7 +92,7 @@ function render(
     const wrap = (tag: string, a = innerFrom, b = innerTo) => {
       plain(node.from);
       const el = doc.createElement(tag);
-      render(within(a, b), a, b, text, el, doc);
+      render(within(a, b), a, b, text, el, doc, leaf);
       parent.appendChild(el);
       pos = node.to;
       return el;
@@ -100,7 +111,9 @@ function render(
       case "InlineCode": {
         plain(node.from);
         const code = doc.createElement("code");
-        code.textContent = text.slice(innerFrom, innerTo).trim();
+        const inner = text.slice(innerFrom, innerTo);
+        const shown = inner.trim();
+        if (shown) code.appendChild(leaf(shown, innerFrom + inner.indexOf(shown)));
         parent.appendChild(code);
         pos = node.to;
         break;
@@ -120,7 +133,7 @@ function render(
         const url = node.name === "URL" ? node : kids.find((c) => c.name === "URL");
         const value = url ? text.slice(url.from, url.to) : text.slice(node.from, node.to);
         const a = doc.createElement("a");
-        a.textContent = value;
+        a.appendChild(leaf(value, url ? url.from : node.from));
         const href = safeHref(value);
         if (href) a.dataset.href = href;
         parent.appendChild(a);
@@ -129,7 +142,7 @@ function render(
       }
       case "Escape":
         plain(node.from);
-        parent.appendChild(doc.createTextNode(text.slice(node.from + 1, node.to)));
+        parent.appendChild(leaf(text.slice(node.from + 1, node.to), node.from + 1));
         pos = node.to;
         break;
       case "HardBreak":

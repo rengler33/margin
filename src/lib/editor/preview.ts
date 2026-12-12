@@ -42,9 +42,13 @@ import {
   NumberWidget,
   RuleWidget,
   TableWidget,
+  tableCoords,
+  tablePos,
   type Align,
   type RowStyle,
+  type Span,
   type TableData,
+  type TableMark,
 } from "./widgets";
 
 /** Which of the three views the editor is showing. */
@@ -643,6 +647,13 @@ const inlinePlugin = ViewPlugin.fromClass(
 export const tableRowStyle =
   Facet.define<(from: number, to: number, first: boolean, state: EditorState) => RowStyle | null>();
 
+/**
+ * Marks to draw on the text of a rendered table as they are drawn on the
+ * text of a line, which a table stands in place of: a thread's highlight.
+ * Each needs a class.
+ */
+export const tableMarks = Facet.define<DecorationSet>();
+
 /** Ask for the tables to be drawn again, when what `tableRowStyle` would say
  * has changed without anything this module can see having changed. Diagrams
  * are looked at again too, for what `diagramSource` would say. */
@@ -742,10 +753,34 @@ function diagramShown(state: EditorState, block: DiagramBlock, reveal: Reveal): 
   return reveal.range(block.from, block.to) ? { draw: diagramText(state.doc, block) } : null;
 }
 
-function readTable(state: EditorState, table: SyntaxNode): TableData | null {
+/**
+ * What a table says, read from where its first line starts (`from`), which
+ * is where the widget that draws it starts. A table in a list or a quote
+ * has their marks before it on that line.
+ */
+function readTable(state: EditorState, table: SyntaxNode, from: number, to: number): TableData | null {
   const doc = state.doc;
-  const cells = (row: SyntaxNode) =>
-    row.getChildren("TableCell").map((c) => doc.sliceString(c.from, c.to).trim());
+  // A row's cells, an empty one included: two pipes with nothing between
+  // them, which has no node of its own. The pipe a row opens with ends no
+  // cell.
+  const cells = (row: SyntaxNode): Span[] => {
+    const out: Span[] = [];
+    let opened = false;
+    let filled = false;
+    for (let child = row.firstChild; child; child = child.nextSibling) {
+      if (child.name === "TableCell") {
+        const text = doc.sliceString(child.from, child.to);
+        const start = child.from - from + (text.length - text.trimStart().length);
+        out.push({ from: start, to: start + text.trim().length });
+        filled = true;
+      } else if (child.name === "TableDelimiter") {
+        if (opened && !filled) out.push({ from: child.from - from, to: child.from - from });
+        opened = true;
+        filled = false;
+      }
+    }
+    return out;
+  };
   const header = table.getChild("TableHeader");
   if (!header) return null;
 
@@ -778,12 +813,22 @@ function readTable(state: EditorState, table: SyntaxNode): TableData | null {
       })
     : [];
 
+  const marks: TableMark[] = [];
+  for (const set of state.facet(tableMarks)) {
+    set.between(from, to, (start, end, { spec }) => {
+      if (typeof spec.class !== "string" || end <= from || start >= to) return;
+      marks.push({ from: start - from, to: end - from, class: spec.class, attributes: spec.attributes });
+    });
+  }
+
   return {
-    source: doc.sliceString(table.from, table.to),
+    source: doc.sliceString(from, to),
     align,
     header: cells(header),
     rows: rows.map(cells),
     styles: styles.some(Boolean) ? styles : undefined,
+    marks: marks.length ? marks : undefined,
+    select: state.facet(modeFacet) === "read",
   };
 }
 
@@ -811,7 +856,7 @@ function buildBlocks(state: EditorState): DecorationSet {
       if (node.name === "Table") {
         const from = doc.lineAt(node.from).from;
         const to = doc.lineAt(node.to).to;
-        const data = reveal.range(from, to) ? null : readTable(state, node.node);
+        const data = reveal.range(from, to) ? null : readTable(state, node.node, from, to);
         if (data) {
           out.push(
             Decoration.replace({ widget: new TableWidget(data), block: true }).range(from, to),
@@ -841,6 +886,7 @@ const blockField = StateField.define<DecorationSet>({
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.startState.facet(modeFacet) !== tr.state.facet(modeFacet) ||
       tr.startState.facet(tableRowStyle) !== tr.state.facet(tableRowStyle) ||
+      tr.startState.facet(tableMarks) !== tr.state.facet(tableMarks) ||
       tr.startState.facet(diagramSource) !== tr.state.facet(diagramSource) ||
       tr.effects.some((e) => e.is(restyleTables)) ||
       tr.startState.field(focusField) !== tr.state.field(focusField)
@@ -853,6 +899,77 @@ const blockField = StateField.define<DecorationSet>({
     EditorView.decorations.from(field),
     EditorView.atomicRanges.of((view) => view.state.field(field)),
   ],
+});
+
+// ── The page's selection ────────────────────────────────────────────────────
+// CodeMirror's own selection can't be inside a rendered table: it takes the
+// table for one thing. In Read the browser selects a table's text, and that
+// selection is read from the page.
+
+/**
+ * Where the text at `pos` is drawn. As `view.coordsAtPos`, but for a place
+ * in a rendered table it is where that cell's text is, not the whole table.
+ */
+export function coordsAtPos(view: EditorView, pos: number): { top: number; bottom: number } | null {
+  return tableCoords(view, pos) ?? view.coordsAtPos(pos);
+}
+
+/**
+ * Scrolling to a place in a rendered table goes to the row it is in: a
+ * thread's text, when the thread is chosen in the panel. CodeMirror would
+ * go to the table, and in a long one the row could be anywhere.
+ */
+const scrollIntoTables = EditorView.scrollHandler.of((view, range, options) => {
+  const box = tableCoords(view, range.head);
+  if (!box) return false;
+  const scroller = view.scrollDOM;
+  const frame = scroller.getBoundingClientRect();
+  const toTop = box.top - frame.top - options.yMargin;
+  const toBottom = box.bottom - frame.bottom + options.yMargin;
+  if (options.y === "center") scroller.scrollTop += (box.top + box.bottom) / 2 - (frame.top + frame.bottom) / 2;
+  else if (options.y === "start") scroller.scrollTop += toTop;
+  else if (options.y === "end") scroller.scrollTop += toBottom;
+  else if (toTop < 0) scroller.scrollTop += toTop;
+  else if (toBottom > 0) scroller.scrollTop += toBottom;
+  return true;
+});
+
+/** A stretch of the document that is selected in the page. */
+export interface PageSelection extends Stretch {
+  /** Where the selection is drawn, in the window. */
+  box: DOMRect;
+  /** It starts or ends in a rendered table, where CodeMirror can't follow. */
+  inTable: boolean;
+}
+
+/** What is selected in the page, if it is some of this document. */
+export function pageSelection(view: EditorView): PageSelection | null {
+  const native = view.dom.ownerDocument.getSelection();
+  if (!native || native.isCollapsed || !native.rangeCount) return null;
+  const range = native.getRangeAt(0);
+  const { contentDOM } = view;
+  if (!contentDOM.contains(range.startContainer) || !contentDOM.contains(range.endContainer)) return null;
+  const start = tablePos(view, range.startContainer, range.startOffset, 1);
+  const end = tablePos(view, range.endContainer, range.endOffset, -1);
+  const from = start ?? view.posAtDOM(range.startContainer, range.startOffset);
+  const to = end ?? view.posAtDOM(range.endContainer, range.endOffset);
+  // Nothing of the document: the room between two cells, say.
+  if (from >= to) return null;
+  return { from, to, box: range.getBoundingClientRect(), inTable: start !== null || end !== null };
+}
+
+/**
+ * Copying a selection that is in a table copies the markdown it covers, as
+ * copying any other selection in the document does. CodeMirror copies its
+ * own selection, which isn't this one.
+ */
+const copyFromTables = EditorView.domEventHandlers({
+  copy(event, view) {
+    const selected = pageSelection(view);
+    if (!selected?.inTable || !event.clipboardData) return false;
+    event.clipboardData.setData("text/plain", view.state.sliceDoc(selected.from, selected.to));
+    return true;
+  },
 });
 
 // ── Links ───────────────────────────────────────────────────────────────────
@@ -881,6 +998,8 @@ export function livePreview(): Extension {
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
     inlinePlugin,
     blockField,
+    copyFromTables,
+    scrollIntoTables,
     followLinks,
   ];
 }

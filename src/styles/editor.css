@@ -320,6 +320,12 @@
   line-height: 1.45;
   font-variant-numeric: tabular-nums lining-nums;
 }
+/* In Read a table takes focus when its text is selected (see `takesFocus`
+   in widgets.ts). It is never reached with Tab, and has no ring. */
+.md-editor .cm-editor .cm-md-table:focus,
+.md-editor .cm-editor .cm-md-table:focus-visible {
+  outline: none;
+}
 .md-editor .cm-editor .cm-md-table table {
   border-collapse: collapse;
   min-width: 60%;

@@ -9,6 +9,7 @@
   import { frontmatterLines } from "../markdown/frontmatter";
   import { sectionAt } from "../markdown/sections";
   import { resolveRelative } from "../format";
+  import { pageSelection } from "../editor/preview";
   import { changedLines, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
   import { createState, hasKeyboard, openFind, setChanged, setMode, setVim, takeKeyboard } from "../editor/setup";
@@ -313,27 +314,14 @@
 
   function readSelection() {
     if (!view || !pane || composing || dragging) return;
-    const native = getSelection();
-    if (
-      !native ||
-      native.isCollapsed ||
-      !native.anchorNode ||
-      !native.focusNode ||
-      !view.contentDOM.contains(native.anchorNode) ||
-      !view.contentDOM.contains(native.focusNode)
-    ) {
+    // Read from the page, not the editor: in a rendered table only the page
+    // knows what is selected.
+    const selected = pageSelection(view);
+    if (!selected || !view.state.sliceDoc(selected.from, selected.to).trim()) {
       selection = null;
       return;
     }
-    const a = view.posAtDOM(native.anchorNode, native.anchorOffset);
-    const b = view.posAtDOM(native.focusNode, native.focusOffset);
-    const from = Math.min(a, b);
-    const to = Math.max(a, b);
-    if (from === to || !view.state.sliceDoc(from, to).trim()) {
-      selection = null;
-      return;
-    }
-    const rect = native.getRangeAt(0).getBoundingClientRect();
+    const { from, to, box: rect } = selected;
     const origin = pane.getBoundingClientRect();
     selection = {
       from,

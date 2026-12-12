@@ -3,6 +3,7 @@
 import { Facet, StateEffect, StateField, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
+import { tableMarks } from "../editor/preview";
 import type { ThreadKind } from "../types";
 
 export interface ThreadMark {
@@ -41,7 +42,9 @@ const field = StateField.define<DecorationSet>({
     }
     return value;
   },
-  provide: (f) => EditorView.decorations.from(f),
+  // A rendered table stands in place of its lines, and draws the highlights
+  // on its own text.
+  provide: (f) => [EditorView.decorations.from(f), tableMarks.from(f)],
 });
 
 /** Where each thread's highlight is right now. */

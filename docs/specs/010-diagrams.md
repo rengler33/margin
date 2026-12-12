@@ -62,7 +62,7 @@ A diagram scaled down to fit has small text, and a large one is hard to follow i
 
 - No zooming in place: a diagram too wide for the pane is scaled down on the page, and read at size in the viewer.
 - The viewer is opened with the pointer. There is no key or menu item for it.
-- The marks Margin draws on text don't show on a drawn diagram: the bar for lines changed since last read, a thread's highlight, a match from Find. They show on the source, in Edit with the cursor there, and in Raw. Tables are the same.
+- The marks Margin draws on text don't show on a drawn diagram: the bar for lines changed since last read, a thread's highlight, a match from Find. They show on the source, in Edit with the cursor there, and in Raw. Tables are the same, except that a drawn table shows a thread's highlight.
 - To comment on part of a diagram, select its source in Edit or Raw.
 - A diagram inside a list item or a quote is centred on the column like any other. It isn't indented with the list.
 - Font Awesome icons in labels (`fa:fa-user`) are not shown. Margin doesn't carry the font.

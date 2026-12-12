@@ -182,14 +182,34 @@ export interface RowStyle {
   above?: { key: string; dom: () => HTMLElement };
 }
 
+/** A stretch of a table's source, counted from where the source starts. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** Something drawn on a stretch of a table's text, as a mark is on the text
+ * of a line: a thread's highlight. */
+export interface TableMark extends Span {
+  class: string;
+  attributes?: Record<string, string>;
+}
+
 export interface TableData {
-  /** The table's source text; two tables with equal source render alike. */
+  /** The table's source text, from the start of its first line; two tables
+   * with equal source render alike. */
   source: string;
   align: Align[];
-  header: string[];
-  rows: string[][];
+  /** Where each cell's text is in `source`. An empty cell is an empty stretch. */
+  header: Span[];
+  rows: Span[][];
   /** One per rendered row, header first; absent when nothing is marked. */
   styles?: Array<RowStyle | null>;
+  /** In the order they are drawn, outermost last. */
+  marks?: TableMark[];
+  /** Its text is selected as a line's is, a letter at a time: in Read, where
+   * the table is never swapped for its source to select that. */
+  select: boolean;
 }
 
 /** What a row's style changes about the table's structure, as opposed to
@@ -198,6 +218,8 @@ const shapeKey = (data: TableData) =>
   data.styles?.map((s) => (s ? `${s.cell}/${s.above?.key ?? ""}` : "")).join("|") ?? "";
 const classKey = (data: TableData) =>
   data.styles?.map((s) => (s ? `${s.row}/${s.table}` : "")).join("|") ?? "";
+const marksKey = (data: TableData) =>
+  data.marks?.map((m) => `${m.from}-${m.to} ${m.class} ${JSON.stringify(m.attributes ?? null)}`).join("|") ?? "";
 
 const tableClass = (styles: Array<RowStyle | null>) => {
   const shared = styles[0]?.table;
@@ -208,6 +230,125 @@ const tableClass = (styles: Array<RowStyle | null>) => {
 /** The table each rendered element was built from. */
 const rendered = new WeakMap<HTMLElement, TableData>();
 
+/** Where in its table's source each piece of a rendered table's text
+ * starts. Every piece is shown as it is written, so a place in one is that
+ * many characters further on in the source. */
+const places = new WeakMap<Text, number>();
+
+/** A run of a cell's text, with the marks that reach it drawn on it. */
+function run(text: string, at: number, marks: readonly TableMark[]): Node {
+  const end = at + text.length;
+  const piece = (from: number, to: number) => {
+    const node = document.createTextNode(text.slice(from - at, to - at));
+    places.set(node, from);
+    return node;
+  };
+  const over = marks.filter((m) => m.from < end && m.to > at);
+  if (!over.length) return piece(at, end);
+  const inside = over.flatMap((m) => [m.from, m.to]).filter((cut) => cut > at && cut < end);
+  const cuts = [...new Set([at, ...inside, end])].sort((a, b) => a - b);
+  const out = document.createDocumentFragment();
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    let node: Node = piece(cuts[i], cuts[i + 1]);
+    for (const mark of over) {
+      if (mark.from > cuts[i] || mark.to < cuts[i + 1]) continue;
+      const span = document.createElement("span");
+      span.className = mark.class;
+      for (const [name, value] of Object.entries(mark.attributes ?? {})) span.setAttribute(name, value);
+      span.appendChild(node);
+      node = span;
+    }
+    out.appendChild(node);
+  }
+  return out;
+}
+
+/**
+ * Where in its source a place in a rendered table is: in a piece of its
+ * text, that place. Anywhere else (between two cells, on a rule) the nearest
+ * text on one side: the end of the text before it (`side` -1), which is
+ * where a selection that runs to there ends, or the start of the text after
+ * it (1), where one that runs from there begins. The other side's when that
+ * side has none. Null outside a table, and in one with no text.
+ */
+function placeIn(node: Node, offset: number, side: -1 | 1): { table: HTMLElement; at: number } | null {
+  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const table = element?.closest<HTMLElement>(".cm-md-table");
+  if (!table || !rendered.has(table)) return null;
+  const start = places.get(node as Text);
+  if (start !== undefined) return { table, at: start + offset };
+
+  const point = document.createRange();
+  point.setStart(node, offset);
+  const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+  let before: number | null = null;
+  let after: number | null = null;
+  for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
+    const at = places.get(text);
+    if (at === undefined) continue;
+    if (point.comparePoint(text, 0) < 0) {
+      before = at + text.length;
+    } else {
+      after = at;
+      break;
+    }
+  }
+  const at = side < 0 ? (before ?? after) : (after ?? before);
+  return at === null ? null : { table, at };
+}
+
+/**
+ * Where in the document a place in a rendered table is, or null if the
+ * place isn't in one. For `side` see `placeIn`. CodeMirror takes a drawn
+ * table for one thing, and knows no place in it but its two ends.
+ */
+export function tablePos(view: EditorView, node: Node, offset: number, side: -1 | 1): number | null {
+  const place = placeIn(node, offset, side);
+  if (!place || !view.contentDOM.contains(place.table)) return null;
+  return view.posAtDOM(place.table) + place.at;
+}
+
+/**
+ * Where the text at a place in the document is drawn, if that is in a
+ * rendered table: the box of the piece of text there, or of the next one.
+ * CodeMirror's answer for anywhere in a table is the whole table.
+ */
+export function tableCoords(view: EditorView, pos: number): DOMRect | null {
+  for (const table of view.contentDOM.querySelectorAll<HTMLElement>(".cm-md-table")) {
+    const data = rendered.get(table);
+    if (!data) continue;
+    const at = pos - view.posAtDOM(table);
+    if (at < 0 || at > data.source.length) continue;
+    const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+    let found: Text | null = null;
+    for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
+      const start = places.get(text);
+      if (start === undefined) continue;
+      found = text;
+      if (start + text.length >= at) break;
+    }
+    return (found?.parentElement ?? table).getBoundingClientRect();
+  }
+  return null;
+}
+
+/** The text under a point of the window. */
+function textAt(x: number, y: number): { node: Node; offset: number } | null {
+  // The first is the standard one, and WebKit has had it only since 2025.
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** A press of the mouse that starts selecting a table's text: not one on a
+ * link, which is followed, or on a control a review has put in the table. */
+function selecting(data: TableData | undefined, event: Event): boolean {
+  if (!data?.select || (event as MouseEvent).button !== 0) return false;
+  const target = event.target instanceof Element ? event.target : null;
+  return !target?.closest("[data-href], button");
+}
+
 export class TableWidget extends WidgetType {
   constructor(readonly data: TableData) {
     super();
@@ -215,15 +356,22 @@ export class TableWidget extends WidgetType {
   eq(other: TableWidget) {
     return (
       other.data.source === this.data.source &&
+      other.data.select === this.data.select &&
       shapeKey(other.data) === shapeKey(this.data) &&
-      classKey(other.data) === classKey(this.data)
+      classKey(other.data) === classKey(this.data) &&
+      marksKey(other.data) === marksKey(this.data)
     );
   }
   /** When only the rows' classes differ, restyle the table where it stands:
    * a control inside it may be in the middle of being clicked. */
   updateDOM(dom: HTMLElement) {
     const before = rendered.get(dom);
-    if (!before || before.source !== this.data.source || shapeKey(before) !== shapeKey(this.data)) {
+    if (
+      !before ||
+      before.source !== this.data.source ||
+      shapeKey(before) !== shapeKey(this.data) ||
+      marksKey(before) !== marksKey(this.data)
+    ) {
       return false;
     }
     const styles = this.data.styles ?? [];
@@ -231,14 +379,41 @@ export class TableWidget extends WidgetType {
     dom.querySelectorAll<HTMLElement>("tr[data-row]").forEach((tr) => {
       tr.className = styles[Number(tr.dataset.row)]?.row ?? "";
     });
+    this.takesFocus(dom);
     rendered.set(dom, this.data);
     return true;
   }
-  toDOM() {
+  /**
+   * A table whose text can be selected takes focus when it is clicked.
+   * CodeMirror puts the page's selection back where its own is whenever it
+   * draws, on a scroll as much as an edit, and its own can't be inside a
+   * table. It leaves the page's alone while something in the document has
+   * focus.
+   */
+  private takesFocus(dom: HTMLElement) {
+    if (this.data.select) dom.tabIndex = -1;
+    else dom.removeAttribute("tabindex");
+  }
+  toDOM(view: EditorView) {
     const styles = this.data.styles ?? [];
+    const marks = this.data.marks ?? [];
     const wrap = document.createElement("div");
     wrap.className = tableClass(styles);
+    this.takesFocus(wrap);
     rendered.set(wrap, this.data);
+    // The browser selects the text (`ignoreEvent`), so CodeMirror hears
+    // nothing of the click. Its cursor goes where the click was all the
+    // same, as it does for a click on a line: Edit opens with it there. And
+    // a selection it was holding is let go of, which it would otherwise put
+    // back once the table lost focus. Not with shift, which carries on from
+    // the selection there is.
+    wrap.addEventListener("mousedown", (event) => {
+      if (!selecting(rendered.get(wrap), event) || event.shiftKey) return;
+      const under = textAt(event.clientX, event.clientY);
+      const pos = (under && tablePos(view, under.node, under.offset, 1)) ?? view.posAtDOM(wrap);
+      const { main } = view.state.selection;
+      if (!main.empty || main.head !== pos) view.dispatch({ selection: { anchor: pos }, userEvent: "select" });
+    });
     const table = document.createElement("table");
     // The stylesheet lays the table out as a grid (see "Tables" in
     // editor.css), which needs to be told how many columns there are. A
@@ -246,23 +421,26 @@ export class TableWidget extends WidgetType {
     // are spelled out.
     table.style.setProperty("--md-columns", String(Math.max(1, this.data.header.length)));
     table.setAttribute("role", "table");
-    const cell = (tag: "th" | "td", text: string, column: number, style: RowStyle | null) => {
+    const cell = (tag: "th" | "td", span: Span | undefined, column: number, style: RowStyle | null) => {
       const el = document.createElement(tag);
       el.setAttribute("role", tag === "th" ? "columnheader" : "cell");
       const align = this.data.align[column];
       if (align) el.style.textAlign = align;
-      const content = renderInline(text);
-      if (style?.cell && text) {
-        const span = document.createElement("span");
-        span.className = style.cell;
-        span.appendChild(content);
-        el.appendChild(span);
+      if (!span || span.to <= span.from) return el;
+      const content = renderInline(this.data.source.slice(span.from, span.to), document, (text, at) =>
+        run(text, span.from + at, marks),
+      );
+      if (style?.cell) {
+        const inner = document.createElement("span");
+        inner.className = style.cell;
+        inner.appendChild(content);
+        el.appendChild(inner);
       } else {
         el.appendChild(content);
       }
       return el;
     };
-    const fill = (tr: HTMLTableRowElement, tag: "th" | "td", cells: string[], index: number) => {
+    const fill = (tr: HTMLTableRowElement, tag: "th" | "td", cells: Span[], index: number) => {
       const style = styles[index] ?? null;
       tr.setAttribute("role", "row");
       tr.dataset.row = String(index);
@@ -279,7 +457,7 @@ export class TableWidget extends WidgetType {
       }
       // Short rows are padded so every row has a cell per column.
       for (let i = 0; i < this.data.header.length; i++) {
-        tr.appendChild(cell(tag, cells[i] ?? "", i, style));
+        tr.appendChild(cell(tag, cells[i], i, style));
       }
     };
 
@@ -292,7 +470,16 @@ export class TableWidget extends WidgetType {
     wrap.appendChild(table);
     return wrap;
   }
-  ignoreEvent() {
-    return false;
+  /**
+   * Selecting a table's text is left to the browser: CodeMirror would put
+   * the selection at one end of the table or the other. So are the keys
+   * pressed while the table has focus, which would move a cursor that isn't
+   * shown. Everything else is CodeMirror's still: a click on a link or a
+   * thread, a copy.
+   */
+  ignoreEvent(event: Event) {
+    if (!this.data.select) return false;
+    if (event.type === "mousedown") return selecting(this.data, event);
+    return event.type === "selectionchange" || event.type === "dragstart" || event.type.startsWith("key");
   }
 }

@@ -31,7 +31,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
-import { imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
+import { coordsAtPos, imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
 import { pressKey, saveHandler, vimKeys } from "./vim";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
@@ -177,7 +177,8 @@ interface Place {
 /** How far down the window `pos` is, or null if it isn't drawn. */
 function offsetOf(view: EditorView, pos: number): number | null {
   if (pos < view.viewport.from || pos > view.viewport.to) return null;
-  const box = view.coordsAtPos(pos);
+  // In a rendered table, where its row is, not where the table starts.
+  const box = coordsAtPos(view, pos);
   return box && box.top - view.scrollDOM.getBoundingClientRect().top;
 }
 

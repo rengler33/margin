@@ -2,6 +2,20 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-10 — selecting text in a table
+
+- **In Read, the text of a table is selected and commented on like the text of a line**, at the owner's request. Before, a drag inside a table selected nothing or the whole table. CodeMirror takes a drawn table for one thing and knows no place in it but its two ends.
+- **The browser selects the text, and Margin works out which stretch of the source that is.** Each piece of text in a drawn table remembers where in the table's source it came from (`widgets.ts`), and the selection is read from the page, not from CodeMirror (`pageSelection` in `preview.ts`). My call. The other way was to build a table out of the document's own lines, which would have given up the column widths settled on 8 December.
+- **A table takes focus while its text is being selected.** CodeMirror puts the page's selection back where its own is every time it draws, and a scroll is enough to make it draw. It leaves the page's selection alone while something inside the document has focus. The table has no focus ring and Tab doesn't stop on it.
+- **A thread's highlight shows on a drawn table**, in Read and in Edit. Spec 010 said it didn't. The draft highlight while a comment is being written shows there too.
+- **A click in a table in Read puts the cursor in that cell**, so Edit opens with the cursor there. It used to go to the start of the table.
+- **Copying a selection in a table copies the markdown it covers**, pipes included, as copying does anywhere else in Read.
+- **Going to a thread scrolls to its row.** CodeMirror knows where the table is and no more. In a table of sixty rows it centred the table and the row was off screen. Switching between Read and Edit keeps the row in place for the same reason.
+- **Review tables are the same.** Text in a table in the redline or side by side can be selected and copied.
+- **An empty cell keeps its column.** Found on the way. `| a |  | c |` drew `c` in the second column, because an empty cell has no node in the syntax tree.
+- **Not done:** a drag that starts outside a table and ends inside one still takes the whole table, since CodeMirror runs that drag. One that starts inside and leaves is exact. A selection in a table is dropped if focus goes elsewhere and the document then redraws, where a selection in a line would stay. The bar for changed lines and matches from Find still don't show on a drawn table. Edit is unchanged, and a click on a table there shows its source.
+- Seen in headless WebKit against the mock: drags, double and shift clicks, a comment on part of the third row, copying, a table of sixty rows, tables inside a list and a quote, Edit, and both review views. Not tried in the app on a Mac. The e2e check has a table in it now, but it runs on Linux and I haven't run it.
+
 ## 2026-12-09 — diagrams
 
 - **A fenced block marked `mermaid` is drawn as a diagram in Read and Edit** (spec 010), at the owner's request. Spec 001 had it as post-v0. The drawing is the `mermaid` package's, 12.4.1. Everything below is my call; the owner asked for diagrams and left the rest open.

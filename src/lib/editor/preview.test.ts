@@ -5,7 +5,9 @@ import { EditorSelection } from "@codemirror/state";
 import { forceParsing } from "@codemirror/language";
 
 import type { Mode } from "../types";
-import { createState, hasKeyboard, setMode, takeKeyboard } from "./setup";
+import { setThreadMarks, threadClick, threadMarks } from "../threads/marks";
+import { coordsAtPos, pageSelection } from "./preview";
+import { createState, hasKeyboard, setMode, takeKeyboard, type EditorOptions } from "./setup";
 
 const DOC = [
   "# Title",
@@ -50,8 +52,8 @@ vi.mock("mermaid", () => ({
 
 let view: EditorView | undefined;
 
-function open(mode: Mode, text = DOC): EditorView {
-  view = new EditorView({ state: createState({ text, mode }), parent: document.body });
+function open(mode: Mode, text = DOC, options: Partial<EditorOptions> = {}): EditorView {
+  view = new EditorView({ state: createState({ text, mode, ...options }), parent: document.body });
   // Parse everything now; in the app this finishes in the background.
   forceParsing(view, view.state.doc.length, 5000);
   return view;
@@ -449,5 +451,213 @@ describe("diagrams", () => {
     expect(figures(v)).toEqual(["under"]);
     await focusAt(v, "More");
     expect(figures(v)).toEqual(["in place"]);
+  });
+});
+
+describe("a rendered table's text", () => {
+  const TEXT = [
+    "Before the table.",
+    "",
+    "| Risk | Chance | What to do |",
+    "|------|:------:|------------|",
+    "| Storms after a deploy | Medium | Jittered expiry, **per-client** backoff |",
+    "| Clock skew | Low | 60s leeway on `exp`, see [the note](notes.md) |",
+    "| Empty |  | a \\| b |",
+    "",
+    "After it.",
+    "",
+  ].join("\n");
+  const at = (needle: string) => TEXT.indexOf(needle);
+
+  /** The piece of a table's text that says `text`. */
+  function piece(v: EditorView, text: string): Text {
+    const walker = document.createTreeWalker(v.contentDOM.querySelector(".cm-md-table")!, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeValue === text) return node as Text;
+    }
+    throw new Error(`no text "${text}" in the table`);
+  }
+  const cells = (v: EditorView) =>
+    [...v.contentDOM.querySelectorAll(".cm-md-table tr")].map((tr) => [...tr.children].map((c) => c.textContent));
+  /** Select in the page, as a drag does, and say what of the document that is. */
+  function select(v: EditorView, from: [Node, number], to: [Node, number]) {
+    getSelection()!.setBaseAndExtent(from[0], from[1], to[0], to[1]);
+    const selected = pageSelection(v);
+    return selected && v.state.sliceDoc(selected.from, selected.to);
+  }
+
+  it("is selected a letter at a time in Read, and that is a stretch of the source", () => {
+    const v = open("read", TEXT);
+    const cell = piece(v, "Clock skew");
+    expect(select(v, [cell, 6], [cell, 10])).toBe("skew");
+    // From one cell into another: the source between them comes too.
+    expect(select(v, [cell, 6], [piece(v, "60s leeway on "), 3])).toBe("skew | Low | 60s");
+    // Backwards is the same stretch.
+    expect(select(v, [piece(v, "Low"), 3], [cell, 0])).toBe("Clock skew | Low");
+    // Text that is drawn without its marks is where it is in the source.
+    expect(select(v, [piece(v, "per-client"), 4], [piece(v, " backoff"), 8])).toBe("client** backoff");
+    expect(select(v, [piece(v, "exp"), 0], [piece(v, "the note"), 3])).toBe("exp`, see [the");
+    expect(select(v, [piece(v, "|"), 0], [piece(v, " b"), 2])).toBe("| b");
+    expect(pageSelection(v)!.inTable).toBe(true);
+  });
+
+  it("ends a selection at the text before a place between cells, and starts one at the text after", () => {
+    const v = open("read", TEXT);
+    const row = piece(v, "Clock skew").parentElement!.parentElement!;
+    // A triple click selects a cell up to the start of the next.
+    expect(select(v, [row.children[0], 0], [row.children[1], 0])).toBe("Clock skew");
+    expect(select(v, [row, 1], [row, 2])).toBe("Low");
+    // Nothing of the document: the room between two cells.
+    expect(select(v, [row.children[0], 1], [row.children[1], 0])).toBeNull();
+  });
+
+  it("is selected from outside the table to inside it", () => {
+    const v = open("read", TEXT);
+    const before = [...v.contentDOM.querySelectorAll(".cm-line")].find((l) => l.textContent === "Before the table.")!;
+    expect(select(v, [before.firstChild!, 7], [piece(v, "Risk"), 4])).toBe(
+      TEXT.slice(at("the table."), at("Risk") + 4),
+    );
+    const selected = pageSelection(v)!;
+    expect(selected.inTable).toBe(true);
+    // Outside any table it is CodeMirror's to say.
+    expect(select(v, [before.firstChild!, 0], [before.firstChild!, 6])).toBe("Before");
+    expect(pageSelection(v)!.inTable).toBe(false);
+  });
+
+  it("is found again when the table has moved down the document", () => {
+    const v = open("read", TEXT);
+    const cell = piece(v, "Clock skew");
+    v.dispatch({ changes: { from: 0, insert: "A line put in above.\n\n" } });
+    // The table was not drawn again; its text is where it now is.
+    expect(piece(v, "Clock skew")).toBe(cell);
+    expect(select(v, [cell, 6], [cell, 10])).toBe("skew");
+  });
+
+  it("knows its place in a table that is in a quote or a list", () => {
+    const nested = "> | A | B |\n> |---|---|\n> | one | two |\n\n- | C | D |\n  |---|---|\n  | three | four |\n";
+    const v = open("read", nested);
+    const tables = [...v.contentDOM.querySelectorAll(".cm-md-table")];
+    const text = (table: Element, value: string) => {
+      const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.nodeValue === value) return node;
+      throw new Error(value);
+    };
+    expect(select(v, [text(tables[0], "one"), 0], [text(tables[0], "two"), 3])).toBe("one | two");
+    expect(select(v, [text(tables[1], "three"), 1], [text(tables[1], "four"), 2])).toBe("hree | fo");
+  });
+
+  it("keeps an empty cell in its column", () => {
+    const v = open("read", TEXT);
+    expect(cells(v)[3]).toEqual(["Empty", "", "a | b"]);
+    expect(cells(open("read", "| a | b | c |\n|---|---|---|\n|  | 2 |\n| 1 |  |  |\n")).slice(1)).toEqual([
+      ["", "2", ""],
+      ["1", "", ""],
+    ]);
+  });
+
+  it("copies the markdown a selection in it covers", () => {
+    const v = open("read", TEXT);
+    const cell = piece(v, "per-client");
+    getSelection()!.setBaseAndExtent(piece(v, "Medium"), 0, cell, 10);
+    const copy = (target: Node) => {
+      const copied: Record<string, string> = {};
+      const event = new Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { setData: (type: string, value: string) => (copied[type] = value) },
+      });
+      target.dispatchEvent(event);
+      return { copied, handled: event.defaultPrevented };
+    };
+    expect(copy(cell.parentElement!)).toEqual({
+      copied: { "text/plain": "Medium | Jittered expiry, **per-client" },
+      handled: true,
+    });
+  });
+
+  it("is left to the browser to select in Read, and to CodeMirror to click into in Edit", () => {
+    const followed: string[] = [];
+    const v = open("read", TEXT, { onLink: (href) => followed.push(href) });
+    const wrap = () => v.contentDOM.querySelector<HTMLElement>(".cm-md-table")!;
+    // Focus is what keeps CodeMirror from putting the page's selection back.
+    expect(wrap().tabIndex).toBe(-1);
+    const press = (target: Element) => {
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    // CodeMirror takes a press it handles from the browser; this one it leaves.
+    expect(press(piece(v, "Clock skew").parentElement!)).toBe(false);
+    // The cursor goes into the table all the same: Edit opens with it there.
+    const { head } = v.state.selection.main;
+    expect(head).toBeGreaterThanOrEqual(at("| Risk"));
+    expect(head).toBeLessThan(at("After it."));
+    // A link is followed, as it is anywhere in Read.
+    expect(press(piece(v, "the note").parentElement!)).toBe(true);
+    expect(followed).toEqual(["notes.md"]);
+
+    const table = wrap();
+    setMode(v, "live");
+    // The same table, which a click now opens as its source.
+    expect(wrap()).toBe(table);
+    expect(table.hasAttribute("tabindex")).toBe(false);
+    expect(press(piece(v, "Clock skew").parentElement!)).toBe(true);
+  });
+
+  it("shows a thread's highlight, which a line would", () => {
+    const chosen: number[] = [];
+    const v = open("read", TEXT, { extra: [threadMarks, threadClick.of((id) => chosen.push(id))] });
+    const marks = () =>
+      [...v.contentDOM.querySelectorAll<HTMLElement>(".cm-md-table .cm-thread")].map(
+        (el) => `${el.dataset.thread} ${el.className.replace("cm-thread ", "")}: ${el.textContent}`,
+      );
+    expect(marks()).toEqual([]);
+
+    // One thread on part of a cell, one from a cell into the next, across
+    // marks that aren't drawn.
+    const threads = [
+      { id: 7, from: at("skew"), to: at("skew") + 4, kind: "question" as const },
+      { id: 8, from: at("expiry"), to: at("backoff") + 4, kind: "note" as const },
+    ];
+    v.dispatch({ effects: setThreadMarks.of({ marks: threads, active: 8 }) });
+    expect(marks()).toEqual([
+      "8 cm-thread-note cm-thread-active: expiry, ",
+      "8 cm-thread-note cm-thread-active: per-client",
+      "8 cm-thread-note cm-thread-active:  back",
+      "7 cm-thread-question: skew",
+    ]);
+    // The text around a highlight is still where it is in the source.
+    expect(select(v, [piece(v, "Clock "), 0], [piece(v, "skew"), 4])).toBe("Clock skew");
+    expect(select(v, [piece(v, "off"), 0], [piece(v, "off"), 3])).toBe("off");
+
+    // A click on one chooses its thread; the end of a drag does not.
+    v.contentDOM.querySelector<HTMLElement>('.cm-md-table [data-thread="7"]')!.click();
+    expect(chosen).toEqual([]);
+    getSelection()!.removeAllRanges();
+    v.contentDOM.querySelector<HTMLElement>('.cm-md-table [data-thread="7"]')!.click();
+    expect(chosen).toEqual([7]);
+
+    // The highlights follow the text as it is edited above the table.
+    v.dispatch({ effects: setThreadMarks.of({ marks: threads.slice(0, 1), active: null }) });
+    expect(marks()).toEqual(["7 cm-thread-question: skew"]);
+    setMode(v, "live");
+    expect(marks()).toEqual(["7 cm-thread-question: skew"]);
+  });
+
+  it("says where a row is, where CodeMirror says where the table is", () => {
+    const v = open("read", TEXT);
+    const asked: Element[] = [];
+    const box = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      asked.push(this);
+      return box.call(this);
+    };
+    try {
+      coordsAtPos(v, at("skew"));
+      expect(asked.at(-1)).toBe(piece(v, "Clock skew").parentElement);
+      coordsAtPos(v, at("per-client"));
+      expect(asked.at(-1)?.textContent).toBe("per-client");
+    } finally {
+      Element.prototype.getBoundingClientRect = box;
+    }
   });
 });

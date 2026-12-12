@@ -111,6 +111,34 @@ try {
   await click('.toolbar .nav button[aria-label="Back"]');
   await showing("guide.md");
   check("Back returns to the document before", await enabled("Forward"));
+
+  // A table is drawn in place of its lines, and its text is selected and
+  // commented on as a line's is: the third row, from one cell into the next.
+  await page.waitFor(`!!document.querySelector(".cm-md-table")`, { what: "the table" });
+  await page.run(`
+    const texts = [];
+    const walker = document.createTreeWalker(document.querySelector(".cm-md-table"), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node);
+    const from = texts.find((t) => t.textContent === "Review it");
+    const to = texts.find((t) => t.textContent === "Claude first");
+    getSelection().setBaseAndExtent(from, "Review ".length, to, "Claude".length);
+  `);
+  await page.waitFor(`!!document.querySelector(".selection-bar .comment")`, { what: "the toolbar for a selection in a table" });
+  await click(".selection-bar .comment");
+  await page.waitFor(`!!document.querySelector(".popover textarea")`, { what: "the comment popover" });
+  check(
+    "a selection in a table is the markdown it covers",
+    (await text(".popover blockquote")) === "it | Claude",
+    await text(".popover blockquote"),
+  );
+  const drafted = await page.evaluate(
+    `JSON.stringify([...document.querySelectorAll(".cm-md-table .cm-thread-draft")].map((el) => el.textContent))`,
+  );
+  check("and is marked in the table while the comment is written", drafted === JSON.stringify(["it", "Claude"]), drafted);
+  await click(".popover .cancel");
+  await page.waitFor(`!document.querySelector(".popover") && !document.querySelector(".cm-thread-draft")`, {
+    what: "the comment to be put away",
+  });
   await click('.toolbar .nav button[aria-label="Forward"]');
   await showing("README.md");
   check("Forward goes on again", (await enabled("Back")) && !(await enabled("Forward")), await title());
