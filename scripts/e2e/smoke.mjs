@@ -530,6 +530,69 @@ try {
   );
   check("Edit and Raw keep the cursor, with the keyboard", places[0][2] && places[2][2], JSON.stringify(places));
 
+  // ── Collapsing sections ─────────────────────────────────────────────────
+  // The long notes are open in Raw, the cursor where it was put. Another
+  // section is collapsed with the arrow beside its heading: the one before
+  // the cursor's if its heading is drawn, which takes lines out from above
+  // the cursor, or else the one after. It stays collapsed through Edit, Read
+  // and Raw, and the cursor's line stays where it is in the window. What a
+  // collapsed section does to the cursor and to edits is in
+  // src/lib/editor/fold.test.ts.
+  const collapsed = await page.run(`
+    const lines = [...document.querySelectorAll(".cm-line")];
+    const at = lines.findIndex((l) => l.textContent === ${JSON.stringify(placed[0])});
+    const heads = lines.filter((l, i) => l.querySelector(".cm-md-fold") && i + 2 < lines.length);
+    const before = heads.filter((l) => lines.indexOf(l) < at);
+    const head = before.length > 1 ? before[before.length - 2] : heads.find((l) => lines.indexOf(l) > at);
+    const name = head.textContent.replace(/^#+ /, "");
+    const under = lines[lines.indexOf(head) + 2].textContent;
+    head.querySelector(".cm-md-fold-toggle").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const scroller = document.querySelector(".cm-scroller");
+    const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === ${JSON.stringify(placed[0])});
+    return [name, under, Math.round(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top)];
+  `);
+  // Which headings are collapsed, and whether the line under the one just
+  // collapsed is drawn.
+  const sections = () =>
+    page.run(`
+      const lines = [...document.querySelectorAll(".cm-editor:not(.md-still) .cm-line")];
+      return [
+        lines.filter((l) => l.querySelector(".cm-md-fold-closed")).map((l) => l.textContent.replace(/^#+ /, "")).join(","),
+        lines.some((l) => l.textContent === ${JSON.stringify(collapsed[1])}),
+      ];
+    `);
+  const hides = (found) => found[0] === collapsed[0] && found[1] === false;
+  check("the arrow beside a heading collapses its section", hides(await sections()), JSON.stringify([collapsed, await sections()]));
+  const through = [];
+  for (const [mode, id] of [["Edit", "live"], ["Read", "read"], ["Raw", "source"]]) {
+    await click(".toolbar .segmented button", mode);
+    const [top] = await placeOf(id);
+    through.push([mode, top, ...(await sections())]);
+  }
+  check(
+    "it stays collapsed in Edit, Read and Raw",
+    through.every(([, , ...found]) => hides(found)),
+    JSON.stringify(through),
+  );
+  check(
+    "and the cursor's line stays where it was in the window",
+    through.every(([, top]) => top !== null && Math.abs(top - collapsed[2]) <= 4),
+    JSON.stringify([collapsed[2], through]),
+  );
+  check(
+    "what is collapsed is kept for the file",
+    await page.evaluate(
+      `Object.entries(localStorage).some(([key, value]) => key.startsWith("margin:folds:") && value.includes(${JSON.stringify(collapsed[0])}))`,
+    ),
+  );
+  await page.run(`
+    document.querySelector(".cm-md-folded").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 300));
+  `);
+  const opened = await sections();
+  check("the mark after the heading expands it again", opened[0] === "" && opened[1] === true, JSON.stringify(opened));
+
   // ── Colours ─────────────────────────────────────────────────────────────
   // A swatch colours the window and is kept; No Colour takes it off again.
   await page.run(`

@@ -746,12 +746,114 @@
   background: var(--git);
 }
 
+/* ── Collapsing sections ──────────────────────────────────────────────────── */
+
+/* Drawn by src/lib/editor/fold.ts (spec 012). The arrow beside a heading
+   hangs in the margin from a box of no size at the start of the line, so the
+   line is set exactly as it is without one. The box sits at the middle of
+   the heading's lowercase letters, whatever size the heading is. */
+.md-editor .cm-editor .cm-md-fold {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 0;
+  vertical-align: middle;
+  text-indent: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Between the bar for a change, at the margin's edge, and the text. */
+.md-editor .cm-editor .cm-md-fold-toggle {
+  position: absolute;
+  left: -20px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--text-3);
+  cursor: default;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease-out),
+    background-color 120ms;
+}
+/* There while the pointer is on its heading, and for as long as the section
+   is collapsed: that arrow is how it is opened again. */
+.md-editor .cm-editor .cm-line:hover .cm-md-fold-toggle,
+.md-editor .cm-editor .cm-md-fold-closed .cm-md-fold-toggle {
+  opacity: 1;
+}
+.md-editor .cm-editor .cm-md-fold-toggle:hover {
+  background: var(--fill-quiet);
+  color: var(--text);
+}
+.md-editor .cm-editor .cm-md-fold-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* Down while the section is open, as a disclosure triangle points. */
+  transform: rotate(90deg);
+  transition: transform 160ms var(--ease-out);
+}
+.md-editor .cm-editor .cm-md-fold-closed .cm-md-fold-toggle svg {
+  transform: none;
+}
+/* What stands for the hidden lines, after their heading. */
+.md-editor .cm-editor .cm-md-folded {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 15px;
+  margin-left: 8px;
+  border-radius: 5px;
+  background: var(--fill-quiet);
+  color: var(--text-3);
+  vertical-align: middle;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 120ms;
+}
+.md-editor .cm-editor .cm-md-folded:hover {
+  background: var(--glass-on);
+  color: var(--text);
+}
+.md-editor .cm-editor .cm-md-folded svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+/* Nothing to hover with. */
+@media (hover: none) {
+  .md-editor .cm-editor .cm-md-fold-toggle {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-editor .cm-editor .cm-md-fold-toggle,
+  .md-editor .cm-editor .cm-md-fold-toggle svg {
+    transition: none;
+  }
+}
+
 /* ── Source mode ──────────────────────────────────────────────────────────── */
 
+/* The room between the line numbers and the text is the text's own, not
+   the numbers': the arrow that collapses a section (spec 012) is in it, and
+   is part of its line. From the numbers: the bar for a change, the arrow,
+   the text. */
 .md-editor .md-mode-source .cm-content {
   max-width: 820px;
   margin: 0 auto 0 0;
-  padding: 72px var(--gutter) 40vh 0;
+  padding: 72px var(--gutter) 40vh 26px;
   font-family: var(--source-font);
   font-size: var(--source-size);
   line-height: 1.75;
@@ -775,11 +877,21 @@
 }
 .md-editor .md-mode-source .cm-lineNumbers .cm-gutterElement {
   min-width: 24px;
-  padding: 0 20px 0 0;
+  padding: 0;
   text-align: right;
 }
 .md-editor .md-mode-source .cm-changed::before {
-  left: -12px;
+  left: -22px;
+}
+.md-editor .md-mode-source .cm-md-fold-toggle {
+  left: -19px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+}
+.md-editor .md-mode-source .cm-md-fold-toggle svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* ── Images and footnotes ─────────────────────────────────────────────────── */

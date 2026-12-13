@@ -1,6 +1,6 @@
 # Margin — Vim mode
 
-> Status: Implemented · Last updated 2026-12-08
+> Status: Implemented · Last updated 2026-12-11
 
 Edit and Raw can take vim's keys. It is off until you turn it on, and Margin remembers that you did.
 
@@ -39,6 +39,7 @@ Every ⌘ shortcut works as before, in any mode. In insert mode the keys that ar
 - **A visual selection is drawn as any selection is**, and brings up the same bar, with Comment on it. A selection made with the pointer puts vim in visual mode.
 - **Link on that bar leaves you in insert mode**, because the next thing typed is the address.
 - **`:` and `/` are typed on a line under the document**, in the monospaced face. Errors show there too.
+- **`zc`, `zo`, `za`, `zM` and `zR` collapse and expand sections** (spec 012). The package has no fold keys, so these are Margin's. `j` and `k` step over a collapsed section, and a move that lands inside one opens it.
 - **A key pressed after a click outside the document still reaches vim.** In WebKit such a click takes focus from the document but leaves the caret in it, and vim would have missed the key.
 
 ## In Edit
@@ -53,7 +54,7 @@ One setting, `vim`, `true` or `false`. Missing reads as off.
 
 ## How it is built
 
-- `src/lib/editor/vim.ts` holds everything that touches the package: the extension, the `j` and `k` mappings, `:w`, and the marks for the other columns of a block selection.
+- `src/lib/editor/vim.ts` holds everything that touches the package: the extension, the `j` and `k` mappings, `:w`, the `z` keys, and the marks for the other columns of a block selection.
 - `src/lib/editor/setup.ts` puts vim in the same compartment as the mode, since Read has none. `setVim` turns it on and off in an open editor. `strayKeys` passes on the keys WebKit sends to the page.
 - The styles are under "Vim keys" in `src/styles/editor.css`.
 - `app.vim` is the setting, and `InspectorPanel.svelte` has the button.

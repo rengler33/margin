@@ -9,10 +9,12 @@
   import { frontmatterLines } from "../markdown/frontmatter";
   import { sectionAt } from "../markdown/sections";
   import { resolveRelative } from "../format";
+  import { rememberFolds, rememberedFolds } from "../folds";
   import { pageSelection } from "../editor/preview";
   import { changedLines, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
   import { revealInCode } from "../editor/codescroll";
+  import * as fold from "../editor/fold";
   import {
     createState,
     hasKeyboard,
@@ -109,8 +111,30 @@
       onSave: () => void session?.flush(),
       onLink: followLink,
       resolveImage: (src) => resolveImage(src, relPath),
-      extra: [threadMarks, threadClick.of((id) => app.focusThread(id))],
+      extra: [
+        threadMarks,
+        threadClick.of((id) => app.focusThread(id)),
+        fold.folding,
+        EditorView.updateListener.of((update) => {
+          if (fold.foldsChanged(update)) keepFolds();
+        }),
+      ],
     });
+
+  /** What is stored of the open file's collapsed sections (spec 012). */
+  let foldsKept = "[]";
+
+  /** Store which sections are collapsed, if that has changed. Asked on
+   * every edit while any are, since a heading is found again by its text. */
+  function keepFolds() {
+    const fileId = session?.fileId;
+    if (!view || fileId === undefined) return;
+    const folds = fold.foldKeys(view.state);
+    const now = JSON.stringify(folds);
+    if (now === foldsKept) return;
+    foldsKept = now;
+    rememberFolds(fileId, folds);
+  }
 
   /**
    * Show another document. The keyboard stays in the document if that is
@@ -169,7 +193,9 @@
     if (mine !== generation) return;
 
     const left = leftAt.get(id);
-    show(stateFor(DocSession.textOf(doc), doc.relPath, left), typing);
+    const state = fold.withFolds(stateFor(DocSession.textOf(doc), doc.relPath, left), rememberedFolds(id));
+    foldsKept = JSON.stringify(fold.foldKeys(state));
+    show(state, typing);
     startup.finished();
     session = new DocSession(view, id, doc, sessionHost);
     app.doc = docInfo(doc);
@@ -289,7 +315,10 @@
   export function showThread(id: number) {
     const range = view && threadRanges(view.state).get(id);
     if (!view || !range) return;
-    view.dispatch({ effects: EditorView.scrollIntoView(range.from, { y: "center" }) });
+    // Out of a collapsed section first, if it is in one.
+    view.dispatch({
+      effects: [...fold.unfoldAt(view.state, range.from), EditorView.scrollIntoView(range.from, { y: "center" })],
+    });
     revealInCode(view, range.from);
   }
 
@@ -531,6 +560,15 @@
 
   export function find() {
     if (view) openFind(view);
+  }
+
+  /** Collapse or expand sections of the document (spec 012). */
+  export function foldSections(how: "collapse" | "expand" | "collapseAll" | "expandAll") {
+    if (!view) return;
+    if (how === "collapse") fold.collapseSection(view);
+    else if (how === "expand") fold.expandSection(view);
+    else if (how === "collapseAll") fold.collapseAll(view);
+    else fold.expandAll(view);
   }
 
   onMount(() => {

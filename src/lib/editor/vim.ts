@@ -14,6 +14,13 @@ import { CodeMirror, Vim, getCM, vim } from "@replit/codemirror-vim";
 /** Called for `:w`. The document saves itself anyway; this saves it now. */
 export const saveHandler = Facet.define<() => void>();
 
+/** What one of vim's keys for folds asks for. */
+export type FoldKey = "close" | "open" | "toggle" | "closeAll" | "openAll";
+
+/** Called for `zc`, `zo`, `za`, `zM` and `zR`. An editor with nothing that
+ * collapses has no handler, and the keys do nothing. */
+export const foldHandler = Facet.define<(view: EditorView, how: FoldKey) => void>();
+
 // The package keeps one set of mappings and commands for every editor on the
 // page, so these are set once, here.
 
@@ -29,6 +36,15 @@ for (const context of ["normal", "visual"]) {
 CodeMirror.commands.save = (cm: CodeMirror) => {
   for (const save of cm.cm6.state.facet(saveHandler)) save();
 };
+
+// Vim's keys for folds, which the package leaves out. What they collapse is
+// a section under a heading (spec 012).
+const FOLDS: Record<string, FoldKey> = { zc: "close", zo: "open", za: "toggle", zM: "closeAll", zR: "openAll" };
+Vim.defineAction("fold", (cm, args) => {
+  const { how } = args as { how?: FoldKey };
+  if (how) for (const fold of cm.cm6.state.facet(foldHandler)) fold(cm.cm6, how);
+});
+for (const [keys, how] of Object.entries(FOLDS)) Vim.mapCommand(keys, "action", "fold", { how }, { context: "normal" });
 
 const otherRange = Decoration.mark({ class: "cm-vim-range" });
 

@@ -266,6 +266,18 @@
       case "toggle-code-wrap":
         app.toggleCodeWrap();
         break;
+      case "collapse-section":
+        if (!covered) editor?.foldSections("collapse");
+        break;
+      case "expand-section":
+        if (!covered) editor?.foldSections("expand");
+        break;
+      case "collapse-all":
+        if (!covered) editor?.foldSections("collapseAll");
+        break;
+      case "expand-all":
+        if (!covered) editor?.foldSections("expandAll");
+        break;
       case "save":
         void editor?.flush();
         break;
@@ -369,6 +381,11 @@
       if (event.code === "KeyM") {
         event.preventDefault();
         onMenu("comment");
+      }
+      // ⌥⌘[ and ⌥⌘]; likewise reported as quote marks.
+      if (event.code === "BracketLeft" || event.code === "BracketRight") {
+        event.preventDefault();
+        onMenu(event.code === "BracketLeft" ? "collapse-section" : "expand-section");
       }
       return;
     }

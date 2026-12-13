@@ -185,7 +185,7 @@ export function setVim(view: EditorView, vim: boolean) {
 }
 
 /** Some text and how far down the window it is, in pixels. */
-interface Place {
+export interface Place {
   pos: number;
   offset: number;
 }
@@ -203,7 +203,7 @@ function offsetOf(view: EditorView, pos: number): number | null {
  * otherwise the text at the middle of the window, so what moves least is
  * what you were most likely reading.
  */
-function placeOf(view: EditorView): Place | null {
+export function placeOf(view: EditorView): Place | null {
   const frame = view.scrollDOM.getBoundingClientRect();
   const content = view.contentDOM.getBoundingClientRect();
   const middle = view.posAtCoords({ x: content.left + content.width / 2, y: frame.top + frame.height / 2 }, false);
@@ -249,7 +249,8 @@ function keptPlace(view: EditorView): Place | null {
   return still ? last.place : null;
 }
 
-const scrollTo = ({ pos, offset }: Place) => EditorView.scrollIntoView(pos, { y: "start", yMargin: offset });
+/** What scrolls `place` to where it was in the window. */
+export const scrollTo = ({ pos, offset }: Place) => EditorView.scrollIntoView(pos, { y: "start", yMargin: offset });
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 
@@ -260,7 +261,7 @@ const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => 
  * somewhere else. Once it is drawn, the window moves by exactly as far as
  * it is off, rather than by CodeMirror's estimates again.
  */
-async function settle(view: EditorView, place: Place) {
+export async function settle(view: EditorView, place: Place) {
   for (let frames = 0, still = 0; frames < 12 && still < 2; frames++) {
     await nextFrame();
     if (!view.dom.isConnected) return;

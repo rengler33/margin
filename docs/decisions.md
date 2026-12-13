@@ -2,6 +2,27 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-11 — collapsing sections
+
+- **The section under a heading can be collapsed, in Read, Edit and Raw** (spec 012), at the owner's request. The owner asked for that and for the cursor to keep its place between the three. Everything below is my call.
+- **What is kept is which headings are collapsed, not what they hide.** The hidden range is worked out from the headings each time the document changes. CodeMirror's own folding keeps ranges, and a range doesn't grow when an agent writes at its end, so new text would have shown under a collapsed heading. It also has no notion of a line that stops being a heading.
+- **The hidden lines are a block of no height under the heading, and the mark for them is after the heading's text.** The first version replaced the text in the line, from the heading's end. Then the end of the heading's line was the end of the hidden text. Vim's `j` onto the heading from a column further right landed there and the section opened. A click past the mark did the same.
+- **The arrow keys step over a collapsed section, and every other way in opens it.** Find, undo, a thread from the panel and vim's `w` all go to a place, and a place that can't be seen is no use. Vim itself opens a fold for a sideways move and not for `j` and `k`, so this matches it.
+- **The reader's own change to hidden text opens the section. An agent's doesn't.** Undo that changed text out of sight would look like nothing happened. An agent's edit is reported by the bar beside the heading, and opening sections under the reader while they read would move the page.
+- **A collapsed heading has the bar for changed lines when anything it hides has changed.** Otherwise collapsing would hide the one thing the app is for.
+- **Only a heading that stands by itself collapses.** One inside a quote or a list item belongs to that block, and hiding half a quote would leave its other half looking like a different quote.
+- **The blank lines after a section stay.** A collapsed heading is then spaced from the next as headings are, and an outline of collapsed headings reads as a list and not as a wall.
+- **Collapse All looks past a lone title.** Most specs are one `#` with everything under it. Collapsing that leaves one line, which nobody wants from the command.
+- **Collapse Section takes the innermost open section, then its parent on the next press.** One key walks outward, and no second command is needed for "collapse the parent".
+- **The keys are ⌥⌘[ and ⌥⌘], which VS Code uses.** Collapse All and Expand All have menu items and no keys. With vim keys on, `zc`, `zo`, `za`, `zM` and `zR` do the same. The package has no fold keys, so `vim.ts` defines them.
+- **The arrow shows on hover, in the margin, and takes no room in the line.** A page of headings with an arrow beside each would be noisier than the feature is worth. A collapsed heading keeps its arrow, since that is how it opens.
+- **Clicking the arrow or the mark doesn't move the cursor.** It is a control beside the text, not a place in it.
+- **Kept per file in the web view's storage**, beside the file a project opens at. It is how a window is arranged, and nothing the engine or a project's history needs. A heading is found again by its line as written and which of its namesakes it is, since positions don't survive an agent rewriting the file while it is closed.
+- **Not in a review or a past version.** A change must never be out of sight there, and those views are read once.
+- **Raw's margin is arranged differently.** The text starts 26px from the line numbers where it was 20px, to make room for the arrow, and the bar for a changed line sits 4px from the numbers where it was 8px. This shows with nothing collapsed.
+- **Not done:** collapsing code blocks, lists or quotes, collapsing to a chosen level, and a count of the threads a collapsed heading hides.
+- Seen in headless WebKit against the mock, light and dark: the cursor's line through all three modes with sections collapsed above it (within 1.5px), the arrow keys, End, a click past the mark, ⌥⌘[ and ⌥⌘], the vim keys, Find, a thread from the panel, the bars for changed lines, a reload, and that the review views draw no arrows. A collapsed heading near the top of a document moves about 20px going into Raw, because Raw's lines are shorter and the page can't scroll above its top. That happens with nothing collapsed too. In the app on a Mac, with a script run in its web view: the arrow, the four commands sent as the menu sends them, the cursor's line through the three modes with two sections collapsed above it (within 1.5px), and the collapsed sections there again after a relaunch. The app starts with the new menu items, but nobody has chosen one or pressed its keys. The e2e check has collapsing in it now. I ran its steps against the mock, where they pass, but the check itself runs on Linux and I haven't run it.
+
 ## 2026-12-10 — code that scrolls instead of wrapping
 
 - **Long lines of code can be told not to wrap, in Read and Edit** (spec 011), at the owner's request. The block then scrolls sideways. Wrapping stays the default. Everything below is my call.
