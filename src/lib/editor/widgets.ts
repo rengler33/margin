@@ -2,6 +2,7 @@
 
 import { EditorView, WidgetType } from "@codemirror/view";
 import { renderInline } from "../markdown/inline";
+import { cellText } from "../markdown/table";
 
 export class BulletWidget extends WidgetType {
   constructor(readonly depth: number) {
@@ -210,6 +211,8 @@ export interface TableData {
   /** Its text is selected as a line's is, a letter at a time: in Read, where
    * the table is never swapped for its source to select that. */
   select: boolean;
+  /** Its cells are typed into where they stand (spec 013): in Edit. */
+  edit: boolean;
 }
 
 /** What a row's style changes about the table's structure, as opposed to
@@ -234,6 +237,19 @@ const rendered = new WeakMap<HTMLElement, TableData>();
  * starts. Every piece is shown as it is written, so a place in one is that
  * many characters further on in the source. */
 const places = new WeakMap<Text, number>();
+
+/** The cell of a table that is being typed into, and what it is typed in:
+ * the cell's source, as text. One at most in a table. */
+export interface OpenCell {
+  row: number;
+  column: number;
+  element: HTMLElement;
+}
+const open = new WeakMap<HTMLElement, OpenCell>();
+
+/** Where a cell's text is in its table's source. Row 0 is the header. */
+export const cellSpan = (data: TableData, row: number, column: number): Span | undefined =>
+  (row === 0 ? data.header : data.rows[row - 1])?.[column];
 
 /** A run of a cell's text, with the marks that reach it drawn on it. */
 function run(text: string, at: number, marks: readonly TableMark[]): Node {
@@ -274,9 +290,23 @@ function run(text: string, at: number, marks: readonly TableMark[]): Node {
 function placeIn(node: Node, offset: number, side: -1 | 1): { table: HTMLElement; at: number } | null {
   const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
   const table = element?.closest<HTMLElement>(".cm-md-table");
-  if (!table || !rendered.has(table)) return null;
+  const data = table && rendered.get(table);
+  if (!table || !data) return null;
   const start = places.get(node as Text);
   if (start !== undefined) return { table, at: start + offset };
+  // In the cell being typed into, which shows its source: that far into it.
+  // Spaces typed at either end of it aren't in the source.
+  const typing = open.get(table);
+  if (typing?.element.contains(node)) {
+    const span = cellSpan(data, typing.row, typing.column);
+    if (!span) return null;
+    const before = document.createRange();
+    before.setStart(typing.element, 0);
+    before.setEnd(node, offset);
+    const text = typing.element.textContent ?? "";
+    const lead = text.length - text.trimStart().length;
+    return { table, at: span.from + Math.max(0, Math.min(before.toString().length - lead, span.to - span.from)) };
+  }
 
   const point = document.createRange();
   point.setStart(node, offset);
@@ -310,8 +340,10 @@ export function tablePos(view: EditorView, node: Node, offset: number, side: -1 
 
 /**
  * Where the text at a place in the document is drawn, if that is in a
- * rendered table: the box of the piece of text there, or of the next one.
- * CodeMirror's answer for anywhere in a table is the whole table.
+ * rendered table: the box of the cell it is in, or of the next one. The
+ * cell and not the text, which sits lower in it and is somewhere else again
+ * while the cell is typed into. CodeMirror's answer for anywhere in a table
+ * is the whole table.
  */
 export function tableCoords(view: EditorView, pos: number): DOMRect | null {
   for (const table of view.contentDOM.querySelectorAll<HTMLElement>(".cm-md-table")) {
@@ -319,6 +351,10 @@ export function tableCoords(view: EditorView, pos: number): DOMRect | null {
     if (!data) continue;
     const at = pos - view.posAtDOM(table);
     if (at < 0 || at > data.source.length) continue;
+    const typing = open.get(table);
+    const span = typing && cellSpan(data, typing.row, typing.column);
+    const box = (inside: Element | null | undefined) => (inside?.closest("th, td") ?? table).getBoundingClientRect();
+    if (typing && span && at >= span.from && at <= span.to) return box(typing.element);
     const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
     let found: Text | null = null;
     for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
@@ -327,13 +363,13 @@ export function tableCoords(view: EditorView, pos: number): DOMRect | null {
       found = text;
       if (start + text.length >= at) break;
     }
-    return (found?.parentElement ?? table).getBoundingClientRect();
+    return box(found?.parentElement);
   }
   return null;
 }
 
 /** The text under a point of the window. */
-function textAt(x: number, y: number): { node: Node; offset: number } | null {
+export function textAt(x: number, y: number): { node: Node; offset: number } | null {
   // The first is the standard one, and WebKit has had it only since 2025.
   const position = document.caretPositionFromPoint?.(x, y);
   if (position) return { node: position.offsetNode, offset: position.offset };
@@ -349,6 +385,120 @@ function selecting(data: TableData | undefined, event: Event): boolean {
   return !target?.closest("[data-href], button");
 }
 
+/** The table a place in the page is in, if it is in a drawn one. */
+export function tableOf(node: Node | null): { table: HTMLElement; data: TableData } | null {
+  const element = node instanceof Element ? node : node?.parentElement;
+  const table = element?.closest<HTMLElement>(".cm-md-table");
+  const data = table && rendered.get(table);
+  return table && data ? { table, data } : null;
+}
+
+/** The drawn tables of a document that are on the page, and where each
+ * starts in the document. */
+export function tableElements(view: EditorView): Array<{ table: HTMLElement; data: TableData; from: number }> {
+  const out = [];
+  for (const table of view.contentDOM.querySelectorAll<HTMLElement>(".cm-md-table")) {
+    const data = rendered.get(table);
+    if (data) out.push({ table, data, from: view.posAtDOM(table) });
+  }
+  return out;
+}
+
+/** The element a cell is drawn in. */
+export function cellElement(table: HTMLElement, row: number, column: number): HTMLElement | null {
+  const tr = table.querySelector<HTMLElement>(`tr[data-row="${row}"]`);
+  return (tr?.children[column] as HTMLElement | undefined) ?? null;
+}
+
+/** Which cell a place in the page is in. */
+export function cellAt(node: Node | null): { table: HTMLElement; row: number; column: number } | null {
+  const element = node instanceof Element ? node : node?.parentElement;
+  const cell = element?.closest<HTMLElement>("th, td");
+  const found = cell && tableOf(cell);
+  const row = cell?.parentElement?.dataset.row;
+  if (!cell || !found || row === undefined || cell.dataset.col === undefined) return null;
+  return { table: found.table, row: Number(row), column: Number(cell.dataset.col) };
+}
+
+/**
+ * The cell a press of the mouse is on, where that is the start of typing
+ * into it: in Edit, and not a ⌘-click on a link, which follows it.
+ */
+export function pressedCell(event: Event): { table: HTMLElement; row: number; column: number } | null {
+  const mouse = event as MouseEvent;
+  const target = event.target instanceof Node ? event.target : null;
+  const cell = cellAt(target);
+  if (!cell || !rendered.get(cell.table)?.edit || mouse.button !== 0) return null;
+  const element = target instanceof Element ? target : target?.parentElement;
+  if ((mouse.metaKey || mouse.ctrlKey) && element?.closest("[data-href]")) return null;
+  return cell;
+}
+
+/** The cell of `table` that is being typed into. */
+export const openCell = (table: HTMLElement): OpenCell | null => open.get(table) ?? null;
+
+/**
+ * Show a cell's source in place of the cell, to be typed into. A cell is
+ * drawn from its source, and what is typed is source: the stars round bold
+ * text show while the cell is open, as they do on a line in Edit.
+ */
+export function editCell(table: HTMLElement, row: number, column: number): OpenCell | null {
+  const data = rendered.get(table);
+  const was = open.get(table);
+  if (was && was.row === row && was.column === column && was.element.isConnected) return was;
+  const cell = cellElement(table, row, column);
+  if (!data || !cell) return null;
+  if (was) closeCell(table);
+  const span = cellSpan(data, row, column);
+  const element = document.createElement("div");
+  element.className = "cm-md-cell-edit";
+  // Text only: nothing pasted brings its own markup.
+  element.contentEditable = "plaintext-only";
+  if (element.contentEditable !== "plaintext-only") element.contentEditable = "true";
+  element.spellcheck = true;
+  // Tab is the next cell (`tableedit.ts`), never the browser's way in.
+  element.tabIndex = -1;
+  element.textContent = span ? data.source.slice(span.from, span.to) : "";
+  cell.replaceChildren(element);
+  cell.classList.add("cm-md-cell-open");
+  const now = { row, column, element };
+  open.set(table, now);
+  return now;
+}
+
+/** Draw the cell that was being typed into as its source now says. */
+export function closeCell(table: HTMLElement) {
+  const data = rendered.get(table);
+  const was = open.get(table);
+  if (!was) return;
+  open.delete(table);
+  const cell = cellElement(table, was.row, was.column);
+  if (!data || !cell) return;
+  cell.classList.remove("cm-md-cell-open");
+  fillCell(cell, data, was.row, was.column);
+}
+
+/** Draw a cell: its text, with what markdown it has. */
+function fillCell(el: HTMLElement, data: TableData, row: number, column: number) {
+  const style = data.styles?.[row] ?? null;
+  const span = cellSpan(data, row, column);
+  el.style.textAlign = data.align[column] ?? "";
+  el.replaceChildren();
+  if (!span || span.to <= span.from) return;
+  const marks = data.marks ?? [];
+  const content = renderInline(data.source.slice(span.from, span.to), document, (text, at) =>
+    run(text, span.from + at, marks),
+  );
+  if (style?.cell) {
+    const inner = document.createElement("span");
+    inner.className = style.cell;
+    inner.appendChild(content);
+    el.appendChild(inner);
+  } else {
+    el.appendChild(content);
+  }
+}
+
 export class TableWidget extends WidgetType {
   constructor(readonly data: TableData) {
     super();
@@ -357,23 +507,31 @@ export class TableWidget extends WidgetType {
     return (
       other.data.source === this.data.source &&
       other.data.select === this.data.select &&
+      other.data.edit === this.data.edit &&
       shapeKey(other.data) === shapeKey(this.data) &&
       classKey(other.data) === classKey(this.data) &&
       marksKey(other.data) === marksKey(this.data)
     );
   }
-  /** When only the rows' classes differ, restyle the table where it stands:
-   * a control inside it may be in the middle of being clicked. */
+  /**
+   * Change the table where it stands, when it is still the same shape. When
+   * only the rows' classes differ: a control inside it may be in the middle
+   * of being clicked. And in Edit when what its cells say differs: one of
+   * them is being typed into, and every letter typed is a change.
+   */
   updateDOM(dom: HTMLElement) {
     const before = rendered.get(dom);
-    if (
-      !before ||
-      before.source !== this.data.source ||
-      shapeKey(before) !== shapeKey(this.data) ||
-      marksKey(before) !== marksKey(this.data)
-    ) {
-      return false;
-    }
+    if (!before || shapeKey(before) !== shapeKey(this.data)) return false;
+    const same = before.source === this.data.source && marksKey(before) === marksKey(this.data);
+    const typed =
+      before.edit &&
+      this.data.edit &&
+      before.header.length === this.data.header.length &&
+      before.rows.length === this.data.rows.length;
+    if (!same && !typed) return false;
+    // No longer typed into: in Read now.
+    if (!this.data.edit) closeCell(dom);
+    if (!same) this.redraw(dom);
     const styles = this.data.styles ?? [];
     dom.className = tableClass(styles);
     dom.querySelectorAll<HTMLElement>("tr[data-row]").forEach((tr) => {
@@ -394,9 +552,29 @@ export class TableWidget extends WidgetType {
     if (this.data.select) dom.tabIndex = -1;
     else dom.removeAttribute("tabindex");
   }
+  /** Draw every cell again but the one being typed into, which shows
+   * what was typed unless the source now says something else: after an
+   * undo, or a change made on disk. */
+  private redraw(dom: HTMLElement) {
+    const { data } = this;
+    const typing = open.get(dom);
+    for (let row = 0; row <= data.rows.length; row++) {
+      for (let column = 0; column < data.header.length; column++) {
+        const cell = cellElement(dom, row, column);
+        if (!cell) continue;
+        if (typing && typing.row === row && typing.column === column) {
+          const span = cellSpan(data, row, column);
+          const text = span ? data.source.slice(span.from, span.to) : "";
+          cell.style.textAlign = data.align[column] ?? "";
+          if (cellText(typing.element.textContent ?? "").trim() !== text) typing.element.textContent = text;
+        } else {
+          fillCell(cell, data, row, column);
+        }
+      }
+    }
+  }
   toDOM(view: EditorView) {
     const styles = this.data.styles ?? [];
-    const marks = this.data.marks ?? [];
     const wrap = document.createElement("div");
     wrap.className = tableClass(styles);
     this.takesFocus(wrap);
@@ -421,26 +599,14 @@ export class TableWidget extends WidgetType {
     // are spelled out.
     table.style.setProperty("--md-columns", String(Math.max(1, this.data.header.length)));
     table.setAttribute("role", "table");
-    const cell = (tag: "th" | "td", span: Span | undefined, column: number, style: RowStyle | null) => {
+    const cell = (tag: "th" | "td", row: number, column: number) => {
       const el = document.createElement(tag);
       el.setAttribute("role", tag === "th" ? "columnheader" : "cell");
-      const align = this.data.align[column];
-      if (align) el.style.textAlign = align;
-      if (!span || span.to <= span.from) return el;
-      const content = renderInline(this.data.source.slice(span.from, span.to), document, (text, at) =>
-        run(text, span.from + at, marks),
-      );
-      if (style?.cell) {
-        const inner = document.createElement("span");
-        inner.className = style.cell;
-        inner.appendChild(content);
-        el.appendChild(inner);
-      } else {
-        el.appendChild(content);
-      }
+      el.dataset.col = String(column);
+      fillCell(el, this.data, row, column);
       return el;
     };
-    const fill = (tr: HTMLTableRowElement, tag: "th" | "td", cells: Span[], index: number) => {
+    const fill = (tr: HTMLTableRowElement, tag: "th" | "td", index: number) => {
       const style = styles[index] ?? null;
       tr.setAttribute("role", "row");
       tr.dataset.row = String(index);
@@ -456,17 +622,15 @@ export class TableWidget extends WidgetType {
         tr.before(aside);
       }
       // Short rows are padded so every row has a cell per column.
-      for (let i = 0; i < this.data.header.length; i++) {
-        tr.appendChild(cell(tag, cells[i], i, style));
-      }
+      for (let i = 0; i < this.data.header.length; i++) tr.appendChild(cell(tag, index, i));
     };
 
     const head = table.createTHead();
     head.setAttribute("role", "rowgroup");
-    fill(head.insertRow(), "th", this.data.header, 0);
+    fill(head.insertRow(), "th", 0);
     const body = table.createTBody();
     body.setAttribute("role", "rowgroup");
-    this.data.rows.forEach((row, i) => fill(body.insertRow(), "td", row, i + 1));
+    this.data.rows.forEach((_, i) => fill(body.insertRow(), "td", i + 1));
     wrap.appendChild(table);
     return wrap;
   }
@@ -478,6 +642,13 @@ export class TableWidget extends WidgetType {
    * thread, a copy.
    */
   ignoreEvent(event: Event) {
+    if (this.data.edit) {
+      // Typing in a cell is the cell's own business (`tableedit.ts`), and
+      // so is the click that starts it.
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".cm-md-cell-edit")) return true;
+      return event.type === "mousedown" && !!pressedCell(event);
+    }
     if (!this.data.select) return false;
     if (event.type === "mousedown") return selecting(this.data, event);
     return event.type === "selectionchange" || event.type === "dragstart" || event.type.startsWith("key");

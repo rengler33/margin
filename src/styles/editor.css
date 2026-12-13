@@ -438,6 +438,100 @@
 .md-editor .cm-editor .cm-md-table a {
   color: var(--link);
 }
+/* ── Typing into a table (spec 013) ───────────────────────────────────────
+   In Edit a table stays drawn and the cell the cursor is in is typed into
+   where it stands (src/lib/editor/tableedit.ts). */
+
+/* The cursor's cell has a ring round it in the accent, as the selected cell
+   of a table in Notes or Numbers has. Cells have no rules between them and
+   no space on their left, so the ring is drawn a little outside the text on
+   that side, in the room the cell before it leaves. */
+.md-editor .cm-editor .cm-md-table .cm-md-cell-active {
+  position: relative;
+}
+.md-editor .cm-editor .cm-md-table .cm-md-cell-active::after {
+  content: "";
+  position: absolute;
+  inset: 1px 5px 1px -8px;
+  border: 1.5px solid var(--accent-fill);
+  border-radius: 5px;
+  pointer-events: none;
+}
+/* With vim keys in normal mode the cell is the cursor: filled, as vim's
+   block is, and not yet typed into. */
+.md-editor .cm-editor .cm-md-table .cm-md-cell-active:not(.cm-md-cell-open)::after {
+  background: var(--accent-wash);
+}
+/* Room for the ring of a cell in the first column, which the table would
+   otherwise cut off where it scrolls. The text stays where it was. */
+.md-editor .cm-editor .cm-md-table {
+  margin-left: -10px;
+  padding-left: 10px;
+}
+/* The open cell shows its source. Spaces typed at its end stay on show
+   until the cell is left, or the caret couldn't go past one. */
+.md-editor .cm-editor .cm-md-table .cm-md-cell-edit {
+  min-height: 1.45em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  outline: none;
+  cursor: text;
+  caret-color: var(--accent);
+}
+/* Vim's block cursor has nowhere to be drawn inside a table. The marked
+   cell is the cursor there. */
+.md-editor .cm-editor .cm-scroller.cm-md-in-cell .cm-vimCursorLayer {
+  display: none;
+}
+
+/* The handles for the cursor's row and column: a capsule beside the table
+   for each, which opens its menu. They are put in place by tableedit.ts,
+   over the document and scrolling with it. */
+.md-editor .cm-editor .cm-md-table-handles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+}
+.md-editor .cm-editor .cm-md-table-handle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  color: var(--text-3);
+  cursor: default;
+}
+.md-editor .cm-editor .cm-md-table-handle:hover {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-color: transparent;
+}
+/* Three dots, along the handle. */
+.md-editor .cm-editor .cm-md-table-handle::before {
+  content: "";
+  width: 13px;
+  height: 3px;
+  background: radial-gradient(circle, currentColor 1.25px, transparent 1.6px) 0 0 / 5px 3px repeat-x;
+}
+.md-editor .cm-editor .cm-md-table-handle-column {
+  width: 26px;
+  height: 14px;
+  transform: translate(-50%, calc(-100% + 2px));
+}
+.md-editor .cm-editor .cm-md-table-handle-row {
+  width: 14px;
+  height: 26px;
+  transform: translate(calc(-100% - 12px), -50%);
+}
+.md-editor .cm-editor .cm-md-table-handle-row::before {
+  transform: rotate(90deg);
+}
+
 .md-editor .cm-editor .cm-md-table-source {
   font-family: var(--source-font);
   font-size: calc(var(--reading-size) * 0.78);

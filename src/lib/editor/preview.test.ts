@@ -171,10 +171,16 @@ describe("live preview", () => {
     expect(roles("td")).toEqual(["cell", "cell"]);
   });
 
-  it("shows a table's source while the cursor is inside it", async () => {
+  it("keeps a table drawn with the cursor in it, and shows its source for a selection across it", async () => {
+    // What is done with the cursor's cell is in tableedit.test.ts.
     const v = open("live");
     expect(v.contentDOM.querySelector(".cm-md-table")).not.toBeNull();
     await focusAt(v, "| 1 |");
+    expect(v.contentDOM.querySelector(".cm-md-table")).not.toBeNull();
+    const text = v.state.doc.toString();
+    v.dispatch({ selection: EditorSelection.range(text.indexOf("| a |"), text.indexOf("**2**")) });
+    // The keyboard comes back to the document from the cell it was in.
+    await new Promise((resolve) => setTimeout(resolve, 30));
     expect(v.contentDOM.querySelector(".cm-md-table")).toBeNull();
     expect(shown(v)).toContain("| 1 | **2** |");
   });
@@ -574,7 +580,7 @@ describe("a rendered table's text", () => {
     });
   });
 
-  it("is left to the browser to select in Read, and to CodeMirror to click into in Edit", () => {
+  it("is left to the browser to select in Read, and is typed into in Edit", () => {
     const followed: string[] = [];
     const v = open("read", TEXT, { onLink: (href) => followed.push(href) });
     const wrap = () => v.contentDOM.querySelector<HTMLElement>(".cm-md-table")!;
@@ -597,10 +603,12 @@ describe("a rendered table's text", () => {
 
     const table = wrap();
     setMode(v, "live");
-    // The same table, which a click now opens as its source.
+    // The same table, and a press on a cell is now the start of typing in
+    // it (tableedit.test.ts), which takes the press from the browser.
     expect(wrap()).toBe(table);
     expect(table.hasAttribute("tabindex")).toBe(false);
     expect(press(piece(v, "Clock skew").parentElement!)).toBe(true);
+    expect(v.state.selection.main.head).toBe(at("Clock skew") + "Clock skew".length);
   });
 
   it("shows a thread's highlight, which a line would", () => {
@@ -654,8 +662,9 @@ describe("a rendered table's text", () => {
     try {
       coordsAtPos(v, at("skew"));
       expect(asked.at(-1)).toBe(piece(v, "Clock skew").parentElement);
+      // The cell, whatever the text in it is drawn as.
       coordsAtPos(v, at("per-client"));
-      expect(asked.at(-1)?.textContent).toBe("per-client");
+      expect(asked.at(-1)).toBe(piece(v, "per-client").parentElement!.closest("td"));
     } finally {
       Element.prototype.getBoundingClientRect = box;
     }

@@ -8,7 +8,7 @@
  */
 
 import { EditorState, Facet, Prec, type Extension } from "@codemirror/state";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
 import { CodeMirror, Vim, getCM, vim } from "@replit/codemirror-vim";
 
 /** Called for `:w`. The document saves itself anyway; this saves it now. */
@@ -46,6 +46,19 @@ Vim.defineAction("fold", (cm, args) => {
 });
 for (const [keys, how] of Object.entries(FOLDS)) Vim.mapCommand(keys, "action", "fold", { how }, { context: "normal" });
 
+/** Called when vim goes from one mode to another, which is no change to
+ * the document and makes no update of its own. */
+export const modeHandler = Facet.define<(view: EditorView) => void>();
+
+const tellMode = ViewPlugin.define((view) => {
+  const cm = getCM(view);
+  const tell = () => {
+    for (const handler of view.state.facet(modeHandler)) handler(view);
+  };
+  cm?.on("vim-mode-change", tell);
+  return { destroy: () => cm?.off("vim-mode-change", tell) };
+});
+
 const otherRange = Decoration.mark({ class: "cm-vim-range" });
 
 /**
@@ -73,6 +86,7 @@ export const vimKeys: Extension = [
   EditorState.allowMultipleSelections.of(true),
   EditorView.clickAddsSelectionRange.of(() => false),
   otherRanges,
+  tellMode,
 ];
 
 /**
@@ -101,6 +115,24 @@ export function vimMode(view: EditorView): "normal" | "insert" | "visual" | "rep
   if (!state) return null;
   if (state.insertMode) return getCM(view)!.state.overwrite ? "replace" : "insert";
   return state.visualMode ? "visual" : "normal";
+}
+
+/**
+ * Vim is in normal mode with nothing half typed: no count, operator or
+ * register waiting for the key that finishes it. A key pressed now is a
+ * command by itself.
+ */
+export function vimIdle(view: EditorView): boolean {
+  const input = getCM(view)?.state.vim?.inputState;
+  return (
+    vimMode(view) === "normal" &&
+    !!input &&
+    !input.operator &&
+    !input.registerName &&
+    !input.keyBuffer.length &&
+    !input.prefixRepeat.length &&
+    !input.motionRepeat.length
+  );
 }
 
 /**

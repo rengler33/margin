@@ -22,7 +22,7 @@ The drawing is done by the `mermaid` package. Margin decides which blocks are di
 
 ## In Edit
 
-- With the cursor elsewhere, a diagram looks as it does in Read. Clicking it puts the cursor in its source. The arrow keys pass over a drawn diagram, as they pass over a table.
+- With the cursor elsewhere, a diagram looks as it does in Read. Clicking it puts the cursor in its source. The arrow keys pass over a drawn diagram.
 - With the cursor in the block, on either fence or between them, the source shows as a code block with the diagram under it.
 - The diagram is drawn again a quarter of a second after the typing stops. Until then the last drawing stays.
 - While the source doesn't parse, the last drawing stays, dimmed, and the reason shows between the source and the drawing.

@@ -33,6 +33,7 @@ import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
 import { codeLineKeys, codeScroll, codeScrolled, codeWrap, copyCodeScroll } from "./codescroll";
 import { coordsAtPos, imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
+import { tableEditor } from "./tableedit";
 import { pressKey, redrawCursor, saveHandler, vimKeys } from "./vim";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
@@ -142,6 +143,8 @@ function modeExtension(mode: Mode, vim: boolean, wrapCode: boolean): Extension {
     EditorView.editorAttributes.of({ class: `md-mode-${mode}` }),
     mode === "read" ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
     mode === "source" ? lineNumbers() : [],
+    // A table is typed into where it is drawn (spec 013).
+    mode === "live" ? tableEditor(vim) : [],
     // Vim's cursor is drawn where the text is, and is told when code moves.
     vim && mode !== "read" ? [vimKeys, strayKeys, codeScrolled.of(redrawCursor)] : [],
   ];
@@ -169,6 +172,8 @@ function modeOf(view: EditorView, change: { mode?: Mode; vim?: boolean; wrapCode
 const strayKeys = ViewPlugin.define((view) => {
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.metaKey || view.hasFocus || !hasKeyboard(view)) return;
+    // A cell of a table has focus, and the key is typed there.
+    if (view.contentDOM.contains(document.activeElement)) return;
     takeKeyboard(view);
     if (!pressKey(view, event)) return;
     event.preventDefault();
@@ -469,6 +474,8 @@ function focusInPlace(view: EditorView) {
 export function hasKeyboard(view: EditorView): boolean {
   if (view.hasFocus) return true;
   const active = document.activeElement;
+  // In a cell of a table, which is typed into in a field of its own.
+  if (active && view.contentDOM.contains(active)) return true;
   if (active && active !== document.body) return false;
   const anchor = document.getSelection()?.anchorNode;
   return view.state.facet(EditorView.editable) && !!anchor && view.contentDOM.contains(anchor);

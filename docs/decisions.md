@@ -2,6 +2,23 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-12 — typing into tables
+
+- **In Edit a table stays drawn and its cells are typed into where they stand** (spec 013). The owner found Edit clumsy for tables. A click landed at one end of the table's source, `j` stepped over the whole table, and the pipes had to be kept right by hand. The owner suggested cells you type in and a way to add rows and columns, with Raw for anyone who wants the source. Everything below is my call.
+- **The cursor's cell is an editable of its own, kept in step with the document.** CodeMirror takes a drawn table for one thing and can't show a caret in it. Every letter typed in the cell is an ordinary transaction, so saving, undo, threads and the other modes need to know nothing about it. The other way was to write the cell back when it is left. Then a mode switch, a save or an agent's edit could each lose what was typed.
+- **Only what was changed is rewritten.** Typing changes one cell's text. Where a column's pipes line up they are kept lined up while the text fits, and when it doesn't that row grows alone. Margin never realigns a table, because that rewrites rows nobody touched and every one of them would show as changed in a review.
+- **The open cell shows its markdown.** Edit shows the syntax of the line being edited, and a cell is the same. The other cells stay drawn.
+- **Rows and columns are added from handles beside the table**, one for the cursor's row and one for its column, as Notes has. There is no right-click menu, which is the browser's and has spelling in it.
+- **Tab and Return move as in a spreadsheet, and add a row at the end.** A cell is one line in markdown, so Return has nothing else to do.
+- **With vim keys the cell is the cursor in normal mode and typed into in insert mode.** `h`, `j`, `k` and `l` go between cells. The keys Margin doesn't take over are vim's and act on the source, so `dd` deletes a row.
+- **A table being written by hand stays as source until the cursor leaves it.** It becomes a table part of the way through its row of dashes. Found when I typed one.
+- **A selection across cells still shows the source**, as it did. So does vim's visual mode.
+- **A press on a cell isn't left to the browser.** The text pressed is gone once the cell shows its source, and WebKit then put no caret anywhere. Margin puts the caret at the letter pressed and selects as the pointer is dragged.
+- **⌘A in a cell selects the cell.** Left alone, WebKit selected the whole document from inside the cell, and the next key deleted it.
+- **Going between Read and Edit keeps a table's row exactly where it was.** The place was measured to the text in a cell, which sits lower than the cell and moves when the cell is opened. It is measured to the cell now.
+- **Not done:** moving rows and columns, selecting several cells, a line break in a cell, a command that makes a new table. The bar for changed lines still doesn't show on a drawn table.
+- Seen in headless WebKit against the mock: clicks on plain, bold, code and highlighted text, drags, typing, pipes, paste, undo and redo, Tab, Return and the arrows, the menus, a table of sixty rows, tables in a list and a quote, comments from a cell, Find, the three modes, dark, and vim's keys. In the app on a Mac a script in the page did the same as the e2e check and more: a press on a cell, typing, a pipe, undo, Tab, a new row, a new column from the menu, and the file on disk afterwards. A real pointer and keyboard haven't been tried there. The e2e check types in a cell now, but it runs on Linux and I haven't run it.
+
 ## 2026-12-11 — collapsing sections
 
 - **The section under a heading can be collapsed, in Read, Edit and Raw** (spec 012), at the owner's request. The owner asked for that and for the cursor to keep its place between the three. Everything below is my call.

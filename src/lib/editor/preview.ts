@@ -25,6 +25,7 @@ import {
   type EditorState,
   type Extension,
   type Range,
+  type SelectionRange,
   type Text,
 } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
@@ -32,6 +33,7 @@ import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 
 import type { Mode } from "../types";
 import { safeHref } from "../markdown/inline";
+import { alignments, parseRow, type RowSource, type TableSource } from "../markdown/table";
 import { DiagramWidget } from "./mermaid";
 import {
   BulletWidget,
@@ -44,7 +46,6 @@ import {
   TableWidget,
   tableCoords,
   tablePos,
-  type Align,
   type RowStyle,
   type Span,
   type TableData,
@@ -103,6 +104,14 @@ class Reveal {
   range(from: number, to: number): boolean {
     if (!this.active) return false;
     const touched = this.state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+    if (touched) this.shown.push([from, to]);
+    return touched;
+  }
+  /** A selection of some length touches `[from, to]`, and isn't one that
+   * `inside` says is shown where it is. A cursor alone doesn't count. */
+  selected(from: number, to: number, inside: (range: SelectionRange) => boolean): boolean {
+    if (!this.active) return false;
+    const touched = this.state.selection.ranges.some((r) => !r.empty && r.from <= to && r.to >= from && !inside(r));
     if (touched) this.shown.push([from, to]);
     return touched;
   }
@@ -528,9 +537,9 @@ function buildInline(view: EditorView): { decorations: DecorationSet; atomic: De
             style(from, to, mark("cm-md-html"));
             return false;
           case "Table": {
-            // Rendered by `blockField` unless the cursor is inside, in which
+            // Rendered by `blockField` unless its source is on show, in which
             // case the source rows show in a fixed-width face so they line up.
-            if (reveal.range(doc.lineAt(from).from, doc.lineAt(to).to)) {
+            if (tableShowsSource(state, reveal, node.node, doc.lineAt(from).from, doc.lineAt(to).to)) {
               eachLine(from, to, (lineFrom) => lineInfo(lineFrom).classes.push("cm-md-table-source"));
             }
             return false;
@@ -654,6 +663,24 @@ export const tableRowStyle =
  */
 export const tableMarks = Facet.define<DecorationSet>();
 
+/** How a table is typed into where it is drawn (spec 013). */
+export interface TableEditing {
+  /** A selection inside one cell is shown in that cell, by what the cell
+   * is typed in. Not with vim keys, whose visual mode selects with the
+   * keyboard in the document: the table shows its source for that. */
+  inCell: boolean;
+}
+
+/**
+ * Says that tables are typed into where they are drawn, which they are in
+ * Edit: a table then stays drawn with the cursor in it, and shows its source
+ * only for a selection that takes in more than the inside of one cell.
+ * Without this a table shows its source whenever the selection touches it.
+ */
+export const tableEditing = Facet.define<TableEditing, TableEditing | null>({
+  combine: (values) => values[0] ?? null,
+});
+
 /** Ask for the tables to be drawn again, when what `tableRowStyle` would say
  * has changed without anything this module can see having changed. Diagrams
  * are looked at again too, for what `diagramSource` would say. */
@@ -753,6 +780,93 @@ function diagramShown(state: EditorState, block: DiagramBlock, reveal: Reveal): 
   return reveal.range(block.from, block.to) ? { draw: diagramText(state.doc, block) } : null;
 }
 
+/** The lines of the table at `pos`, if there is one. */
+function tableLines(state: EditorState, pos: number): Stretch | null {
+  const line = state.doc.lineAt(pos);
+  let found: Stretch | null = null;
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter(node) {
+      if (found) return false;
+      if (node.name !== "Table") return;
+      const lines = { from: state.doc.lineAt(node.from).from, to: state.doc.lineAt(node.to).to };
+      if (pos >= lines.from && pos <= lines.to) found = lines;
+      return false;
+    },
+  });
+  return found;
+}
+
+/**
+ * The table that is being written by hand, as markdown: where it starts.
+ * A few lines become a table part of the way through the row of dashes,
+ * with the cursor in them. Drawn then, the rest of the dashes would be
+ * typed into a cell. So a table that comes to be round the cursor keeps
+ * its source on show until the cursor leaves it, as every table did before
+ * they were typed into as drawn.
+ */
+const writing = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    const { state } = tr;
+    if (!state.facet(tableEditing)) return null;
+    const { main } = state.selection;
+    if (value !== null) {
+      const lines = tableLines(state, tr.changes.mapPos(value, -1));
+      return lines && main.from >= lines.from && main.to <= lines.to ? lines.from : null;
+    }
+    if (!tr.docChanged || !main.empty) return null;
+    // Not a change made in a table that was drawn: that is its cell's.
+    const { head } = tr.startState.selection.main;
+    let drawn = false;
+    tr.startState.field(blockField, false)?.between(head, head, (_from, _to, { spec }) => {
+      if (spec.widget instanceof TableWidget) drawn = true;
+    });
+    return drawn ? null : (tableLines(state, main.head)?.from ?? null);
+  },
+});
+
+/** A table as it is written: its rows, and where each is in the document. */
+function tableSource(doc: Text, table: SyntaxNode): TableSource | null {
+  const header = table.getChild("TableHeader");
+  // The delimiter row (`|---|:-:|`) is the Table's own TableDelimiter child.
+  let delimiter: SyntaxNode | null = null;
+  for (let child = table.firstChild; child && !delimiter; child = child.nextSibling) {
+    if (child.name === "TableDelimiter") delimiter = child;
+  }
+  if (!header || !delimiter) return null;
+  // A row starts after the marks of the list or quote the table is in.
+  const row = (node: SyntaxNode): RowSource => {
+    const line = doc.lineAt(node.from);
+    return { from: node.from, text: doc.sliceString(node.from, line.to), prefix: doc.sliceString(line.from, node.from) };
+  };
+  return { header: row(header), delimiter: row(delimiter), rows: table.getChildren("TableRow").map(row) };
+}
+
+/** Where the text of each cell of a row is in the document. */
+const cellsOf = (row: RowSource): Stretch[] =>
+  parseRow(row.text).cells.map((cell) => ({ from: row.from + cell.textFrom, to: row.from + cell.textTo }));
+
+/**
+ * Whether a table shows its source in place of itself. Where tables are
+ * typed into as drawn (`tableEditing`), only for a selection that isn't
+ * shown in a cell. Otherwise whenever the selection touches it.
+ */
+function tableShowsSource(state: EditorState, reveal: Reveal, table: SyntaxNode, from: number, to: number): boolean {
+  const editing = state.facet(tableEditing);
+  if (!editing || state.field(writing, false) === from) return reveal.range(from, to);
+  let cells: Stretch[] | null = null;
+  return reveal.selected(from, to, (range) => {
+    if (!editing.inCell) return false;
+    if (!cells) {
+      const source = tableSource(state.doc, table);
+      cells = source ? [source.header, ...source.rows].flatMap(cellsOf) : [];
+    }
+    return cells.some((cell) => cell.from <= range.from && range.to <= cell.to);
+  });
+}
+
 /**
  * What a table says, read from where its first line starts (`from`), which
  * is where the widget that draws it starts. A table in a list or a quote
@@ -760,46 +874,13 @@ function diagramShown(state: EditorState, block: DiagramBlock, reveal: Reveal): 
  */
 function readTable(state: EditorState, table: SyntaxNode, from: number, to: number): TableData | null {
   const doc = state.doc;
-  // A row's cells, an empty one included: two pipes with nothing between
-  // them, which has no node of its own. The pipe a row opens with ends no
-  // cell.
-  const cells = (row: SyntaxNode): Span[] => {
-    const out: Span[] = [];
-    let opened = false;
-    let filled = false;
-    for (let child = row.firstChild; child; child = child.nextSibling) {
-      if (child.name === "TableCell") {
-        const text = doc.sliceString(child.from, child.to);
-        const start = child.from - from + (text.length - text.trimStart().length);
-        out.push({ from: start, to: start + text.trim().length });
-        filled = true;
-      } else if (child.name === "TableDelimiter") {
-        if (opened && !filled) out.push({ from: child.from - from, to: child.from - from });
-        opened = true;
-        filled = false;
-      }
-    }
-    return out;
-  };
+  const source = tableSource(doc, table);
   const header = table.getChild("TableHeader");
-  if (!header) return null;
-
-  // The delimiter row (`|---|:-:|`) is the Table's own TableDelimiter child.
-  let align: Align[] = [];
-  for (let child = table.firstChild; child; child = child.nextSibling) {
-    if (child.name !== "TableDelimiter") continue;
-    align = doc
-      .sliceString(child.from, child.to)
-      .split("|")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0)
-      .map((s) => {
-        const left = s.startsWith(":");
-        const right = s.endsWith(":");
-        return left && right ? "center" : right ? "right" : left ? "left" : null;
-      });
-    break;
-  }
+  if (!source || !header) return null;
+  // A row's cells, an empty one included: two pipes with nothing between
+  // them, which has no node of its own.
+  const cells = (row: RowSource): Span[] => cellsOf(row).map((cell) => ({ from: cell.from - from, to: cell.to - from }));
+  const align = alignments(source.delimiter.text);
 
   const rows = table.getChildren("TableRow");
   const stylers = state.facet(tableRowStyle);
@@ -824,11 +905,12 @@ function readTable(state: EditorState, table: SyntaxNode, from: number, to: numb
   return {
     source: doc.sliceString(from, to),
     align,
-    header: cells(header),
-    rows: rows.map(cells),
+    header: cells(source.header),
+    rows: source.rows.map(cells),
     styles: styles.some(Boolean) ? styles : undefined,
     marks: marks.length ? marks : undefined,
     select: state.facet(modeFacet) === "read",
+    edit: state.facet(tableEditing) !== null,
   };
 }
 
@@ -856,7 +938,9 @@ function buildBlocks(state: EditorState): DecorationSet {
       if (node.name === "Table") {
         const from = doc.lineAt(node.from).from;
         const to = doc.lineAt(node.to).to;
-        const data = reveal.range(from, to) ? null : readTable(state, node.node, from, to);
+        const data = tableShowsSource(state, reveal, node.node, from, to)
+          ? null
+          : readTable(state, node.node, from, to);
         if (data) {
           out.push(
             Decoration.replace({ widget: new TableWidget(data), block: true }).range(from, to),
@@ -887,6 +971,8 @@ const blockField = StateField.define<DecorationSet>({
       tr.startState.facet(modeFacet) !== tr.state.facet(modeFacet) ||
       tr.startState.facet(tableRowStyle) !== tr.state.facet(tableRowStyle) ||
       tr.startState.facet(tableMarks) !== tr.state.facet(tableMarks) ||
+      tr.startState.facet(tableEditing) !== tr.state.facet(tableEditing) ||
+      tr.startState.field(writing, false) !== tr.state.field(writing, false) ||
       tr.startState.facet(diagramSource) !== tr.state.facet(diagramSource) ||
       tr.effects.some((e) => e.is(restyleTables)) ||
       tr.startState.field(focusField) !== tr.state.field(focusField)
@@ -900,6 +986,39 @@ const blockField = StateField.define<DecorationSet>({
     EditorView.atomicRanges.of((view) => view.state.field(field)),
   ],
 });
+
+/** A table that is drawn in place of its source. */
+export interface DrawnTable extends Stretch {
+  data: TableData;
+}
+
+/** The drawn tables that touch `[from, to]`, in the order they come. */
+export function drawnTables(state: EditorState, from: number, to: number): DrawnTable[] {
+  const out: DrawnTable[] = [];
+  state.field(blockField, false)?.between(from, to, (start, end, { spec }) => {
+    if (spec.widget instanceof TableWidget) out.push({ from: start, to: end, data: spec.widget.data });
+  });
+  return out;
+}
+
+/** The table at `pos` as it is written, drawn or not, and where it starts. */
+export function writtenTable(state: EditorState, pos: number): { from: number; source: TableSource } | null {
+  const line = state.doc.lineAt(pos);
+  let found: { from: number; source: TableSource } | null = null;
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter(node) {
+      if (found) return false;
+      if (node.name !== "Table") return;
+      const from = state.doc.lineAt(node.from).from;
+      const source = pos >= from && pos <= state.doc.lineAt(node.to).to ? tableSource(state.doc, node.node) : null;
+      if (source) found = { from, source };
+      return false;
+    },
+  });
+  return found;
+}
 
 // ── The page's selection ────────────────────────────────────────────────────
 // CodeMirror's own selection can't be inside a rendered table: it takes the
@@ -997,6 +1116,7 @@ export function livePreview(): Extension {
     focusField,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
     inlinePlugin,
+    writing,
     blockField,
     copyFromTables,
     scrollIntoTables,

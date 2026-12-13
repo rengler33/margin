@@ -46,7 +46,7 @@ Every ⌘ shortcut works as before, in any mode. In insert mode the keys that ar
 
 Edit hides markdown syntax until the cursor touches it. That works the same with vim's cursor. Move onto a heading and its `#` shows. Move into bold text and the asterisks show.
 
-A rendered table is skipped by `j` and `k`, as it is by the arrow keys without vim. To get into one, click it, search for something in it with `/`, or use Raw.
+A table stays drawn, and its cells are the cursor: `h`, `j`, `k` and `l` go between them, and `i` types into one. The keys are in [`013-typing-into-tables.md`](013-typing-into-tables.md).
 
 ## Stored
 
@@ -55,7 +55,8 @@ One setting, `vim`, `true` or `false`. Missing reads as off.
 ## How it is built
 
 - `src/lib/editor/vim.ts` holds everything that touches the package: the extension, the `j` and `k` mappings, `:w`, the `z` keys, and the marks for the other columns of a block selection.
-- `src/lib/editor/setup.ts` puts vim in the same compartment as the mode, since Read has none. `setVim` turns it on and off in an open editor. `strayKeys` passes on the keys WebKit sends to the page.
+- `src/lib/editor/setup.ts` puts vim in the same compartment as the mode, since Read has none. `setVim` turns it on and off in an open editor. `strayKeys` passes on the keys WebKit sends to the page, and leaves them alone while a table's cell is typed into.
+- `vimIdle` and `modeHandler` in `vim.ts` are what `tableedit.ts` knows of vim: whether a count or an operator is waiting, and when the mode changes.
 - The styles are under "Vim keys" in `src/styles/editor.css`.
 - `app.vim` is the setting, and `InspectorPanel.svelte` has the button.
 - Nothing in the engine changes. Vim's edits are ordinary CodeMirror transactions, so saving, history and byte-exact output treat them as typing.

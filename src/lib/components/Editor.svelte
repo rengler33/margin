@@ -25,12 +25,14 @@
     setVim,
     takeKeyboard,
   } from "../editor/setup";
+  import { tableMenu, type TableMenu as TableMenuRequest } from "../editor/tableedit";
   import { startInsert } from "../editor/vim";
   import { locate, makeSelector } from "../threads/anchor";
   import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
   import { threadPrompt } from "../threads/prompt";
   import type { FileDoc, ThreadKind, ThreadPlace } from "../types";
   import CommentPopover from "./CommentPopover.svelte";
+  import TableMenu from "./TableMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let pane = $state<HTMLDivElement>();
@@ -114,12 +116,38 @@
       extra: [
         threadMarks,
         threadClick.of((id) => app.focusThread(id)),
+        tableMenu.of(showTableMenu),
         fold.folding,
         EditorView.updateListener.of((update) => {
           if (fold.foldsChanged(update)) keepFolds();
         }),
       ],
     });
+
+  /** The menu of a table's row or column, and where in the pane it is. */
+  let tableMenuAt = $state<{ menu: TableMenuRequest; left: number; top: number } | null>(null);
+  /** When the menu for which handle was last put away. */
+  let tableMenuClosed = { label: "", at: 0 };
+
+  function closeTableMenu() {
+    if (tableMenuAt) tableMenuClosed = { label: tableMenuAt.menu.label, at: Date.now() };
+    tableMenuAt = null;
+  }
+
+  /** Show a row's or a column's menu under its handle (spec 013). */
+  function showTableMenu(menu: TableMenuRequest) {
+    // The press on its handle that put the menu away is not one to open it.
+    if (!pane || (tableMenuClosed.label === menu.label && Date.now() - tableMenuClosed.at < 300)) return;
+    const frame = pane.getBoundingClientRect();
+    const rules = menu.items.filter((item) => item.rule).length;
+    const height = menu.items.length * 26 + rules * 9 + 12;
+    const below = menu.anchor.bottom + 4 - frame.top;
+    tableMenuAt = {
+      menu,
+      left: Math.max(8, Math.min(menu.anchor.left - frame.left, frame.width - 210)),
+      top: below + height > frame.height - 8 ? Math.max(8, menu.anchor.top - 4 - height - frame.top) : below,
+    };
+  }
 
   /** What is stored of the open file's collapsed sections (spec 012). */
   let foldsKept = "[]";
@@ -579,6 +607,8 @@
       if (scrolled !== app.scrolled) app.scrolled = scrolled;
       // The toolbar is pinned to the selection; let it catch up.
       if (selection) onSelectionChange();
+      // A table's menu is pinned to nothing, and its handle has moved.
+      closeTableMenu();
     };
     const onDown = () => {
       dragging = true;
@@ -696,6 +726,10 @@
         Comment
       </button>
     </div>
+  {/if}
+
+  {#if tableMenuAt}
+    <TableMenu menu={tableMenuAt.menu} left={tableMenuAt.left} top={tableMenuAt.top} onClose={closeTableMenu} />
   {/if}
 
   {#if composing && popoverAt}

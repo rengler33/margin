@@ -139,6 +139,41 @@ try {
   await page.waitFor(`!document.querySelector(".popover") && !document.querySelector(".cm-thread-draft")`, {
     what: "the comment to be put away",
   });
+
+  // In Edit the table stays drawn, and a cell is typed into where it stands
+  // (spec 013): what is typed is written to that cell of the file, and to
+  // nothing else in it.
+  const guide = join(project, "guide.md");
+  const guideBefore = readFileSync(guide, "utf8");
+  await click(".toolbar .segmented button", "Edit");
+  await page.waitFor(`!!document.querySelector(".md-mode-live .cm-md-table")`, { what: "the table in Edit" });
+  await page.run(`
+    const cell = [...document.querySelectorAll(".cm-md-table td")].find((td) => td.textContent === "You");
+    cell.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+  `);
+  await page.waitFor(`document.activeElement?.classList.contains("cm-md-cell-edit")`, { what: "the cell to open" });
+  check("a press on a cell in Edit opens it to type in", (await text(".cm-md-cell-edit")) === "You");
+  await page.run(`document.execCommand("insertText", false, " and me");`);
+  await page.waitFor(`document.querySelector(".cm-md-cell-edit")?.textContent === "You and me"`, { what: "the typing" });
+  await page.run(
+    `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));`,
+  );
+  await page.waitFor(`document.activeElement?.textContent === "Review it"`, { what: "the next cell" });
+  check(
+    "Tab goes to the next cell, and the one left is drawn again",
+    await page.evaluate(`[...document.querySelectorAll(".cm-md-table td")].some((td) => td.textContent === "You and me")`),
+  );
+  await sleep(2600);
+  const guideAfter = readFileSync(guide, "utf8");
+  check(
+    "what is typed in a cell is saved to that cell, and the rest of the file is untouched",
+    guideAfter === guideBefore.replace("| Read it | You |", "| Read it | You and me |"),
+    JSON.stringify(guideAfter),
+  );
+  await click(".toolbar .segmented button", "Read");
+  await page.waitFor(`!!document.querySelector(".md-mode-read") && !document.querySelector(".cm-md-cell-edit")`, {
+    what: "Read again",
+  });
   await click('.toolbar .nav button[aria-label="Forward"]');
   await showing("README.md");
   check("Forward goes on again", (await enabled("Back")) && !(await enabled("Forward")), await title());
