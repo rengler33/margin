@@ -69,6 +69,16 @@ export function pressKey(view: EditorView, event: KeyboardEvent): boolean {
   return !!cm && !!key && !!Vim.multiSelectHandleKey(cm, key, "user");
 }
 
+/**
+ * Draw vim's cursor again, where the letter under it is now. The package
+ * draws it when the cursor or the document's layout changes, and something
+ * that moves the text without either has to ask.
+ */
+export function redrawCursor(view: EditorView) {
+  const plugin = getCM(view)?.state.vimPlugin as { blockCursor?: { scheduleRedraw?(): void } } | undefined;
+  plugin?.blockCursor?.scheduleRedraw?.();
+}
+
 /** The mode vim is in, or null where the editor has no vim keys. */
 export function vimMode(view: EditorView): "normal" | "insert" | "visual" | "replace" | null {
   const state = getCM(view)?.state.vim;

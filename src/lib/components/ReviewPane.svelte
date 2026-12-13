@@ -7,6 +7,7 @@
   import { backend } from "../ipc";
   import { authorLabel, plural, resolveRelative } from "../format";
   import { fromRaw } from "../editor/rawdoc";
+  import { setCodeWrap } from "../editor/setup";
   import { chunkStarts, redlineState, showHunk, sourceDiffState, splitView } from "../review/views";
   import type { Redline } from "../review/redline";
   import type { AuthorKind, FileChange, FileDiff, HunkRef } from "../types";
@@ -84,13 +85,13 @@
       onFocus: (index: number) => (current = index),
     };
     if (app.diffStyle === "split") {
-      split = splitView(host, before, after, result.hunks, actions);
+      split = splitView(host, before, after, result.hunks, actions, app.reading.wrapCode);
       total = chunkStarts(split.b).length;
     } else if (app.diffStyle === "source") {
       single = new EditorView({ parent: host, state: sourceDiffState(before, after) });
       total = chunkStarts(single).length;
     } else {
-      const built = redlineState(result, before, after, actions, followLink);
+      const built = redlineState(result, before, after, actions, followLink, app.reading.wrapCode);
       redline = built.redline;
       single = new EditorView({ parent: host, state: built.state });
       total = result.hunks.length;
@@ -191,6 +192,13 @@
       if (result) mount(result, keep);
       else unmount();
     });
+  });
+
+  // Code wrapping was turned on or off. A view built from now on has it
+  // from `mount`.
+  $effect(() => {
+    const wrapCode = app.reading.wrapCode;
+    for (const view of [single, split?.a, split?.b]) if (view) setCodeWrap(view, wrapCode);
   });
 
   onMount(() => {

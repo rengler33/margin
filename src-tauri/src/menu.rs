@@ -30,6 +30,8 @@ const TOGGLE_ALL_FOLDERS: &str = "toggle-all-folders";
 const TOGGLE_ALL_FILES: &str = "toggle-all-files";
 /// Edit › Toggle Vim Mode; the frontend owns this setting too.
 const TOGGLE_VIM: &str = "toggle-vim";
+/// View › Toggle Code Wrapping; and this one.
+const TOGGLE_CODE_WRAP: &str = "toggle-code-wrap";
 
 /// Emitted to the main window when New File or New Folder is chosen from
 /// the sidebar's menu: it asks for the name.
@@ -62,6 +64,7 @@ const FORWARDED: &[&str] = &[
     TOGGLE_ALL_FOLDERS,
     TOGGLE_ALL_FILES,
     TOGGLE_VIM,
+    TOGGLE_CODE_WRAP,
     "save",
     "mode-read",
     "mode-live",
@@ -154,6 +157,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item(TOGGLE_ALL_FOLDERS, "Toggle All Folders", None)?,
             &item(TOGGLE_ALL_FILES, "Toggle All Files", None)?,
             &separator()?,
+            &item(TOGGLE_CODE_WRAP, "Toggle Code Wrapping", None)?,
             &item("reading-settings", "Reading Settings…", Some("CmdOrCtrl+,"))?,
             &separator()?,
             &PredefinedMenuItem::fullscreen(app, None)?,

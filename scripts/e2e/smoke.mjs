@@ -599,6 +599,30 @@ try {
   await page.waitFor(`!(${vimOn})`, { what: "vim keys to go" });
   check("the button turns them off again", (await vimSetting()) === "false");
 
+  // ── Code wrapping ───────────────────────────────────────────────────────
+  // Long lines of code wrap until Aa says to scroll them, and that is kept
+  // with the reading settings. How a block is then drawn and scrolled is in
+  // src/lib/editor/codescroll.test.ts; this is the setting, over the bridge.
+  const wrapSetting = async () =>
+    JSON.parse((await page.run(`return (await window.__TAURI_INTERNALS__.invoke("get_settings")).reading ?? "{}";`)) || "{}")
+      .wrapCode ?? null;
+  const wraps = `[...document.querySelectorAll('[aria-label="Long lines of code"] button')]` +
+    `.map((b) => b.getAttribute("aria-checked")).join(",")`;
+  check("code wraps to begin with", (await wrapSetting()) !== false, String(await wrapSetting()));
+  await click('button[aria-label="Reading font and size"]');
+  await page.waitFor(`!!document.querySelector('[aria-label="Long lines of code"]')`, { what: "the reading settings" });
+  check("Aa says so", (await page.evaluate(wraps)) === "true,false", await page.evaluate(wraps));
+  await click('[aria-label="Long lines of code"] button', "Scroll");
+  await page.waitFor(`${wraps} === "false,true"`, { what: "Scroll to be chosen" });
+  await sleep(200);
+  check("Scroll turns wrapping off, and that is kept", (await wrapSetting()) === false, String(await wrapSetting()));
+  await click('[aria-label="Long lines of code"] button', "Wrap");
+  await page.waitFor(`${wraps} === "true,false"`, { what: "Wrap to be chosen" });
+  await sleep(200);
+  check("Wrap turns it on again", (await wrapSetting()) === true, String(await wrapSetting()));
+  await page.run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));`);
+  await page.waitFor(`!document.querySelector('[aria-label="Long lines of code"]')`, { what: "the reading settings to close" });
+
   // ── Recent files ────────────────────────────────────────────────────────
   // What Welcome lists, over the bridge: the files typed in, newest first.
   const recent = await page.run(

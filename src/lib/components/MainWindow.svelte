@@ -263,6 +263,9 @@
       case "toggle-vim":
         app.toggleVim();
         break;
+      case "toggle-code-wrap":
+        app.toggleCodeWrap();
+        break;
       case "save":
         void editor?.flush();
         break;

@@ -2,6 +2,21 @@
 
 A running log of product and architecture decisions. Newest first.
 
+## 2026-12-10 — code that scrolls instead of wrapping
+
+- **Long lines of code can be told not to wrap, in Read and Edit** (spec 011), at the owner's request. The block then scrolls sideways. Wrapping stays the default. Everything below is my call.
+- **It is a reading setting**, under Aa as "Long lines of code", with View ▸ Toggle Code Wrapping beside it. It is about how the page is set, like the line width, and Reset to defaults covers it. The menu item has no shortcut.
+- **Raw is left alone.** Raw wraps the whole file and has no code blocks to speak of. The owner asked for Read and Edit.
+- **Each line of code gets a box inside its line, and the boxes of a block are scrolled together.** CodeMirror draws a document as one element per line and wraps all of them or none, so a block has no element of its own to scroll. The other way was to draw a code block as a widget, as a table is drawn. That would have taken comments, Find and the change bars off code, and Edit would still have needed the lines.
+- **The box is inside the line, not the line itself.** A line that scrolls cuts off what is drawn beside it, and the bar for changed lines is drawn beside it.
+- **With wrapping on, nothing is added to the page.** The boxes exist only while the setting is off, so the default draws exactly as it did.
+- **The wheel is read by Margin, not left to the browser.** A box the browser scrolls by itself moves one line, a frame ahead of the others. The cost is that a block doesn't bounce at its ends.
+- **The block has one bar of its own, shown while it scrolls.** The boxes can't use the system's scroll bar, which would be one per line. It can't be dragged. I left that out to keep this small, and it is the first thing to add if a mouse turns out to need it.
+- **⌘←, ⌘→, Home, End and ⌘⌫ are given the line's real ends on a line of code.** CodeMirror's own stop at the window's edge, because it believes the line wraps there. Without this ⌘→ went about a screen along the line each time.
+- **A click never scrolls a block.** The block follows the cursor when a key or Find moves it, and a move under the pointer would be a surprise.
+- **Not done:** dragging the bar, and scrolling a block by dragging a selection past its edge in Read. WebKit does the second by itself in Edit and not in Read, where the text can't be typed in. Shift-click after scrolling selects the same stretch.
+- Seen in headless WebKit against the mock: Read, Edit, both review views, vim's cursor, the selection bar, Find, going to a thread, the change bars, and switching modes with a block scrolled. Wheel events were made up by the test driver. Not tried in the app on a Mac, so a real trackpad's momentum is unseen. The e2e check for the setting runs on Linux and I haven't run it.
+
 ## 2026-12-10 — selecting text in a table
 
 - **In Read, the text of a table is selected and commented on like the text of a line**, at the owner's request. Before, a drag inside a table selected nothing or the whole table. CodeMirror takes a drawn table for one thing and knows no place in it but its two ends.

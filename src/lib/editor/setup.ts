@@ -31,8 +31,9 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 
 import { Footnotes } from "../markdown/footnotes";
 import { withFrontmatter } from "../markdown/frontmatter";
+import { codeLineKeys, codeScroll, codeScrolled, codeWrap, copyCodeScroll } from "./codescroll";
 import { coordsAtPos, imageResolver, linkHandler, livePreview, modeFacet, noteFocus } from "./preview";
-import { pressKey, saveHandler, vimKeys } from "./vim";
+import { pressKey, redrawCursor, saveHandler, vimKeys } from "./vim";
 
 /** Marks a transaction that mirrors a change made on disk, not by the user. */
 export const external = Annotation.define<boolean>();
@@ -129,16 +130,33 @@ const vimFacet = Facet.define<boolean, boolean>({
  * into, and vim would draw its cursor there and take over how a selection
  * is drawn. Going between Edit and Raw keeps vim as it is, in insert mode
  * if it was; coming from Read starts it in normal mode.
+ *
+ * Whether code wraps (spec 011) is here as the other setting that can
+ * change under an open document.
  */
-function modeExtension(mode: Mode, vim: boolean): Extension {
+function modeExtension(mode: Mode, vim: boolean, wrapCode: boolean): Extension {
   return [
     modeFacet.of(mode),
     vimFacet.of(vim),
+    codeWrap.of(wrapCode),
     EditorView.editorAttributes.of({ class: `md-mode-${mode}` }),
     mode === "read" ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
     mode === "source" ? lineNumbers() : [],
-    vim && mode !== "read" ? [vimKeys, strayKeys] : [],
+    // Vim's cursor is drawn where the text is, and is told when code moves.
+    vim && mode !== "read" ? [vimKeys, strayKeys, codeScrolled.of(redrawCursor)] : [],
   ];
+}
+
+/** The mode, with the settings that go with it, as `view` has them. */
+function modeOf(view: EditorView, change: { mode?: Mode; vim?: boolean; wrapCode?: boolean }) {
+  const { state } = view;
+  return modeCompartment.reconfigure(
+    modeExtension(
+      change.mode ?? state.facet(modeFacet),
+      change.vim ?? state.facet(vimFacet),
+      change.wrapCode ?? state.facet(codeWrap),
+    ),
+  );
 }
 
 /**
@@ -163,9 +181,7 @@ const strayKeys = ViewPlugin.define((view) => {
 /** Turn vim keys on or off. Nothing else about the editor changes. */
 export function setVim(view: EditorView, vim: boolean) {
   if (view.state.facet(vimFacet) === vim) return;
-  view.dispatch({
-    effects: modeCompartment.reconfigure(modeExtension(view.state.facet(modeFacet), vim)),
-  });
+  view.dispatch({ effects: modeOf(view, { vim }) });
 }
 
 /** Some text and how far down the window it is, in pixels. */
@@ -259,6 +275,18 @@ async function settle(view: EditorView, place: Place) {
   }
 }
 
+/**
+ * Wrap long lines of code, or scroll their blocks sideways (spec 011).
+ * Every block changes height, the ones above the window too, and the text
+ * you were looking at stays where it was. In Raw nothing is seen to change.
+ */
+export function setCodeWrap(view: EditorView, wrapCode: boolean) {
+  if (view.state.facet(codeWrap) === wrapCode) return;
+  const place = view.state.facet(modeFacet) === "source" ? null : placeOf(view);
+  view.dispatch({ effects: [place ? scrollTo(place) : view.scrollSnapshot(), modeOf(view, { wrapCode })] });
+  if (place) void settle(view, place);
+}
+
 /** Bumped by each switch, so only the latest one tidies up after itself. */
 let switches = 0;
 
@@ -291,7 +319,7 @@ export async function setMode(view: EditorView, mode: Mode, options: { focus?: b
   view.dispatch({
     effects: [
       place ? scrollTo(place) : view.scrollSnapshot(),
-      modeCompartment.reconfigure(modeExtension(mode, view.state.facet(vimFacet))),
+      modeOf(view, { mode }),
     ],
   });
   if (options.focus && mode !== "read" && !view.hasFocus) focusInPlace(view);
@@ -372,6 +400,7 @@ function holdStill(view: EditorView, quiet: boolean): Still {
     scroller.scrollTop = view.scrollDOM.scrollTop;
     scroller.scrollLeft = view.scrollDOM.scrollLeft;
   }
+  copyCodeScroll(original, copy);
 
   const still: Still = {
     fading: false,
@@ -460,6 +489,8 @@ export interface EditorOptions {
   mode: Mode;
   /** Vim keys in Edit and Raw. */
   vim?: boolean;
+  /** Long lines of code wrap, as they do unless this is false. */
+  wrapCode?: boolean;
   /** Where the cursor is: the start of the document unless given. Kept
    * inside the text, which may be shorter than when this was noted. */
   selection?: { anchor: number; head: number };
@@ -480,7 +511,7 @@ export interface EditorOptions {
  * parsing, highlighting, live preview and the mode. Shared by the editor and
  * by the read-only views that show a document in review.
  */
-export function documentExtensions(mode: Mode, fill = true, vim = false): Extension {
+export function documentExtensions(mode: Mode, fill = true, vim = false, wrapCode = true): Extension {
   return [
     withFrontmatter(
       markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [Footnotes] }),
@@ -491,7 +522,8 @@ export function documentExtensions(mode: Mode, fill = true, vim = false): Extens
     baseTheme,
     fill ? fillTheme : [],
     livePreview(),
-    modeCompartment.of(modeExtension(mode, vim)),
+    codeScroll,
+    modeCompartment.of(modeExtension(mode, vim, wrapCode)),
   ];
 }
 
@@ -500,9 +532,9 @@ export function createState(options: EditorOptions): EditorState {
     doc: options.text,
     extensions: [
       history(),
-      keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+      keymap.of([...codeLineKeys, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       search({ top: true }),
-      documentExtensions(options.mode, true, options.vim),
+      documentExtensions(options.mode, true, options.vim, options.wrapCode),
       EditorView.contentAttributes.of({
         spellcheck: "true",
         autocapitalize: "sentences",

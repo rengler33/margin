@@ -48,6 +48,7 @@ export const DEFAULT_READING: ReadingSettings = {
   lineHeight: 1.6,
   sourceFont: "jetbrains",
   sourceSize: 13.5,
+  wrapCode: true,
 };
 
 export const READING_LIMITS = {
@@ -501,6 +502,11 @@ class App {
   toggleVim() {
     this.vim = !this.vim;
     this.persist("vim", String(this.vim));
+  }
+
+  /** Wrap long lines of code, or scroll their blocks sideways (spec 011). */
+  toggleCodeWrap() {
+    this.setReading({ wrapCode: !this.reading.wrapCode });
   }
 
   /** Start naming a new file or folder in the sidebar. With no folder

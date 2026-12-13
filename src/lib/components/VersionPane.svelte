@@ -8,7 +8,7 @@
   import { app } from "../app.svelte";
   import { backend } from "../ipc";
   import { fromRaw } from "../editor/rawdoc";
-  import { setMode } from "../editor/setup";
+  import { setCodeWrap, setMode } from "../editor/setup";
   import type { Checkpoint } from "../review/checkpoints";
   import { versionState } from "../review/views";
 
@@ -27,7 +27,7 @@
   function show() {
     if (!host || text === null) return;
     view?.destroy();
-    view = new EditorView({ parent: host, state: versionState(text, mode) });
+    view = new EditorView({ parent: host, state: versionState(text, mode, app.reading.wrapCode) });
   }
 
   async function load(fileId: number, point: Checkpoint) {
@@ -59,6 +59,12 @@
       if (view) void setMode(view, next);
       else show();
     });
+  });
+
+  // Code wrapping was turned on or off.
+  $effect(() => {
+    const wrapCode = app.reading.wrapCode;
+    if (view) setCodeWrap(view, wrapCode);
   });
 
   onDestroy(() => {

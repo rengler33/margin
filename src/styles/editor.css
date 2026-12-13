@@ -310,6 +310,53 @@
   letter-spacing: 0.02em;
 }
 
+/* ── Code that scrolls ────────────────────────────────────────────────────── */
+
+/* With code wrapping off (spec 011), a line of code is in a box that
+   doesn't wrap, and src/lib/editor/codescroll.ts scrolls the boxes of a
+   block together. The box is inside the line and not the line itself: what
+   a line draws beside itself, the bar for a change, would be cut off by a
+   line that scrolls. */
+.md-editor .cm-editor .cm-md-code > .cm-md-code-x {
+  display: block;
+  /* As wide as its line, and no wider for what is in it: with a width of
+     its own, a long line of code would be the least the column of text
+     could shrink to, and the column would run off a narrow window. */
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+/* A blank, so that a short line scrolls as far as the longest in its block.
+   As wide as BLANK in codescroll.ts. */
+.md-editor .cm-editor .cm-md-code > .cm-md-code-x::after {
+  content: "";
+  display: inline-block;
+  width: 100000px;
+}
+/* How far a block is scrolled, shown while it scrolls, as macOS shows a
+   scroll bar. */
+.md-editor .cm-editor .cm-md-code-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  height: 5px;
+  border-radius: 3px;
+  /* For WebKit before color-mix. */
+  background: var(--text-3);
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms var(--ease-out);
+}
+.md-editor .cm-editor .cm-md-code-bar-on {
+  opacity: 1;
+  transition-duration: 0ms;
+}
+
 /* ── Tables ───────────────────────────────────────────────────────────────── */
 
 .md-editor .cm-editor .cm-md-table {

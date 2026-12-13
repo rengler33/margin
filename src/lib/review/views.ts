@@ -185,6 +185,7 @@ export function redlineState(
   newText: string,
   actions: HunkActions,
   onLink: (href: string) => void,
+  wrapCode = true,
 ): RedlineView {
   const redline = buildRedline(oldText, newText, diff.hunks);
   const marking = (focused: number, doc: EditorState["doc"]) => ({
@@ -210,7 +211,7 @@ export function redlineState(
   const state = EditorState.create({
     doc: redline.text,
     extensions: [
-      documentExtensions("read"),
+      documentExtensions("read", true, false, wrapCode),
       readOnly,
       field,
       diagramSource.of(changedDiagrams(redline)),
@@ -275,6 +276,7 @@ export function splitView(
   newText: string,
   hunks: readonly Hunk[],
   actions: HunkActions,
+  wrapCode = true,
 ): MergeView {
   // Changed lines are shaded by the merge view; a rendered table stands in
   // for its lines, so its rows are shaded here.
@@ -301,7 +303,7 @@ export function splitView(
       return changed ? { without: [] } : null;
     });
   const side = (label: string, which: "a" | "b"): Extension => [
-    documentExtensions("read", false),
+    documentExtensions("read", false, false, wrapCode),
     readOnly,
     changedRows(which),
     changedDiagram(which),
@@ -363,11 +365,11 @@ export function chunkStarts(view: EditorView): number[] {
 // ── A past version, on its own ───────────────────────────────────────────────
 
 /** A read-only rendering of one version: typeset, or as its source. */
-export function versionState(text: string, mode: "read" | "source"): EditorState {
+export function versionState(text: string, mode: "read" | "source", wrapCode = true): EditorState {
   return EditorState.create({
     doc: text,
     extensions: [
-      documentExtensions(mode),
+      documentExtensions(mode, true, false, wrapCode),
       readOnly,
       EditorView.contentAttributes.of({ "aria-label": "This version" }),
     ],

@@ -157,6 +157,8 @@ export interface ReadingSettings {
   lineHeight: number;
   sourceFont: SourceFont;
   sourceSize: number;
+  /** Long lines in code blocks wrap. Off, a block scrolls sideways (spec 011). */
+  wrapCode: boolean;
 }
 
 // ── Review ───────────────────────────────────────────────────────────────────

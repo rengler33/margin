@@ -94,6 +94,18 @@
     </div>
   </div>
 
+  <div class="field">
+    <span class="name">Long lines of code</span>
+    <div class="segmented fill" role="radiogroup" aria-label="Long lines of code">
+      <button role="radio" aria-checked={reading.wrapCode} onclick={() => app.setReading({ wrapCode: true })}>
+        Wrap
+      </button>
+      <button role="radio" aria-checked={!reading.wrapCode} onclick={() => app.setReading({ wrapCode: false })}>
+        Scroll
+      </button>
+    </div>
+  </div>
+
   <hr />
 
   <div class="field">

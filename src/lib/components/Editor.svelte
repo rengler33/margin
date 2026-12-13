@@ -12,7 +12,17 @@
   import { pageSelection } from "../editor/preview";
   import { changedLines, fromRaw } from "../editor/rawdoc";
   import { DocSession, type SessionHost } from "../editor/session";
-  import { createState, hasKeyboard, openFind, setChanged, setMode, setVim, takeKeyboard } from "../editor/setup";
+  import { revealInCode } from "../editor/codescroll";
+  import {
+    createState,
+    hasKeyboard,
+    openFind,
+    setChanged,
+    setCodeWrap,
+    setMode,
+    setVim,
+    takeKeyboard,
+  } from "../editor/setup";
   import { startInsert } from "../editor/vim";
   import { locate, makeSelector } from "../threads/anchor";
   import { setThreadMarks, threadClick, threadMarks, threadRanges, type ThreadMark } from "../threads/marks";
@@ -92,6 +102,7 @@
       text,
       mode: app.mode,
       vim: app.vim,
+      wrapCode: app.reading.wrapCode,
       selection,
       onEdit: () => session?.noteEdit(),
       onBlur: () => void session?.flush(),
@@ -279,6 +290,7 @@
     const range = view && threadRanges(view.state).get(id);
     if (!view || !range) return;
     view.dispatch({ effects: EditorView.scrollIntoView(range.from, { y: "center" }) });
+    revealInCode(view, range.from);
   }
 
   /** The text for "Copy as prompt" on an existing thread. */
@@ -538,7 +550,9 @@
       dragging = false;
       onSelectionChange();
     };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
+    // Capturing: a code block scrolled sideways moves a selection in it
+    // too, and that scroll, of something inside the document, doesn't bubble.
+    scroller.addEventListener("scroll", onScroll, { passive: true, capture: true });
     scroller.addEventListener("mousedown", onDown);
     window.addEventListener("mouseup", onUp);
     document.addEventListener("selectionchange", onSelectionChange);
@@ -548,7 +562,7 @@
     // startup is done instead.
     const fonts = setTimeout(() => void document.fonts?.load('16px "JetBrains Mono Variable"').catch(() => {}), 500);
     return () => {
-      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("scroll", onScroll, { capture: true });
       scroller.removeEventListener("mousedown", onDown);
       window.removeEventListener("mouseup", onUp);
       document.removeEventListener("selectionchange", onSelectionChange);
@@ -592,6 +606,12 @@
   $effect(() => {
     const vim = app.vim;
     if (ready && view) setVim(view, vim);
+  });
+
+  // Code wrapping was turned on or off, likewise.
+  $effect(() => {
+    const wrapCode = app.reading.wrapCode;
+    if (ready && view) setCodeWrap(view, wrapCode);
   });
 
   const fonts = {
